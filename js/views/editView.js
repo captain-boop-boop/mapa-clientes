@@ -1,7 +1,7 @@
 // Alta de un cliente nuevo o cambio de sus datos.
 import { h, icon, toast, confirmDialog } from '../ui.js';
 import * as store from '../store.js';
-import { getClient } from '../store.js';
+import { getClient, kvGet, kvSet } from '../store.js';
 import { navigate, goBack, isDesktop } from '../app.js';
 import * as mapMod from '../map.js';
 import { FIELDS, ADDRESS_KEYS, hasLocation, geocodeQuery, cleanCP, cleanText } from '../model.js';
@@ -97,6 +97,35 @@ export default function editView(ctx) {
   const initial = {};
   for (const f of FIELDS) initial[f.key] = inputs[f.key].value;
   let done = false;
+
+  // Borrador guardado en el aparato mientras se escribe: si Android cierra la app
+  // (una llamada, poca batería…), al volver se recupera lo escrito
+  const draftKey = editing ? editing.id : 'nuevo';
+  let draftTimer = null;
+  function saveDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      if (done) return;
+      const fields = {};
+      for (const f of FIELDS) fields[f.key] = inputs[f.key].value;
+      kvSet('borrador', { key: draftKey, nombre: cleanText(inputs.nombre.value) || (editing && editing.nombre) || '', fields, nota: noteInput ? noteInput.value : '', loc: locTouched ? loc : null, fecha: new Date().toISOString() }).catch(() => {});
+    }, 400);
+  }
+  function clearDraft() {
+    clearTimeout(draftTimer);
+    kvSet('borrador', null).catch(() => {});
+  }
+  kvGet('borrador').then((d) => {
+    if (!d || d.key !== draftKey || done) return;
+    if (Date.now() - Date.parse(d.fecha) > 14 * 86400000) { clearDraft(); return; }
+    let restored = false;
+    for (const f of FIELDS) {
+      if (d.fields && typeof d.fields[f.key] === 'string' && d.fields[f.key] !== inputs[f.key].value) { inputs[f.key].value = d.fields[f.key]; restored = true; }
+    }
+    if (noteInput && d.nota && !noteInput.value) { noteInput.value = d.nota; noteDraft.set(editing.id, d.nota); restored = true; }
+    if (d.loc && Number.isFinite(d.loc.lat)) { locTouched = true; placePin(d.loc, 16); restored = true; }
+    if (restored) setStatus('meh', 'Se ha recuperado lo que estabas escribiendo y no llegaste a guardar. Revísalo y pulsa «' + (isNew ? 'Guardar cliente' : 'Guardar cambios') + '».');
+  }).catch(() => {});
   function dirty() {
     if (done) return false;
     if (FIELDS.some((f) => cleanText(inputs[f.key].value) !== cleanText(initial[f.key]))) return true;
@@ -118,6 +147,7 @@ export default function editView(ctx) {
         if (hasAddr) runGeocoding();
       }
       done = true;
+      clearDraft();
       return c.id;
     }
     // Solo lo que se ha cambiado en esta pantalla: así no se pisan datos que hayan
@@ -133,6 +163,7 @@ export default function editView(ctx) {
     noteDraft.set(editing.id, '');
     if (getClient(editing.id).geo === 'pendiente') runGeocoding();
     done = true;
+    clearDraft();
     return editing.id;
   }
 
@@ -141,13 +172,21 @@ export default function editView(ctx) {
   async function beforeLeave() {
     if (!dirty()) return;
     const hasName = !!cleanText(inputs.nombre.value);
+    let sinNombre = '';
     if (!hasName) {
-      if (isNew) return; // sin nombre no se puede guardar un cliente nuevo
-      inputs.nombre.value = initial.nombre;
+      if (isNew) {
+        // Sin nombre: se guarda con la dirección o el teléfono como nombre (luego se cambia)
+        sinNombre = cleanText(inputs.direccion.value) || cleanText(inputs.telefono.value) || cleanText(inputs.poblacion.value) || 'Cliente sin nombre';
+        inputs.nombre.value = sinNombre;
+      } else {
+        inputs.nombre.value = initial.nombre;
+      }
     }
     const ok = await confirmDialog({
       title: isNew ? '¿Guardar el cliente nuevo?' : '¿Guardar los cambios?',
-      text: isNew ? 'Has escrito un cliente nuevo y no lo has guardado.' : `Has cambiado datos de ${editing.nombre} y no los has guardado.`,
+      text: isNew
+        ? (sinNombre ? `Has escrito un cliente nuevo sin nombre. Se guardará como «${sinNombre}» y luego puedes cambiarlo.` : 'Has escrito un cliente nuevo y no lo has guardado.')
+        : `Has cambiado datos de ${editing.nombre} y no los has guardado.`,
       ok: isNew ? 'Guardar cliente' : 'Guardar cambios',
       cancel: 'Salir sin guardar',
       dismiss: true,
@@ -155,8 +194,10 @@ export default function editView(ctx) {
     if (ok) {
       persist();
       toast(isNew ? 'Cliente guardado' : 'Cambios guardados');
-    } else if (noteInput) {
-      noteDraft.set(editing.id, '');
+    } else {
+      if (noteInput) noteDraft.set(editing.id, '');
+      done = true;
+      clearDraft();
     }
   }
 
@@ -184,7 +225,7 @@ export default function editView(ctx) {
 
   const el = h('div.view',
     header(isNew ? 'Nuevo cliente' : 'Editar contacto', { backTo: isNew ? '#/mapa' : '#/cliente/' + editing.id }),
-    h('form.view-body', { onsubmit: (e) => { e.preventDefault(); save(); }, novalidate: true },
+    h('form.view-body', { onsubmit: (e) => { e.preventDefault(); save(); }, oninput: () => saveDraft(), novalidate: true },
       byKey.nombre, byKey.contacto, byKey.telefono, byKey.telefono2,
       h('h2.section-title', { style: { marginTop: '1.5rem' } }, 'Dónde está'),
       byKey.direccion,
@@ -201,7 +242,7 @@ export default function editView(ctx) {
       noteInput ? h('div.field', { style: { marginTop: '0.5rem' } }, h('label', { for: 'f-nota' }, 'Nota nueva'), noteInput) : null,
       h('div.stack', { style: { marginTop: '1.5rem' } },
         h('button.btn.btn-primary.btn-block', { type: 'submit' }, icon('check'), isNew ? 'Guardar cliente' : 'Guardar cambios'),
-        h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: () => { done = true; noteDraft.set(editing ? editing.id : '', ''); goBack(isNew ? '#/mapa' : '#/cliente/' + editing.id); } }, 'Cancelar')),
+        h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: () => { done = true; clearDraft(); noteDraft.set(editing ? editing.id : '', ''); goBack(isNew ? '#/mapa' : '#/cliente/' + editing.id); } }, 'Cancelar')),
       isNew ? null : h('div', { style: { marginTop: '2rem' } },
         notesSection(editing.id, { editable: true, inForm: true })),
       isNew ? null : h('section', { style: { marginTop: '2rem' } },
@@ -211,6 +252,7 @@ export default function editView(ctx) {
             const ok = await confirmDialog({ title: `¿Borrar a ${editing.nombre}?`, text: 'Irá a la papelera. Desde Ajustes puedes recuperarlo.', ok: 'Borrar cliente', danger: true });
             if (!ok) return;
             done = true;
+            clearDraft();
             store.deleteClient(editing.id);
             toast('Cliente borrado', { action: 'Deshacer', onAction: () => store.restoreClient(editing.id) });
             navigate('#/clientes', { replace: true });

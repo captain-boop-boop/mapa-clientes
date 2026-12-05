@@ -171,11 +171,16 @@ export function applyImport(clients, diff, opts = {}, now = new Date().toISOStri
     if (!prev) continue;
     const c = { ...prev, extra: { ...(prev.extra || {}) }, excel: snapshot(ch.record) };
     const touched = ['excel'];
+    // Lo pendiente que este Excel ya no dice se quita
+    if (prunePending(c, ch.record)) touched.push('revisar');
     const choice = skip.has(ch.id) ? 'mio' : (decisions.get(ch.id) || 'excel');
-    if (choice === 'excel') {
-      Object.assign(c, applyChanges(c, ch.changes, ch.coords ? { lat: ch.record.lat, lng: ch.record.lng } : null, touched));
-      if (c.revisar) { delete c.revisar; touched.push('revisar'); }
-      updated.push(c.id);
+    if (choice === 'excel' || choice === 'mio') {
+      if (choice === 'excel') {
+        Object.assign(c, applyChanges(c, ch.changes, ch.coords ? { lat: ch.record.lat, lng: ch.record.lng } : null, touched));
+        updated.push(c.id);
+      }
+      // Los datos que trae este Excel quedan decididos; lo demás pendiente sigue pendiente
+      if (dropPending(c, ch.changes.map((x) => x.field), !!ch.coords)) touched.push('revisar');
     } else if (choice === 'luego') {
       c.revisar = pendingReview(c.revisar, ch, now);
       touched.push('revisar');
@@ -189,7 +194,11 @@ export function applyImport(clients, diff, opts = {}, now = new Date().toISOStri
   for (const it of [...diff.iguales, ...diff.enPapelera]) {
     const prev = out[it.id];
     if (!prev) continue;
-    out[it.id] = { ...prev, excel: snapshot(it.record), origen: prev.origen || 'excel' };
+    const c = { ...prev, excel: snapshot(it.record), origen: prev.origen || 'excel' };
+    const touched = ['excel'];
+    if (prunePending(c, it.record)) touched.push('revisar');
+    // Con sello, para que en el otro aparato no vuelva la foto antigua del Excel
+    out[it.id] = touch(c, touched, now);
   }
 
   for (const m of diff.desaparecidos) {
@@ -224,6 +233,36 @@ export function applyChanges(c, changes, coords, touched = []) {
     touched.push('loc');
   }
   return res;
+}
+
+// Valor que trae un registro del Excel para un dato (o un dato extra)
+function recordValue(r, field) {
+  if (field.startsWith('extra:')) return ((r.extra || {})[field.slice(6)]) || '';
+  return (r.fields && r.fields[field]) || '';
+}
+
+// Quita de lo pendiente lo que el Excel nuevo ya no dice. Devuelve si cambió algo.
+function prunePending(c, record) {
+  if (!c.revisar) return false;
+  const keep = (c.revisar.cambios || []).filter((x) => recordValue(record, x.field) === (x.despues || ''));
+  if (keep.length === (c.revisar.cambios || []).length) return false;
+  setPending(c, keep, c.revisar.coords);
+  return true;
+}
+
+// Quita de lo pendiente unos datos ya decididos. Devuelve si cambió algo.
+function dropPending(c, fields, coordsDecided) {
+  if (!c.revisar) return false;
+  const keep = (c.revisar.cambios || []).filter((x) => !fields.includes(x.field));
+  const coords = coordsDecided ? null : c.revisar.coords;
+  if (keep.length === (c.revisar.cambios || []).length && coords === c.revisar.coords) return false;
+  setPending(c, keep, coords);
+  return true;
+}
+
+function setPending(c, cambios, coords) {
+  if (!cambios.length && !coords) delete c.revisar;
+  else c.revisar = { ...c.revisar, cambios, coords: coords || null };
 }
 
 // Cambios aplazados ("Decidir más tarde"): se juntan con los que ya hubiera

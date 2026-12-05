@@ -133,6 +133,12 @@ export function readWorkbook(data, XLSX) {
 }
 
 // Prepara una hoja: detecta cabecera y columnas.
+// Cabeceras que pone la app en el Excel que saca (notas y última visita)
+const APP_ONLY_HEADERS = ['mis notas', 'ultima visita'];
+export function isAppOnlyHeader(h) {
+  return APP_ONLY_HEADERS.includes(norm(h || ''));
+}
+
 export function analyzeSheet(sheet) {
   const headerIdx = detectHeaderRow(sheet.text);
   const headerRow = sheet.text[headerIdx] || [];
@@ -144,6 +150,8 @@ export function analyzeSheet(sheet) {
     headers.push(h || 'Columna ' + columnLetter(i));
   }
   const mapping = detectMapping(headers);
+  // Las columnas que añade la propia app al sacar el Excel no son datos del cliente
+  for (const [k, col] of Object.entries(mapping)) if (isAppOnlyHeader(headers[col])) delete mapping[k];
   const dataRows = [];
   for (let i = headerIdx + 1; i < sheet.text.length; i++) {
     if (!isEmptyRow(sheet.text[i])) dataRows.push(i);
@@ -201,7 +209,7 @@ export function buildRecords(sheet, analysis, mapping) {
     analysis.headers.forEach((h, col) => {
       if (mappedCols.has(col)) return;
       const v = cleanText(text[col]);
-      if (v && !/^Columna [A-Z]+$/.test(h)) extra[h] = v;
+      if (v && !/^Columna [A-Z]+$/.test(h) && !isAppOnlyHeader(h)) extra[h] = v;
     });
     records.push({
       row: i + 1,
@@ -239,7 +247,7 @@ export function sheetColumns(clients, layout = null) {
       const k = fieldOfCol[i];
       if (k && EXPORT_HEADERS[k]) { if (!has(k)) cols.push(fieldCol(k, hd)); return; }
       if (k) return; // número aparte (va dentro de la dirección), posición e ID: los pone la app
-      if (hd && !/^Columna [A-Z]+$/.test(hd) && !has('extra:' + hd)) cols.push(extraCol(hd));
+      if (hd && !/^Columna [A-Z]+$/.test(hd) && !isAppOnlyHeader(hd) && !has('extra:' + hd)) cols.push(extraCol(hd));
     });
   }
   // Datos que no estaban en su Excel pero que algún cliente tiene (p. ej. añadidos en la app)

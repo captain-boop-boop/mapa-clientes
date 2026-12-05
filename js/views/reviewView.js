@@ -6,6 +6,7 @@ import { reviewItems } from '../importer.js';
 import { navigate } from '../app.js';
 import { formatDateLong, byName } from '../model.js';
 import { header } from './common.js';
+import { runGeocoding, pendingCount } from '../geoqueue.js';
 
 const val = (v) => (v ? h('span', v) : h('i', 'vacío'));
 
@@ -26,6 +27,7 @@ export default function reviewView(ctx) {
     });
     if (!ok) return;
     const before = store.resolveReview(c.id, choice);
+    if (pendingCount()) runGeocoding(); // una dirección nueva se busca en el mapa ya
     toast(excel ? `${c.nombre}: cambiado` : `${c.nombre}: se queda como estaba`, {
       action: 'Deshacer',
       onAction: () => { store.undoReview(before); toast('Deshecho'); },

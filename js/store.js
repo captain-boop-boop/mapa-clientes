@@ -1,5 +1,5 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
-import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys } from './model.js';
+import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange } from './model.js';
 import { applyChanges, reviewItems } from './importer.js';
 
 const DB_NAME = 'mis-clientes';
@@ -213,8 +213,12 @@ export function restoreClient(id) {
 }
 
 export function purgeClient(id) {
+  const c = state.clients[id];
+  // La fecha de vaciado siempre posterior a su último cambio (aunque viniera de un reloj adelantado)
+  const t = now();
+  const last = c ? after(lastChange(c)) : '';
   delete state.clients[id];
-  state.purgados = { ...(state.purgados || {}), [id]: now() };
+  state.purgados = { ...(state.purgados || {}), [id]: last > t ? last : t };
   save('clients');
 }
 

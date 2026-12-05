@@ -11,10 +11,14 @@ function unionById(a = [], b = []) {
   for (const x of a) m.set(x.id, { ...x });
   for (const x of b) {
     const prev = m.get(x.id);
-    // Gana lo último que se hizo: borrarla o recuperarla
-    if (!prev || lastFlip(x) > lastFlip(prev)) m.set(x.id, { ...x });
+    // Gana lo último que se hizo: borrarla o recuperarla (a la vez exacta, gana borrarla)
+    if (!prev) { m.set(x.id, { ...x }); continue; }
+    const fx = lastFlip(x);
+    const fp = lastFlip(prev);
+    if (fx > fp || (fx === fp && x.borrada && !prev.borrada)) m.set(x.id, { ...x });
   }
-  return [...m.values()].sort((p, q) => (p.fecha < q.fecha ? -1 : 1));
+  // Orden fijo (fecha y, si coincide, id) para que los dos aparatos lleguen a lo mismo
+  return [...m.values()].sort((p, q) => (p.fecha < q.fecha ? -1 : p.fecha > q.fecha ? 1 : p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
 }
 
 function sameList(a = [], b = []) {

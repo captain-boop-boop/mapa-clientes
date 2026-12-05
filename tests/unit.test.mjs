@@ -280,3 +280,59 @@ test('Excel definitivo: mismas columnas y orden que el Excel del padre, y lo de 
   assert.equal(d2.nuevos.length, 0);
   assert.equal(d2.cambiados.length, 0);
 });
+
+// ---------- Casos de la segunda revisión ----------
+import { reviewItems } from '../js/importer.js';
+import { mergeSync } from '../js/syncCore.js';
+import { touch } from '../js/model.js';
+
+function imp(aoa, clients, decide = () => undefined, t) {
+  const s = readWorkbook(workbook(aoa), XLSX)[0];
+  const a = analyzeSheet(s);
+  const diff = diffImport(clients, buildRecords(s, a, a.mapping));
+  const decisions = new Map(diff.cambiados.map((ch) => [ch.id, decide(ch) || (ch.conflicto ? 'luego' : 'excel')]));
+  return { diff, res: applyImport(clients, diff, { decisions }, t) };
+}
+const HX = ['Código', 'Nombre', 'Teléfono', 'Dirección', 'Población'];
+
+test('lo pendiente de revisar no se pierde si el siguiente Excel cambia otro dato', () => {
+  let cl = imp([HX, ['1', 'Bar', '600000001', 'Calle A 1', 'Getafe']], {}, undefined, '2026-01-01T00:00:00.000Z').res.clients;
+  const id = Object.keys(cl)[0];
+  cl = imp([HX, ['1', 'Bar', '600000002', 'Calle A 1', 'Getafe']], cl, () => 'luego', '2026-02-01T00:00:00.000Z').res.clients;
+  cl = imp([HX, ['1', 'Bar', '600000002', 'Calle B 2', 'Getafe']], cl, undefined, '2026-03-01T00:00:00.000Z').res.clients;
+  assert.equal(cl[id].direccion, 'Calle B 2');
+  assert.deepEqual(reviewItems(cl[id]).map((x) => [x.field, x.despues]), [['telefono', '600000002']]);
+});
+
+test('Por revisar se limpia si el Excel vuelve al valor de la app', () => {
+  let cl = imp([HX, ['1', 'Bar', '600000001', 'Calle A 1', 'Getafe']], {}, undefined, '2026-01-01T00:00:00.000Z').res.clients;
+  const id = Object.keys(cl)[0];
+  cl = imp([HX, ['1', 'Bar', '600000002', 'Calle A 1', 'Getafe']], cl, () => 'luego', '2026-02-01T00:00:00.000Z').res.clients;
+  cl = imp([HX, ['1', 'Bar', '600000001', 'Calle A 1', 'Getafe']], cl, undefined, '2026-03-01T00:00:00.000Z').res.clients;
+  assert.equal(reviewItems(cl[id]).length, 0);
+  assert.equal(cl[id].revisar, undefined);
+});
+
+test('volver a cargar el Excel que saca la app no mete las notas como datos', () => {
+  let cl = imp([['Nombre', 'Teléfono', 'Población'], ['Bar', '600000001', 'Getafe']], {}, undefined, '2026-01-01T00:00:00.000Z').res.clients;
+  const id = Object.keys(cl)[0];
+  cl[id] = { ...cl[id], notas: [{ id: 'n1', fecha: '2026-02-01T10:00:00.000Z', texto: 'pedido jueves' }], visitas: [{ id: 'v1', fecha: '2026-02-02T10:00:00.000Z' }] };
+  const out = exportWorkbook(Object.values(cl), XLSX, { headers: ['Nombre', 'Teléfono', 'Población'], mapping: { nombre: 0, telefono: 1, poblacion: 2 } });
+  const s = readWorkbook(new Uint8Array(out), XLSX)[0];
+  const a = analyzeSheet(s);
+  const diff = diffImport(cl, buildRecords(s, a, a.mapping));
+  assert.equal(diff.cambiados.length, 0);
+});
+
+test('la foto del Excel de los clientes sin cambios no vuelve atrás al unir con el otro aparato', () => {
+  const HH = ['Código', 'Nombre', 'Teléfono', 'Población'];
+  let pc = imp([HH, ['1', 'Bar', '600000009', 'Getafe']], {}, undefined, '2026-01-01T00:00:00.000Z').res.clients;
+  const id = Object.keys(pc)[0];
+  const movil = { clients: JSON.parse(JSON.stringify(pc)), purgados: {} };
+  movil.clients[id].telefono = '600000001';
+  touch(movil.clients[id], ['telefono'], '2026-01-05T00:00:00.000Z');
+  pc = mergeSync({ clients: pc, purgados: {} }, movil).clients;
+  const r = imp([HH, ['1', 'Bar', '600000001', 'Getafe']], pc, undefined, '2026-02-01T00:00:00.000Z');
+  const joined = mergeSync({ clients: r.res.clients, purgados: {} }, movil).clients[id];
+  assert.equal(joined.excel.fields.telefono, '600000001');
+});

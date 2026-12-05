@@ -254,7 +254,12 @@ async function start() {
   window.addEventListener('app:route', () => route());
   let wasWide = isWide();
   window.addEventListener('resize', () => {
-    if (isWide() !== wasWide) { wasWide = isWide(); route(true); }
+    if (isWide() !== wasWide) {
+      wasWide = isWide();
+      // Si se está escribiendo (Editar contacto), no se redibuja: se perdería lo escrito
+      if (current && current.beforeLeave) { renderTabs(tabFor(parseHash().path)); updateTabsVisibility(parseHash().path); }
+      else route(true);
+    }
     mapMod.refresh();
   });
 
@@ -284,6 +289,17 @@ async function start() {
   });
 
   if (pendingCount() && navigator.onLine !== false) runGeocoding();
+
+  // Cambios a medio escribir de la última vez (la app se cerró sin guardar)
+  store.kvGet('borrador').then((d) => {
+    if (!d || !d.key || Date.now() - Date.parse(d.fecha) > 14 * 86400000) return;
+    if (d.key !== 'nuevo' && !state.clients[d.key]) return;
+    const path = d.key === 'nuevo' ? 'nuevo' : `cliente/${d.key}/editar`;
+    if (parseHash().path === path) return;
+    setTimeout(() => toast(d.key === 'nuevo' ? 'Dejaste un cliente nuevo a medio escribir.' : `Dejaste cambios sin guardar en ${d.nombre || 'un cliente'}.`, {
+      action: 'Seguir', onAction: () => navigate('#/' + path),
+    }), 1200);
+  }).catch(() => {});
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
