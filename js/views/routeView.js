@@ -7,6 +7,7 @@ import * as mapMod from '../map.js';
 import { hasLocation, formatDistance, formatDuration, formatDriveTime, addressLine, telHref, activeNotes, haversine } from '../model.js';
 import { googleNavigateUrl, googleRouteUrl, GOOGLE_MAX_WAYPOINTS } from '../routing.js';
 import { header, phoneAttrs } from './common.js';
+import { printRoute } from '../printRoute.js';
 
 export default function routeView(ctx) {
   const el = h('div.view');
@@ -111,10 +112,18 @@ export default function routeView(ctx) {
     const located = stops.filter(hasLocation);
     body.append(h('section.stack',
       isDesktop() ? null : h('button.btn.btn-primary.btn-block', { style: { minHeight: '4rem', fontSize: '1.15rem' }, disabled: !located.length, onclick: () => { store.startRoute(); } }, icon('play'), 'Empezar la ruta'),
+      isDesktop() && stops.length ? h('button.btn.btn-block', { onclick: doPrint }, icon('printer'), 'Imprimir la ruta') : null,
       located.length ? h('a.btn.btn-block', { href: googleFullRoute(located), target: '_blank', rel: 'noopener' },
         icon('navigation'), 'Abrir toda la ruta en Google Maps') : null,
       located.length > GOOGLE_MAX_WAYPOINTS + 1 ? h('p.hint', `Google Maps solo admite 10 paradas: se abrirán las 10 primeras. Con "Empezar la ruta" vas de una en una sin límite.`) : null,
       h('p.hint', 'Si el orden no te convence, cámbialo con las flechas: la ruta del mapa se actualiza sola.')));
+  }
+
+  // Ruta en papel desde el ordenador (o guardada como PDF)
+  function doPrint() {
+    const stops = routeStops();
+    const { start, end } = routeEnds();
+    printRoute({ stops, legs: (i) => legTo(i), start, end, route: routeInfo.route, casa: state.settings.casa });
   }
 
   // Toda la ruta en Google Maps, respetando la salida (casa) y la vuelta (casa o punto de salida)

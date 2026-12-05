@@ -964,6 +964,54 @@ def scenario_sync(pw):
     movil.close()
 
 
+def scenario_print(pw):
+    print('Escenario: ruta en papel (ordenador)')
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open()
+    load_demo(app)
+    names = ['Supermercado Lozano', 'Bar El Cruce', 'Talleres Móstoles Sur', 'Panadería La Espiga', 'Frutería Parla Centro', 'Droguería Pinto']
+    app.page.evaluate("""(names) => {
+      const s = window.__app.store;
+      const all = Object.values(s.state.clients);
+      s.setRouteOrder(names.map((n) => all.find((c) => c.nombre === n).id));
+      s.setSetting('casa', { lat: 40.3290, lng: -3.7650, label: 'Calle Getafe 8, Leganés' });
+      s.setSetting('routeStart', 'casa');
+      s.setSetting('routeEnd', 'salida');
+    }""", names)
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(900)
+    app.click_text('Ordenar por el camino más corto')
+    app.page.wait_for_timeout(1500)
+    check(app.page.get_by_text('Imprimir la ruta').count() == 1, 'en el ordenador hay botón de imprimir la ruta')
+    app.page.evaluate("() => { window.__printed = 0; window.print = () => { window.__printed++; }; }")
+    app.click_text('Imprimir la ruta')
+    app.page.wait_for_timeout(300)
+    check(app.page.evaluate('() => window.__printed') == 1, 'abre el cuadro de imprimir')
+    rows = app.page.locator('#print-sheet tbody tr:not(.p-end)')
+    check(rows.count() == 6, 'la hoja tiene las 6 visitas')
+    text = app.page.inner_text('#print-sheet') if False else app.page.evaluate("() => document.getElementById('print-sheet').textContent")
+    check('916 90 44 05' in text and 'Calle de Leganés 18' in text and 'Salgo de casa' in text and 'Vuelta a casa' in text,
+          'lleva teléfono, dirección, salida y vuelta')
+    app.page.emulate_media(media='print')
+    app.page.wait_for_timeout(200)
+    check(app.page.locator('#map').is_visible() is False, 'al imprimir solo sale la hoja, no la app')
+    app.page.set_viewport_size({'width': 794, 'height': 1123})
+    app.page.screenshot(path=os.path.join(OUT, '70-ruta-en-papel.png'), full_page=True)
+    app.page.pdf(path=os.path.join(OUT, 'ruta-en-papel.pdf'), format='A4', prefer_css_page_size=True, print_background=True)
+    app.page.emulate_media(media='screen')
+    app.page.evaluate("() => window.dispatchEvent(new Event('afterprint'))")
+    check(app.page.locator('#print-sheet').count() == 0, 'después de imprimir la hoja se quita')
+    app.close()
+    m = App(pw)
+    m.open()
+    load_demo(m)
+    m.page.evaluate("() => { const s = window.__app.store; s.setRouteOrder(Object.keys(s.state.clients).slice(0, 2)); }")
+    m.page.goto(BASE + '#/ruta')
+    m.page.wait_for_timeout(600)
+    check(m.page.get_by_text('Imprimir la ruta').count() == 0, 'en el móvil no aparece imprimir')
+    m.close()
+
+
 SCENARIOS = {
     'extra': scenario_extra,
     'empty': scenario_empty,
@@ -972,6 +1020,7 @@ SCENARIOS = {
     'route': scenario_route,
     'backup': scenario_backup,
     'sync': scenario_sync,
+    'print': scenario_print,
 }
 
 if __name__ == '__main__':

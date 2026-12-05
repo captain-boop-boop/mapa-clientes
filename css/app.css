@@ -882,3 +882,47 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   85% { opacity: 1; transform: translate(-50%, 0) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -0.5rem) scale(0.98); }
 }
+
+/* ---------- Ruta en papel (solo al imprimir) ---------- */
+#print-sheet { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 14mm 13mm 16mm; }
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; color: #000 !important; }
+  body > :not(#print-sheet) { display: none !important; }
+  #print-sheet {
+    display: block;
+    font-family: 'Atkinson', system-ui, sans-serif;
+    font-size: 11pt;
+    line-height: 1.3;
+    color: #000;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .p-head { margin-bottom: 5mm; }
+  .p-head h1 { font-size: 20pt; margin: 0 0 1.5mm; line-height: 1.1; }
+  .p-head p { margin: 0; font-size: 11pt; color: #333; }
+  .p-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .p-table col.c-num { width: 13mm; }
+  .p-table col.c-client { width: 25%; }
+  .p-table col.c-addr { width: 28%; }
+  .p-table col.c-tel { width: 30mm; }
+  .p-table thead { display: table-header-group; }
+  .p-table th {
+    text-align: left; font-size: 9.5pt; font-weight: 700; color: #333;
+    padding: 0 2.5mm 1.5mm; border-bottom: 1.6pt solid #000;
+  }
+  .p-table td { vertical-align: top; padding: 3mm 2.5mm; border-bottom: 0.6pt solid #9aa3ab; }
+  .p-table tr { break-inside: avoid; }
+  .p-table tbody tr:nth-child(even) td { background-color: #f3f5f7; }
+  .p-table tbody tr:not(.p-end) td { height: 21mm; }
+  .p-num { text-align: center; }
+  .p-n { display: block; font-size: 15pt; font-weight: 700; line-height: 1; }
+  .p-box { display: block; width: 4.2mm; height: 4.2mm; margin: 2mm auto 0; border: 1pt solid #000; border-radius: 0.8mm; background: #fff; }
+  .p-name { font-weight: 700; font-size: 11.5pt; }
+  .p-tel { font-size: 11.5pt; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .p-soft { color: #444; font-weight: 400; }
+  .p-leg { color: #555; font-size: 9pt; margin-top: 1mm; }
+  .p-end td { border-bottom: 0.6pt solid #9aa3ab; background-color: transparent !important; padding-top: 2mm; padding-bottom: 2mm; }
+  .p-end .p-num { font-size: 10pt; }
+  .p-foot { margin-top: 4mm; font-size: 9pt; color: #555; }
+}
