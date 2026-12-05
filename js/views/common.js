@@ -1,0 +1,156 @@
+// Piezas que se repiten entre pantallas.
+import { h, icon, clear, toast, confirmDialog, textDialog } from '../ui.js';
+import { goBack, navigate, isDesktop } from '../app.js';
+import { me } from '../map.js';
+import { haversine, hasLocation, formatDistance, formatRelative, formatDateLong, lastVisit, daysAgo, activeNotes } from '../model.js';
+import * as store from '../store.js';
+import { inRoute, getClient } from '../store.js';
+
+export function header(title, { back = true, backTo = '#/mapa', actions = [] } = {}) {
+  return h('header.view-header',
+    back ? h('button.btn.btn-icon.btn-ghost', { onclick: () => goBack(backTo), 'aria-label': 'Volver' }, icon('arrow-left')) : null,
+    h('h1', title),
+    ...actions);
+}
+
+export function distanceTo(c) {
+  if (!me.pos || !hasLocation(c)) return Infinity;
+  return haversine(me.pos, [c.lat, c.lng]);
+}
+
+export function isApprox(c) {
+  return c.geo === 'pueblo' || c.geo === 'fallo' || c.geo === 'pendiente';
+}
+
+export function dotClass(c) {
+  if (inRoute(c.id)) return 'route';
+  if (daysAgo(lastVisit(c)) === 0) return 'today';
+  if (isApprox(c)) return 'approx';
+  return '';
+}
+
+export function visitText(c) {
+  const lv = lastVisit(c);
+  return lv ? 'Visitado ' + formatRelative(lv) : 'Sin visitas';
+}
+
+export function clientRow(c, { onClick, extraSide = null, checkbox = null } = {}) {
+  const d = distanceTo(c);
+  const sub = [c.poblacion || c.direccion || ''];
+  if (Number.isFinite(d)) sub.push('a ' + formatDistance(d));
+  if (c.geo === 'fallo') sub.push('sin ubicar');
+  else if (c.geo === 'pendiente') sub.push('buscando en el mapa');
+  return h('li', h('button.client-row', { onclick: onClick, type: 'button' },
+    checkbox,
+    checkbox ? null : h('span.dot.' + (dotClass(c) || 'normal')),
+    h('span.main',
+      h('div.name', c.nombre || 'Sin nombre'),
+      h('div.sub', sub.filter(Boolean).join(', ')),
+      h('div.sub.visit', extraSide !== null ? extraSide : visitText(c))),
+    checkbox ? null : icon('chevron-right', 'chev')));
+}
+
+export function logo(size = 64) {
+  return h('img.logo', { src: 'icons/icon-192.png', width: size, height: size, alt: '' });
+}
+
+export function emptyClients() {
+  if (!isDesktop()) {
+    return h('div.empty',
+      logo(72),
+      h('h2', 'Todavía no hay clientes'),
+      h('p', 'Los clientes del Excel se cargan desde el ordenador. Mientras, puedes añadir uno con el botón +.'),
+      h('div.stack',
+        h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir un cliente'),
+        h('button.btn.btn-ghost.btn-block', { onclick: () => navigate('#/ejemplo') }, 'Probar con clientes de ejemplo')));
+  }
+  return h('div.empty',
+    logo(72),
+    h('h2', 'Todavía no hay clientes'),
+    h('p', 'Carga el Excel con los clientes y aparecerán en el mapa. También puedes añadirlos uno a uno.'),
+    h('div.stack',
+      h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar el Excel'),
+      h('button.btn.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir un cliente'),
+      h('button.btn.btn-ghost.btn-block', { onclick: () => navigate('#/ejemplo') }, 'Probar con clientes de ejemplo')));
+}
+
+// Enlace para llamar (solo en el móvil). Antes de llamar se pide confirmación.
+export function phoneAttrs(c, phone) {
+  return { 'data-nombre': c.nombre || '', 'data-numero': phone || '' };
+}
+
+// Notas y visitas de un cliente. Con editable, deja escribir, apuntar y borrar.
+const noteDrafts = new Map();
+
+export function notesSection(id, { editable = false, hintEmpty = '' } = {}) {
+  const sec = h('section');
+  function timeline(c) {
+    const items = [
+      ...activeNotes(c).map((n) => ({ kind: 'note', fecha: n.fecha, texto: n.texto, id: n.id })),
+      ...(c.visitas || []).filter((v) => !v.borrada).map((v) => ({ kind: 'visit', fecha: v.fecha, texto: v.texto || '', id: v.id })),
+    ];
+    return items.sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+  }
+  function render() {
+    const c = getClient(id);
+    const hadFocus = !!(document.activeElement && sec.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA');
+    clear(sec);
+    if (!c) return;
+    sec.append(h('h2.section-title', 'Notas y visitas'));
+    if (editable) {
+      // Lo que se está escribiendo se guarda aparte por si la pantalla se redibuja (p. ej. al sincronizar)
+      const ta = h('textarea.input', { placeholder: 'Escribe aquí una nota', rows: 3, 'aria-label': 'Nueva nota', oninput: () => noteDrafts.set(id, ta.value) });
+      ta.value = noteDrafts.get(id) || '';
+      if (hadFocus) setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
+      sec.append(ta, h('div.row-2', { style: { marginTop: '0.6rem' } },
+        h('button.btn.btn-primary', {
+          type: 'button',
+          onclick: () => {
+            const t = ta.value.trim();
+            if (!t) { ta.focus(); return; }
+            store.addNote(id, t);
+            noteDrafts.delete(id);
+            toast('Nota guardada');
+            render();
+          },
+        }, icon('sticky-note'), 'Guardar nota'),
+        h('button.btn', {
+          type: 'button',
+          onclick: async () => {
+            const texto = await textDialog({
+              title: 'Apuntar visita de hoy',
+              text: '¿Quieres escribir algo de la visita? Es opcional.',
+              placeholder: 'Por ejemplo: pedido para el jueves',
+              ok: 'Guardar visita',
+              skip: 'Guardar sin nota',
+            });
+            if (texto === null) return;
+            const v = store.addVisit(id, texto);
+            toast('Visita apuntada', { action: 'Deshacer', onAction: () => { store.deleteVisit(id, v.id); render(); } });
+            render();
+          },
+        }, icon('flag'), 'Apuntar visita')));
+    }
+    const items = timeline(c);
+    if (!items.length) {
+      sec.append(h('p.hint', { style: { marginTop: '0.75rem' } }, hintEmpty || 'Todavía no hay notas.'));
+      return;
+    }
+    sec.append(h('ul.notes', items.map((it) => h('li.note' + (it.kind === 'visit' ? '.visit' : ''),
+      h('div.when',
+        h('span', (it.kind === 'visit' ? 'Visita, ' : '') + formatDateLong(it.fecha) + ' (' + formatRelative(it.fecha) + ')'),
+        editable ? h('button.del', {
+          type: 'button',
+          onclick: async () => {
+            const ok = await confirmDialog({ title: it.kind === 'visit' ? '¿Borrar esta visita?' : '¿Borrar esta nota?', ok: 'Borrar', danger: true });
+            if (!ok) return;
+            if (it.kind === 'visit') store.deleteVisit(id, it.id);
+            else { store.deleteNote(id, it.id); toast('Nota borrada', { action: 'Deshacer', onAction: () => { store.undeleteNote(id, it.id); render(); } }); }
+            render();
+          },
+        }, 'Borrar') : null),
+      it.texto ? h('div.txt', it.texto) : null))));
+  }
+  render();
+  return sec;
+}

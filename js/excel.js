@@ -1,0 +1,255 @@
+// Lectura y escritura de Excel. Recibe la librería SheetJS como parámetro
+// para poder probarse en Node sin navegador.
+
+import {
+  FIELDS, cleanText, cleanCP, cleanPhone, parseCoord, norm, activeNotes,
+  lastVisit, formatDateLong, hasLocation,
+} from './model.js';
+
+// Campos que se pueden asignar a una columna al importar.
+export const IMPORT_FIELDS = [
+  ...FIELDS.map((f) => ({ key: f.key, label: f.label.replace(' (calle y número)', '') })),
+  { key: 'numero', label: 'Número de la calle (si va aparte)' },
+  { key: 'lat', label: 'Latitud' },
+  { key: 'lng', label: 'Longitud' },
+  { key: 'appId', label: 'ID de la app' },
+];
+
+const SYNONYMS = {
+  appId: ['id app', 'id no tocar', 'id mis clientes', 'id de la app'],
+  lat: ['lat', 'latitud', 'latitude'],
+  lng: ['lng', 'lon', 'long', 'longitud', 'longitude'],
+  cp: ['cp', 'c p', 'codigo postal', 'cod postal', 'postal', 'zip', 'cod post'],
+  email: ['email', 'e mail', 'correo', 'correo electronico', 'mail'],
+  codigo: ['codigo', 'cod', 'codigo cliente', 'cod cliente', 'n cliente', 'num cliente',
+    'numero cliente', 'numero de cliente', 'codigo de cliente', 'id cliente', 'id', 'ref',
+    'referencia', 'cliente n', 'n de cliente'],
+  telefono: ['telefono', 'tel', 'tlf', 'tlfno', 'telf', 'tfno', 'telefono 1', 'telefono1',
+    'tel 1', 'tlf 1', 'movil', 'celular', 'phone', 'telefono fijo', 'fijo', 'telefonos'],
+  telefono2: ['telefono 2', 'telefono2', 'otro telefono', 'movil 2', 'tel 2', 'tlf 2',
+    'segundo telefono', 'movil', 'telefono movil', 'fax'],
+  contacto: ['contacto', 'persona contacto', 'persona de contacto', 'nombre contacto',
+    'nombre de contacto', 'responsable', 'encargado', 'encargada', 'atencion', 'interlocutor',
+    'dueno', 'propietario', 'gerente'],
+  observaciones: ['observaciones', 'notas', 'nota', 'comentarios', 'comentario', 'obs',
+    'observacion', 'informacion', 'info'],
+  numero: ['numero', 'n', 'num', 'portal', 'no', 'n portal'],
+  poblacion: ['poblacion', 'municipio', 'localidad', 'ciudad', 'pueblo', 'town', 'city'],
+  direccion: ['direccion', 'domicilio', 'calle', 'via', 'direccion completa', 'address', 'dir',
+    'domicilio social', 'direccion postal', 'direccion cliente', 'domicilio cliente'],
+  nombre: ['nombre', 'cliente', 'nombre cliente', 'nombre del cliente', 'razon social', 'empresa',
+    'establecimiento', 'nombre comercial', 'denominacion', 'negocio', 'comercio', 'local',
+    'nombre fiscal', 'titular', 'nombre establecimiento'],
+};
+
+// Orden de preferencia cuando dos campos empatan en una misma columna.
+const PRIORITY = Object.keys(SYNONYMS);
+
+function scoreHeader(header, synonyms) {
+  const h = norm(header);
+  if (!h) return 0;
+  let best = 0;
+  for (const s of synonyms) {
+    if (h === s) return 100;
+    const re = new RegExp('(^| )' + s.replace(/ /g, ' ') + '( |$)');
+    if (s.length >= 3 && re.test(h)) best = Math.max(best, 50 + Math.min(s.length, 20));
+  }
+  return best;
+}
+
+export function detectMapping(headers) {
+  const pairs = [];
+  headers.forEach((h, col) => {
+    for (const field of PRIORITY) {
+      const sc = scoreHeader(h, SYNONYMS[field]);
+      if (sc > 0) pairs.push({ field, col, sc });
+    }
+  });
+  pairs.sort((a, b) =>
+    b.sc - a.sc || PRIORITY.indexOf(a.field) - PRIORITY.indexOf(b.field) || a.col - b.col);
+  const mapping = {};
+  const usedCols = new Set();
+  for (const p of pairs) {
+    if (mapping[p.field] !== undefined || usedCols.has(p.col)) continue;
+    mapping[p.field] = p.col;
+    usedCols.add(p.col);
+  }
+  return mapping;
+}
+
+function rowSignal(row) {
+  let matches = 0;
+  let texts = 0;
+  for (const cell of row) {
+    if (typeof cell === 'string' && cell.trim()) {
+      texts++;
+      for (const f of PRIORITY) {
+        if (scoreHeader(cell, SYNONYMS[f]) >= 60) { matches++; break; }
+      }
+    }
+  }
+  return matches * 5 + texts;
+}
+
+export function detectHeaderRow(rows) {
+  let best = 0;
+  let bestScore = -1;
+  const limit = Math.min(rows.length, 20);
+  for (let i = 0; i < limit; i++) {
+    const s = rowSignal(rows[i] || []);
+    if (s > bestScore) { bestScore = s; best = i; }
+  }
+  return best;
+}
+
+function isEmptyRow(row) {
+  return !row || row.every((c) => c === null || c === undefined || String(c).trim() === '');
+}
+
+function columnLetter(i) {
+  let s = '';
+  i += 1;
+  while (i > 0) {
+    const m = (i - 1) % 26;
+    s = String.fromCharCode(65 + m) + s;
+    i = Math.floor((i - 1) / 26);
+  }
+  return s;
+}
+
+// Lee el libro y devuelve las hojas con datos: [{name, text: [[...]], raw: [[...]]}]
+export function readWorkbook(data, XLSX) {
+  const wb = XLSX.read(data, { type: 'array', cellDates: true, dense: false });
+  const sheets = [];
+  for (const name of wb.SheetNames) {
+    const ws = wb.Sheets[name];
+    if (!ws || !ws['!ref']) continue;
+    const text = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true, dateNF: 'dd/mm/yyyy' });
+    const raw = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+    const nonEmpty = text.filter((r) => !isEmptyRow(r)).length;
+    if (nonEmpty > 0) sheets.push({ name, text, raw, rows: nonEmpty });
+  }
+  return sheets;
+}
+
+// Prepara una hoja: detecta cabecera y columnas.
+export function analyzeSheet(sheet) {
+  const headerIdx = detectHeaderRow(sheet.text);
+  const headerRow = sheet.text[headerIdx] || [];
+  let width = 0;
+  for (const r of sheet.text) width = Math.max(width, r.length);
+  const headers = [];
+  for (let i = 0; i < width; i++) {
+    const h = cleanText(headerRow[i]);
+    headers.push(h || 'Columna ' + columnLetter(i));
+  }
+  const mapping = detectMapping(headers);
+  const dataRows = [];
+  for (let i = headerIdx + 1; i < sheet.text.length; i++) {
+    if (!isEmptyRow(sheet.text[i])) dataRows.push(i);
+  }
+  return { headerIdx, headers, mapping, dataRows };
+}
+
+function sample(sheet, analysis, col) {
+  for (const i of analysis.dataRows) {
+    const v = cleanText(sheet.text[i][col]);
+    if (v) return v;
+  }
+  return '';
+}
+
+export function columnSamples(sheet, analysis) {
+  return analysis.headers.map((h, col) => sample(sheet, analysis, col));
+}
+
+// Una firma de las cabeceras para reconocer el mismo formato de Excel otra vez.
+export function headersSignature(headers) {
+  return headers.map((h) => norm(h)).join('|');
+}
+
+// Convierte las filas en registros listos para importar.
+export function buildRecords(sheet, analysis, mapping) {
+  const records = [];
+  const mappedCols = new Set(Object.values(mapping).filter((c) => c !== undefined && c !== null && c !== ''));
+  for (const i of analysis.dataRows) {
+    const text = sheet.text[i] || [];
+    const raw = sheet.raw[i] || [];
+    const get = (field) => {
+      const col = mapping[field];
+      if (col === undefined || col === null || col === '') return '';
+      return text[col];
+    };
+    const fields = {};
+    for (const f of FIELDS) fields[f.key] = cleanText(get(f.key));
+    fields.telefono = cleanPhone(fields.telefono);
+    fields.telefono2 = cleanPhone(fields.telefono2);
+    fields.cp = cleanCP(fields.cp);
+    const numero = cleanText(get('numero'));
+    if (numero && fields.direccion && !new RegExp('\\b' + numero.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$').test(fields.direccion)) {
+      fields.direccion = fields.direccion + ' ' + numero;
+    } else if (numero && !fields.direccion) {
+      fields.direccion = numero;
+    }
+    if (!fields.nombre && !fields.direccion) continue;
+    if (!fields.nombre) fields.nombre = fields.direccion;
+    let lat = NaN;
+    let lng = NaN;
+    if (mapping.lat !== undefined && mapping.lat !== '') lat = parseCoord(raw[mapping.lat] !== '' ? raw[mapping.lat] : text[mapping.lat]);
+    if (mapping.lng !== undefined && mapping.lng !== '') lng = parseCoord(raw[mapping.lng] !== '' ? raw[mapping.lng] : text[mapping.lng]);
+    const extra = {};
+    analysis.headers.forEach((h, col) => {
+      if (mappedCols.has(col)) return;
+      const v = cleanText(text[col]);
+      if (v && !/^Columna [A-Z]+$/.test(h)) extra[h] = v;
+    });
+    records.push({
+      row: i + 1,
+      fields,
+      extra,
+      lat: Number.isFinite(lat) ? lat : null,
+      lng: Number.isFinite(lng) ? lng : null,
+      appId: cleanText(get('appId')),
+    });
+  }
+  return records;
+}
+
+// ---------- Exportar ----------
+
+export const EXPORT_HEADERS = {
+  codigo: 'Código', nombre: 'Nombre', contacto: 'Persona de contacto', telefono: 'Teléfono',
+  telefono2: 'Otro teléfono', email: 'Correo', direccion: 'Dirección', cp: 'Código postal',
+  poblacion: 'Población', observaciones: 'Observaciones',
+};
+
+export function buildExportRows(clients) {
+  const extraKeys = [];
+  for (const c of clients) {
+    for (const k of Object.keys(c.extra || {})) if (!extraKeys.includes(k)) extraKeys.push(k);
+  }
+  return clients.map((c) => {
+    const row = {};
+    for (const [k, label] of Object.entries(EXPORT_HEADERS)) row[label] = c[k] || '';
+    for (const k of extraKeys) row[k] = (c.extra || {})[k] || '';
+    row['Mis notas'] = activeNotes(c).map((n) => `${formatDateLong(n.fecha)}: ${n.texto}`).join('\n');
+    const lv = lastVisit(c);
+    row['Última visita'] = lv ? formatDateLong(lv) : '';
+    row['Latitud'] = hasLocation(c) ? Number(c.lat.toFixed(6)) : '';
+    row['Longitud'] = hasLocation(c) ? Number(c.lng.toFixed(6)) : '';
+    row['ID de la app'] = c.id;
+    return row;
+  });
+}
+
+export function exportWorkbook(clients, XLSX) {
+  const rows = buildExportRows(clients);
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const headers = rows.length ? Object.keys(rows[0]) : Object.values(EXPORT_HEADERS);
+  ws['!cols'] = headers.map((h) => ({
+    wch: h === 'Mis notas' || h === 'Observaciones' ? 50 : h === 'Dirección' || h === 'Nombre' ? 32 : h === 'ID de la app' ? 38 : 16,
+  }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Clientes');
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+}

@@ -1,0 +1,214 @@
+// Cargar el Excel: elegir archivo, comprobar columnas y revisar los cambios.
+import { h, icon, clear, toast, pickFile, loadXLSX } from '../ui.js';
+import * as store from '../store.js';
+import { state } from '../store.js';
+import { navigate, isDesktop } from '../app.js';
+import { readWorkbook, analyzeSheet, columnSamples, buildRecords, headersSignature, IMPORT_FIELDS } from '../excel.js';
+import { diffImport, applyImport } from '../importer.js';
+import { runGeocoding } from '../geoqueue.js';
+import { header } from './common.js';
+
+export default function importView(ctx) {
+  const el = h('div.view');
+  const body = h('div.view-body');
+  el.append(header('Cargar el Excel', { backTo: '#/mas' }), body);
+  if (!isDesktop()) {
+    body.append(h('div.empty', icon('file-spreadsheet'), h('h2', 'El Excel se carga desde el ordenador'),
+      h('p', 'En el móvil se consultan los clientes. Para cargar o actualizar el Excel, abre Mis Clientes en el ordenador.')));
+    return { el, layout: 'panel' };
+  }
+
+  const st = { step: 'start', file: null, sheets: null, sheet: null, analysis: null, mapping: null, records: null, diff: null, skip: new Set(), remove: new Set(), error: null };
+
+  function go(step) { st.step = step; render(); document.getElementById('panel').scrollTop = 0; }
+
+  async function choose() {
+    const file = await pickFile('.xlsx,.xls,.xlsm,.ods,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv');
+    if (!file) return;
+    st.file = file;
+    st.error = null;
+    go('reading');
+    try {
+      const XLSX = await loadXLSX();
+      const data = new Uint8Array(await file.arrayBuffer());
+      st.sheets = readWorkbook(data, XLSX);
+      if (!st.sheets.length) throw new Error('vacío');
+      if (st.sheets.length === 1) useSheet(st.sheets[0]);
+      else {
+        const prev = st.sheets.find((s) => s.name === state.meta.importSheet);
+        if (prev) useSheet(prev); else go('sheet');
+      }
+    } catch (e) {
+      console.error(e);
+      st.error = e.message === 'vacío' ? 'El archivo está vacío.' : 'No se ha podido leer el archivo. ¿Es un Excel?';
+      go('start');
+    }
+  }
+
+  function useSheet(sheet) {
+    st.sheet = sheet;
+    st.analysis = analyzeSheet(sheet);
+    const sig = headersSignature(st.analysis.headers);
+    if (sig === state.meta.importSig && state.meta.importMapping) {
+      // Mismo formato que la vez anterior: no hace falta preguntar por las columnas
+      st.mapping = { ...state.meta.importMapping };
+      st.sameFormat = true;
+      compute();
+    } else {
+      st.mapping = { ...st.analysis.mapping };
+      st.sameFormat = false;
+      go('mapping');
+    }
+  }
+
+  function compute() {
+    st.records = buildRecords(st.sheet, st.analysis, st.mapping);
+    st.diff = diffImport(state.clients, st.records);
+    st.skip = new Set();
+    st.remove = new Set();
+    go('review');
+  }
+
+  function apply() {
+    const res = applyImport(state.clients, st.diff, { skipChanges: st.skip, removeMissing: st.remove });
+    store.replaceClients(res.clients);
+    store.setMeta('lastImport', new Date().toISOString());
+    store.setMeta('importSig', headersSignature(st.analysis.headers));
+    store.setMeta('importMapping', st.mapping);
+    store.setMeta('importSheet', st.sheet.name);
+    store.askPersistence();
+    runGeocoding();
+    const parts = [];
+    if (res.added.length) parts.push(`${res.added.length} nuevos`);
+    if (res.updated.length) parts.push(`${res.updated.length} actualizados`);
+    if (res.removed.length) parts.push(`${res.removed.length} a la papelera`);
+    toast(parts.length ? 'Excel cargado: ' + parts.join(', ') : 'Excel cargado: no había cambios');
+    navigate('#/mapa', { replace: true });
+  }
+
+  // ---------- Pasos ----------
+
+  function renderStart() {
+    const first = !Object.keys(state.clients).length;
+    body.append(
+      h('section',
+        h('p', first
+          ? 'Elige el archivo Excel con tus clientes. La app busca sola qué columna es el nombre, la dirección, el teléfono… y coloca a cada cliente en el mapa.'
+          : 'Elige el Excel actualizado. La app compara con lo que ya tienes y te enseña qué clientes son nuevos, cuáles han cambiado y cuáles ya no están. Tus notas y visitas no se tocan.'),
+        st.error ? h('div.loc-status.bad', { style: { marginBottom: '1rem' } }, icon('triangle-alert'), h('div', st.error)) : null,
+        h('button.btn.btn-primary.btn-block', { style: { minHeight: '4rem' }, onclick: choose }, icon('file-spreadsheet'), 'Elegir el archivo Excel'),
+        h('p.hint', { style: { marginTop: '0.75rem' } }, 'Vale cualquier Excel (.xlsx, .xls) o .csv. Si te lo han mandado por WhatsApp o correo, búscalo en Descargas.')));
+  }
+
+  function renderSheet() {
+    body.append(h('section',
+      h('p', 'El archivo tiene varias hojas. ¿En cuál están los clientes?'),
+      h('div.stack', st.sheets.map((s) => h('button.btn.btn-block', { onclick: () => useSheet(s) }, `${s.name} (${s.rows} filas)`)))));
+  }
+
+  function renderMapping() {
+    const samples = columnSamples(st.sheet, st.analysis);
+    const headers = st.analysis.headers;
+    const nRows = st.analysis.dataRows.length;
+    const fields = IMPORT_FIELDS.filter((f) => f.key !== 'appId' || st.mapping.appId !== undefined);
+    const rows = fields.map((f) => {
+      const sel = h('select', { id: 'map-' + f.key });
+      sel.append(h('option', { value: '' }, 'No está en el Excel'));
+      headers.forEach((hd, i) => sel.append(h('option', { value: String(i) }, hd)));
+      sel.value = st.mapping[f.key] !== undefined ? String(st.mapping[f.key]) : '';
+      const sample = h('div.sample');
+      const upd = () => {
+        const v = sel.value;
+        sample.textContent = v === '' ? '' : (samples[+v] ? 'Ejemplo: ' + samples[+v] : 'Esta columna está vacía');
+      };
+      sel.addEventListener('change', () => {
+        const v = sel.value;
+        if (v === '') delete st.mapping[f.key];
+        else {
+          // Una columna solo puede ser una cosa
+          for (const [k, col] of Object.entries(st.mapping)) if (String(col) === v && k !== f.key) delete st.mapping[k];
+          st.mapping[f.key] = +v;
+        }
+        render();
+      });
+      upd();
+      return h('div.field' + (f.key === 'nombre' ? '.required' : ''), h('label', { for: 'map-' + f.key }, f.label), sel, sample);
+    });
+    const unused = headers.filter((_, i) => !Object.values(st.mapping).includes(i) && samples[i] && !/^Columna [A-Z]+$/.test(headers[i]));
+    const canGo = st.mapping.nombre !== undefined || st.mapping.direccion !== undefined;
+    body.append(
+      h('section',
+        h('p', `Se han encontrado ${nRows} filas. Comprueba que cada dato está en su columna (mira el ejemplo debajo de cada una).`),
+        ...rows,
+        unused.length ? h('p.hint', 'Las demás columnas (' + unused.join(', ') + ') se guardan también y se ven en la ficha de cada cliente.') : null,
+        h('button.btn.btn-primary.btn-block', { disabled: !canGo, onclick: compute }, icon('check'), 'Continuar'),
+        !canGo ? h('p.hint', { style: { marginTop: '0.5rem' } }, 'Hace falta al menos la columna del nombre.') : null));
+  }
+
+  function changeLine(x) {
+    return h('div.change', `${x.label}: `, x.antes ? h('del', x.antes) : h('i', '(vacío)'), ' ➜ ', x.despues ? h('ins', x.despues) : h('i', '(vacío)'));
+  }
+
+  function renderReview() {
+    const d = st.diff;
+    const first = !Object.keys(state.clients).length;
+    if (first) {
+      body.append(h('section',
+        h('div.empty', { style: { padding: '1rem 0' } },
+          icon('file-spreadsheet'),
+          h('h2', `${d.nuevos.length} clientes listos`),
+          h('p', 'Al añadirlos, la app buscará cada dirección y los irá colocando en el mapa. Tarda un poco si son muchos; mientras, puedes seguir usando la app.')),
+        h('div.stack',
+          h('button.btn.btn-primary.btn-block', { style: { minHeight: '4rem' }, disabled: !d.nuevos.length, onclick: apply }, icon('check'), 'Añadir los clientes'),
+          h('button.btn.btn-ghost.btn-block', { onclick: () => go('mapping') }, 'Revisar las columnas'))));
+      return;
+    }
+    const group = (cls, count, title, content, open = false) => h('details.diff-group.' + cls, { open },
+      h('summary', h('span.count', String(count)), h('span', title)),
+      content ? h('div.body', content) : null);
+
+    body.append(h('p', st.sameFormat ? 'El Excel tiene el mismo formato que la última vez. Esto es lo que ha cambiado:' : 'Esto es lo que ha cambiado respecto a lo que tienes:'));
+
+    if (d.nuevos.length) {
+      body.append(group('g-new', d.nuevos.length, d.nuevos.length === 1 ? 'cliente nuevo: se añade' : 'clientes nuevos: se añaden',
+        d.nuevos.slice(0, 200).map((r) => h('div.diff-item', h('b', r.fields.nombre), r.fields.poblacion ? ', ' + r.fields.poblacion : ''))));
+    }
+    if (d.cambiados.length) {
+      body.append(group('g-chg', d.cambiados.length, d.cambiados.length === 1 ? 'cliente con datos cambiados' : 'clientes con datos cambiados',
+        [h('p.hint', 'Quita la marca de los que no quieras cambiar. Tus notas y visitas se mantienen.'),
+          ...d.cambiados.map((ch) => {
+            const cb = h('input', { type: 'checkbox', checked: !st.skip.has(ch.id), onchange: (e) => { if (e.target.checked) st.skip.delete(ch.id); else st.skip.add(ch.id); } });
+            return h('div.diff-item',
+              h('label.toggle', cb, h('span', ch.nombre)),
+              ...ch.changes.map(changeLine),
+              ch.coords ? h('div.change', 'Posición en el mapa: nueva') : null);
+          })], true));
+    }
+    if (d.desaparecidos.length) {
+      body.append(group('g-gone', d.desaparecidos.length, d.desaparecidos.length === 1 ? 'cliente ya no está en el Excel' : 'clientes ya no están en el Excel',
+        [h('p.hint', 'Se mantienen en la app salvo que marques los que quieras quitar (irán a la papelera).'),
+          ...d.desaparecidos.map((m) => {
+            const cb = h('input', { type: 'checkbox', checked: st.remove.has(m.id), onchange: (e) => { if (e.target.checked) st.remove.add(m.id); else st.remove.delete(m.id); } });
+            return h('div.diff-item', h('label.toggle', cb, h('span', 'Quitar ', h('b', m.nombre), m.poblacion ? ', ' + m.poblacion : '')));
+          })], true));
+    }
+    body.append(group('g-same', d.iguales.length + d.enPapelera.length, 'sin cambios', d.enPapelera.length ? h('p.hint', `${d.enPapelera.length} de ellos los borraste tú y siguen en la papelera.`) : null));
+
+    const nothing = !d.nuevos.length && !d.cambiados.length && !d.desaparecidos.length;
+    body.append(h('div.stack', { style: { marginTop: '1rem' } },
+      h('button.btn.btn-primary.btn-block', { style: { minHeight: '4rem' }, onclick: apply }, icon('check'), nothing ? 'Hecho' : 'Aplicar los cambios'),
+      h('button.btn.btn-ghost.btn-block', { onclick: () => go('mapping') }, 'Revisar las columnas')));
+  }
+
+  function render() {
+    clear(body);
+    if (st.step === 'start') renderStart();
+    else if (st.step === 'reading') body.append(h('p', 'Leyendo el archivo…'));
+    else if (st.step === 'sheet') renderSheet();
+    else if (st.step === 'mapping') renderMapping();
+    else if (st.step === 'review') renderReview();
+  }
+
+  render();
+  return { el, layout: 'panel' };
+}

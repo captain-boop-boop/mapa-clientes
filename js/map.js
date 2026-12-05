@@ -1,0 +1,326 @@
+// El mapa (Leaflet): clientes, ruta, mi posición y el punto que se puede mover.
+import { MADRID_CENTER, hasLocation, daysAgo, lastVisit } from './model.js';
+import { ICONS } from './icons-data.js';
+import { buildStyle, shieldImage } from './mapstyle.js';
+
+const L = window.L;
+
+// Mapa de respaldo (imágenes) por si el móvil no puede dibujar el mapa vectorial
+const RASTER = {
+  url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  options: {
+    subdomains: 'abcd', maxZoom: 20,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+  },
+};
+
+function webglOk() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(window.maplibregl && L.maplibreGL && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch (e) {
+    return false;
+  }
+}
+
+let map = null;
+let tiles = null;
+let cluster = null;
+let routeLayer = null;
+let highlight = null;
+let meMarker = null;
+let meCircle = null;
+let pickMarker = null;
+let pickHandler = null;
+const markers = new Map();
+const handlers = { select: () => {}, longpress: () => {}, click: () => {}, me: new Set() };
+
+export const me = { pos: null, accuracy: null, watching: false, error: null, watchId: null };
+
+const PIN_PATH = 'M17 1.5C8.4 1.5 1.5 8.3 1.5 16.8 1.5 28.4 17 42.5 17 42.5S32.5 28.4 32.5 16.8C32.5 8.3 25.6 1.5 17 1.5z';
+function pinHtml(color, inner) {
+  return `<svg viewBox="0 0 34 44"><path d="${PIN_PATH}" fill="${color}" stroke="#fff" stroke-width="2.2"/>${inner}</svg>`;
+}
+const INNER_DOT = '<circle cx="17" cy="16.5" r="5.6" fill="#fff"/>';
+const INNER_Q = '<text x="17" y="22.5" text-anchor="middle" font-family="Atkinson, sans-serif" font-size="17" font-weight="700" fill="#fff">?</text>';
+const INNER_CHECK = '<path d="M11 17l4 4 8-8.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>';
+
+function clientIcon(c) {
+  const approx = c.geo === 'pueblo' || c.geo === 'fallo' || c.geo === 'pendiente';
+  const today = daysAgo(lastVisit(c)) === 0;
+  let html;
+  if (today) html = pinHtml('#6c5b7b', INNER_CHECK);
+  else if (approx) html = pinHtml('#87929d', INNER_Q);
+  else html = pinHtml('#c06c84', INNER_DOT);
+  return L.divIcon({ html, className: 'pin', iconSize: [34, 44], iconAnchor: [17, 43], tooltipAnchor: [14, -27] });
+}
+
+export function initMap(el, { onSelect, onLongPress, onClick }) {
+  handlers.select = onSelect || handlers.select;
+  handlers.longpress = onLongPress || handlers.longpress;
+  handlers.click = onClick || handlers.click;
+  map = L.map(el, {
+    zoomControl: false,
+    center: MADRID_CENTER,
+    zoom: 10,
+    minZoom: 6,
+    maxZoom: 19,
+    worldCopyJump: false,
+    tapTolerance: 20,
+    zoomSnap: 0.25,
+    wheelPxPerZoomLevel: 90,
+  });
+  L.control.zoom({ position: 'bottomleft', zoomInTitle: 'Acercar', zoomOutTitle: 'Alejar' }).addTo(map);
+  map.attributionControl.setPrefix(false);
+  setStyle();
+  cluster = L.markerClusterGroup({
+    maxClusterRadius: 48,
+    disableClusteringAtZoom: 15,
+    showCoverageOnHover: false,
+    spiderfyOnMaxZoom: true,
+    iconCreateFunction: (cl) => L.divIcon({ html: `<div><span>${cl.getChildCount()}</span></div>`, className: 'marker-cluster', iconSize: [46, 46] }),
+  });
+  map.addLayer(cluster);
+  routeLayer = L.layerGroup().addTo(map);
+  map.on('zoomend', updateNameLabels);
+  updateNameLabels();
+  map.on('contextmenu', (e) => { if (!pickMarker) handlers.longpress(e.latlng); });
+  map.on('click', (e) => {
+    if (pickMarker) { pickMarker.setLatLng(e.latlng); pickHandler && pickHandler(e.latlng); }
+    else handlers.click(e.latlng);
+  });
+  return map;
+}
+
+export function getMap() { return map; }
+export function isPicking() { return !!pickMarker; }
+
+export let mapKind = null; // 'vector' | 'raster'
+
+function useRaster() {
+  if (tiles) map.removeLayer(tiles);
+  tiles = L.tileLayer(RASTER.url, RASTER.options).addTo(map);
+  mapKind = 'raster';
+}
+
+function useVector() {
+  if (tiles) map.removeLayer(tiles);
+  const layer = L.maplibreGL({ style: buildStyle(), interactive: false, fadeDuration: 150, maxTileCacheSize: 400 });
+  layer.addTo(map);
+  tiles = layer;
+  mapKind = 'vector';
+  const gl = layer.getMaplibreMap();
+  // Cartelitos de carretera: se dibujan aquí, sin descargar imágenes
+  gl.on('styleimagemissing', (e) => {
+    if (!e.id.startsWith('cartel-') || gl.hasImage(e.id)) return;
+    const sh = shieldImage(e.id);
+    gl.addImage(e.id, sh.image, sh.options);
+  });
+  // Si el servidor del mapa no responde al arrancar, se usa el de respaldo
+  let loaded = false;
+  let errors = 0;
+  gl.on('load', () => { loaded = true; });
+  gl.on('error', (e) => {
+    const msg = String((e && e.error && e.error.message) || '');
+    if (loaded || /glyph|font/i.test(msg)) return;
+    errors++;
+    if (errors >= 3 && navigator.onLine !== false && tiles === layer) useRaster();
+  });
+  setTimeout(() => { if (!loaded && tiles === layer && navigator.onLine !== false) useRaster(); }, 15000);
+}
+
+export function setStyle() {
+  if (webglOk()) {
+    try { useVector(); return; } catch (e) { console.warn('Mapa vectorial no disponible', e); }
+  }
+  useRaster();
+}
+
+// Nombres de los clientes junto a sus puntos cuando se acerca el mapa
+function updateNameLabels() {
+  if (!map) return;
+  map.getContainer().classList.toggle('show-names', map.getZoom() >= 14.5);
+}
+
+export function refresh() {
+  if (!map) return;
+  map.invalidateSize({ pan: false });
+}
+
+export function renderClients(clients, hiddenIds = new Set()) {
+  if (!cluster) return;
+  cluster.clearLayers();
+  markers.clear();
+  const list = [];
+  for (const c of clients) {
+    if (!hasLocation(c) || hiddenIds.has(c.id)) continue;
+    const m = L.marker([c.lat, c.lng], { icon: clientIcon(c), title: c.nombre, keyboard: true, riseOnHover: true });
+    m.bindTooltip(c.nombre, { permanent: true, direction: 'right', offset: [2, 0], className: 'pin-label', interactive: false });
+    m.on('click', () => handlers.select(c.id));
+    markers.set(c.id, m);
+    list.push(m);
+  }
+  cluster.addLayers(list);
+}
+
+export function setHighlight(c) {
+  if (highlight) { map.removeLayer(highlight); highlight = null; }
+  if (c && hasLocation(c)) {
+    highlight = L.circleMarker([c.lat, c.lng], { radius: 26, color: '#f67280', weight: 4, fill: false, interactive: false }).addTo(map);
+  }
+}
+
+// Centra un punto dejando sitio abajo para la tarjeta
+export function focusPoint(lat, lng, zoom = null, bottomPx = 0) {
+  if (!map) return;
+  const z = zoom === null ? Math.max(map.getZoom(), 15) : zoom;
+  const size = map.getSize();
+  const offsetY = bottomPx && size.y > 300 ? Math.min(bottomPx / 2, size.y / 3) : 0;
+  const p = map.project([lat, lng], z).add([0, offsetY]);
+  map.setView(map.unproject(p, z), z, { animate: true });
+}
+
+export function fitPoints(points, padding = 40) {
+  if (!map || !points.length) return;
+  if (points.length === 1) { map.setView(points[0], 15); return; }
+  map.fitBounds(L.latLngBounds(points), { padding: [padding, padding], maxZoom: 16 });
+}
+
+export function zoomToCluster(id) {
+  const m = markers.get(id);
+  if (m && cluster) cluster.zoomToShowLayer(m, () => {});
+}
+
+// ---------- Ruta ----------
+
+function stopIcon(n, cls) {
+  return L.divIcon({ html: `<div class="pin-num ${cls}">${n}</div>`, className: '', iconSize: [34, 34], iconAnchor: [17, 17] });
+}
+function endIcon(iconName) {
+  return L.divIcon({ html: `<div class="pin-end"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${ICONS[iconName]}</svg></div>`, className: '', iconSize: [30, 30], iconAnchor: [15, 15] });
+}
+
+/**
+ * @param route {coords:[[lat,lng]], source}
+ * @param stops [{id, lat, lng, nombre, visited, current}]
+ * @param ends {start:{lat,lng,kind}|null, end:{lat,lng,kind}|null}
+ */
+export function drawRoute(route, stops, ends = {}) {
+  if (!routeLayer) return;
+  routeLayer.clearLayers();
+  if (route && route.coords && route.coords.length > 1) {
+    const dashed = route.source !== 'osrm';
+    L.polyline(route.coords, { color: '#ffffff', weight: 10, opacity: 0.95, interactive: false }).addTo(routeLayer);
+    L.polyline(route.coords, { color: '#355c7d', weight: 5.5, opacity: 0.95, dashArray: dashed ? '2 10' : null, interactive: false }).addTo(routeLayer);
+  }
+  if (ends.end && ends.end.kind === 'casa') {
+    L.marker([ends.end.lat, ends.end.lng], { icon: endIcon('house'), interactive: false, zIndexOffset: 500 }).addTo(routeLayer);
+  }
+  if (ends.start && ends.start.kind === 'casa') {
+    L.marker([ends.start.lat, ends.start.lng], { icon: endIcon('house'), interactive: false, zIndexOffset: 500 }).addTo(routeLayer);
+  }
+  stops.forEach((s, i) => {
+    if (!Number.isFinite(s.lat)) return;
+    const cls = s.visited ? 'visited' : s.current ? 'current' : '';
+    const m = L.marker([s.lat, s.lng], { icon: stopIcon(i + 1, cls), zIndexOffset: 1000 + (s.current ? 500 : 0), title: s.nombre });
+    m.bindTooltip(s.nombre, { permanent: true, direction: 'right', offset: [16, 0], className: 'pin-label', interactive: false });
+    m.on('click', () => handlers.select(s.id));
+    m.addTo(routeLayer);
+  });
+}
+
+export function clearRoute() { if (routeLayer) routeLayer.clearLayers(); }
+
+// ---------- Círculos de distancia alrededor de mí ----------
+
+const RINGS_KM = [2, 5, 10, 20];
+let ringLayer = null;
+let ringsOn = false;
+
+function drawRings() {
+  if (!map) return;
+  if (!ringLayer) ringLayer = L.layerGroup().addTo(map);
+  ringLayer.clearLayers();
+  if (!ringsOn || !me.pos) return;
+  for (const km of RINGS_KM) {
+    L.circle(me.pos, { radius: km * 1000, color: '#6c5b7b', weight: 1.8, dashArray: '6 7', fill: false, interactive: false, opacity: 0.75 }).addTo(ringLayer);
+    // Etiqueta arriba del círculo
+    const top = [me.pos[0] + km / 111.32, me.pos[1]];
+    L.tooltip({ permanent: true, direction: 'center', className: 'ring-label', interactive: false })
+      .setLatLng(top).setContent(km + ' km').addTo(ringLayer);
+  }
+}
+
+export function setRings(on) {
+  ringsOn = on;
+  drawRings();
+}
+
+// ---------- Mi posición ----------
+
+export function onMe(fn) { handlers.me.add(fn); return () => handlers.me.delete(fn); }
+
+function meIcon() { return L.divIcon({ html: '<div class="me"></div>', className: '', iconSize: [22, 22], iconAnchor: [11, 11] }); }
+
+export function startLocating() {
+  if (me.watching || !navigator.geolocation) {
+    if (!navigator.geolocation) { me.error = 'unsupported'; handlers.me.forEach((f) => f(me)); }
+    return;
+  }
+  me.watching = true;
+  me.watchId = navigator.geolocation.watchPosition((p) => {
+    me.pos = [p.coords.latitude, p.coords.longitude];
+    me.accuracy = p.coords.accuracy;
+    me.error = null;
+    if (map) {
+      if (!meMarker) {
+        meCircle = L.circle(me.pos, { radius: me.accuracy, color: '#355c7d', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
+        meMarker = L.marker(me.pos, { icon: meIcon(), interactive: false, zIndexOffset: 2000, keyboard: false }).addTo(map);
+      } else {
+        meMarker.setLatLng(me.pos);
+        meCircle.setLatLng(me.pos).setRadius(me.accuracy);
+      }
+    }
+    if (ringsOn) drawRings();
+    handlers.me.forEach((f) => f(me));
+  }, (err) => {
+    me.error = err.code === 1 ? 'denied' : 'unavailable';
+    if (err.code === 1) { me.watching = false; navigator.geolocation.clearWatch(me.watchId); }
+    handlers.me.forEach((f) => f(me));
+  }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
+}
+
+// Devuelve la posición actual (espera a la primera lectura si hace falta)
+export function getMyPosition(timeoutMs = 15000) {
+  if (me.pos) return Promise.resolve(me.pos);
+  startLocating();
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { off(); resolve(null); }, timeoutMs);
+    const off = onMe((m) => {
+      if (m.pos) { clearTimeout(t); off(); resolve(m.pos); }
+      else if (m.error === 'denied' || m.error === 'unsupported') { clearTimeout(t); off(); resolve(null); }
+    });
+  });
+}
+
+// ---------- Punto para colocar a mano ----------
+
+export function startPick(latlng, onChange) {
+  stopPick();
+  const start = latlng || map.getCenter();
+  pickMarker = L.marker(start, {
+    draggable: true, autoPan: true, zIndexOffset: 3000,
+    icon: L.divIcon({ html: pinHtml('#f67280', '<circle cx="17" cy="16.5" r="5.6" fill="#1f2933"/>'), className: 'pin', iconSize: [34, 44], iconAnchor: [17, 43] }),
+  }).addTo(map);
+  pickHandler = onChange;
+  pickMarker.on('dragend', () => onChange && onChange(pickMarker.getLatLng()));
+  return pickMarker;
+}
+
+export function movePick(latlng) {
+  if (pickMarker) pickMarker.setLatLng(latlng);
+}
+
+export function stopPick() {
+  if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; pickHandler = null; }
+}

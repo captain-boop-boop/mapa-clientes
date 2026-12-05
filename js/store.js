@@ -1,0 +1,331 @@
+// Datos de la app guardados en el propio dispositivo (IndexedDB).
+import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS } from './model.js';
+
+const DB_NAME = 'mis-clientes';
+const STORE = 'kv';
+const KEY = 'state';
+
+function defaults() {
+  return {
+    version: 1,
+    clients: {},
+    purgados: {}, // id -> fecha: clientes vaciados de la papelera (para que no vuelvan al sincronizar)
+    settings: {
+      font: 'normal',
+      mapStyle: 'claro',
+      casa: null, // {lat, lng, label}
+      routeStart: 'ubicacion', // 'ubicacion' | 'casa'
+      routeEnd: 'ultimo', // 'ultimo' | 'casa' | 'salida'
+    },
+    route: { stops: [], started: false, current: 0, visited: [], skipped: [], fecha: null },
+    meta: { created: new Date().toISOString(), lastBackup: null, lastImport: null, importSig: null, importMapping: null, importSheet: null },
+  };
+}
+
+export const state = defaults();
+const listeners = new Set();
+
+export function on(fn) { listeners.add(fn); return () => listeners.delete(fn); }
+export function emit(reason = 'change') { for (const fn of listeners) { try { fn(reason); } catch (e) { console.error(e); } } }
+
+// ---------- IndexedDB ----------
+
+let dbPromise = null;
+function db() {
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  return dbPromise;
+}
+
+export async function kvGet(key) { return idbGet(key); }
+export async function kvSet(key, value) { return idbSet(key, value); }
+
+async function idbGet(key) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(STORE, 'readonly');
+    const r = tx.objectStore(STORE).get(key);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+async function idbSet(key, value) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function load() {
+  try {
+    const saved = await idbGet(KEY);
+    if (saved && typeof saved === 'object') {
+      const d = defaults();
+      state.version = saved.version || 1;
+      state.clients = saved.clients || {};
+      state.purgados = saved.purgados || {};
+      state.settings = { ...d.settings, ...(saved.settings || {}) };
+      state.route = { ...d.route, ...(saved.route || {}) };
+      state.meta = { ...d.meta, ...(saved.meta || {}) };
+    }
+  } catch (e) {
+    console.error('No se pudieron leer los datos', e);
+  }
+  // Limpia de la ruta clientes que ya no existan
+  state.route.stops = state.route.stops.filter((id) => state.clients[id] && !state.clients[id].borrado);
+}
+
+let saveTimer = null;
+let saving = Promise.resolve();
+export function save(reason = 'change') {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 250);
+  emit(reason);
+}
+export function flush() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const snapshot = JSON.parse(JSON.stringify(state));
+  saving = saving.then(() => idbSet(KEY, snapshot)).catch((e) => console.error('No se pudo guardar', e));
+  return saving;
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) flush(); });
+  window.addEventListener('pagehide', () => { if (saveTimer) flush(); });
+}
+
+// Pide al navegador que no borre los datos aunque falte espacio.
+export async function askPersistence() {
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      if (await navigator.storage.persisted()) return true;
+      return await navigator.storage.persist();
+    }
+  } catch (e) { /* no pasa nada */ }
+  return false;
+}
+
+// ---------- Clientes ----------
+
+const now = () => new Date().toISOString();
+
+export function activeClients() {
+  return Object.values(state.clients).filter((c) => !c.borrado);
+}
+export function deletedClients() {
+  return Object.values(state.clients).filter((c) => c.borrado);
+}
+export function getClient(id) { return state.clients[id] || null; }
+
+export function addClient(fields, loc = null) {
+  const c = newClient(fields);
+  c.origen = 'manual';
+  if (loc && Number.isFinite(loc.lat)) { c.lat = loc.lat; c.lng = loc.lng; c.geo = loc.geo || 'manual'; }
+  state.clients[c.id] = c;
+  save('clients');
+  return c;
+}
+
+export function updateClient(id, patch) {
+  const c = state.clients[id];
+  if (!c) return null;
+  const addrChanged = ADDRESS_KEYS.some((k) => k in patch && (patch[k] || '') !== (c[k] || ''));
+  Object.assign(c, patch, { modificado: now() });
+  if (addrChanged && !('lat' in patch) && c.geo !== 'manual') c.geo = 'pendiente';
+  save('clients');
+  return c;
+}
+
+export function setLocation(id, lat, lng, geo = 'manual') {
+  return updateClient(id, { lat, lng, geo });
+}
+
+export function deleteClient(id) {
+  const c = state.clients[id];
+  if (!c) return;
+  c.borrado = now();
+  c.modificado = c.borrado;
+  removeFromRoute(id, false);
+  save('clients');
+}
+
+export function restoreClient(id) {
+  const c = state.clients[id];
+  if (!c) return;
+  delete c.borrado;
+  c.modificado = now();
+  save('clients');
+}
+
+export function purgeClient(id) {
+  delete state.clients[id];
+  state.purgados = { ...(state.purgados || {}), [id]: now() };
+  save('clients');
+}
+
+export function addNote(id, texto) {
+  const c = state.clients[id];
+  if (!c || !texto) return null;
+  const n = { id: uid(), fecha: now(), texto };
+  c.notas = [...(c.notas || []), n];
+  c.modificado = n.fecha;
+  save('clients');
+  return n;
+}
+
+export function deleteNote(id, noteId) {
+  const c = state.clients[id];
+  if (!c) return;
+  c.notas = (c.notas || []).map((n) => (n.id === noteId ? { ...n, borrada: now() } : n));
+  c.modificado = now();
+  save('clients');
+}
+
+export function undeleteNote(id, noteId) {
+  const c = state.clients[id];
+  if (!c) return;
+  c.notas = (c.notas || []).map((n) => {
+    if (n.id !== noteId) return n;
+    const { borrada, ...rest } = n;
+    return rest;
+  });
+  c.modificado = now();
+  save('clients');
+}
+
+export function addVisit(id, texto = '') {
+  const c = state.clients[id];
+  if (!c) return null;
+  const v = { id: uid(), fecha: now() };
+  if (texto) v.texto = texto;
+  c.visitas = [...(c.visitas || []), v];
+  c.modificado = v.fecha;
+  save('clients');
+  return v;
+}
+
+export function deleteVisit(id, visitId) {
+  const c = state.clients[id];
+  if (!c) return;
+  c.visitas = (c.visitas || []).map((v) => (v.id === visitId ? { ...v, borrada: now() } : v));
+  c.modificado = now();
+  save('clients');
+}
+
+export function replaceClients(clients) {
+  state.clients = clients;
+  // Un cliente que vuelve (por ejemplo, desde una copia) deja de estar vaciado
+  for (const id of Object.keys(clients)) if (state.purgados && state.purgados[id]) delete state.purgados[id];
+  state.route.stops = state.route.stops.filter((id) => clients[id] && !clients[id].borrado);
+  save('clients');
+}
+
+// ---------- Ruta ----------
+
+export function inRoute(id) { return state.route.stops.includes(id); }
+
+export function addToRoute(id) {
+  if (!inRoute(id)) {
+    state.route.stops = [...state.route.stops, id];
+    state.route.fecha = now();
+    save('route');
+  }
+}
+export function removeFromRoute(id, doSave = true) {
+  if (!inRoute(id)) return;
+  const idx = state.route.stops.indexOf(id);
+  state.route.stops = state.route.stops.filter((x) => x !== id);
+  if (state.route.started && idx < state.route.current) state.route.current = Math.max(0, state.route.current - 1);
+  if (doSave) save('route');
+}
+export function moveInRoute(id, delta) {
+  const s = state.route.stops.slice();
+  const i = s.indexOf(id);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= s.length) return;
+  [s[i], s[j]] = [s[j], s[i]];
+  state.route.stops = s;
+  save('route');
+}
+export function setRouteOrder(ids) {
+  state.route.stops = ids.slice();
+  save('route');
+}
+export function clearRoute() {
+  state.route = { stops: [], started: false, current: 0, visited: [], skipped: [], fecha: null };
+  save('route');
+}
+export function startRoute() {
+  state.route.started = true;
+  state.route.current = firstPending();
+  save('route');
+}
+export function stopRoute() {
+  state.route.started = false;
+  save('route');
+}
+function firstPending() {
+  const r = state.route;
+  const i = r.stops.findIndex((id) => !r.visited.includes(id) && !r.skipped.includes(id));
+  return i < 0 ? r.stops.length : i;
+}
+export function markRouteStop(id, how) {
+  const r = state.route;
+  if (how === 'visited' && !r.visited.includes(id)) r.visited = [...r.visited, id];
+  if (how === 'skipped' && !r.skipped.includes(id)) r.skipped = [...r.skipped, id];
+  r.current = firstPending();
+  save('route');
+}
+
+// ---------- Ajustes ----------
+
+export function setSetting(key, value) {
+  state.settings[key] = value;
+  save('settings');
+}
+export function setMeta(key, value) {
+  state.meta[key] = value;
+  save('meta');
+}
+
+// ---------- Copias ----------
+
+export function backupData() {
+  return {
+    app: 'mis-clientes',
+    version: 1,
+    exportado: now(),
+    clients: state.clients,
+    settings: { casa: state.settings.casa },
+  };
+}
+
+export async function wipeAll() {
+  const d = defaults();
+  state.clients = {};
+  state.purgados = {};
+  state.route = d.route;
+  state.meta = { ...d.meta, created: state.meta.created };
+  await flush();
+  emit('clients');
+}
+
+// Aplica lo que llega de la sincronización sin pisar cambios hechos mientras tanto
+export function applySynced(clients, purgados) {
+  state.clients = clients;
+  state.purgados = purgados || {};
+  state.route.stops = state.route.stops.filter((id) => clients[id] && !clients[id].borrado);
+  save('clients');
+}
+
+export { FIELD_KEYS };

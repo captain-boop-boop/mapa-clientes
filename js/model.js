@@ -1,0 +1,250 @@
+// Utilidades puras sobre clientes. Sin DOM: se usan también en los tests de Node.
+
+export const FIELDS = [
+  { key: 'nombre', label: 'Nombre', required: true },
+  { key: 'contacto', label: 'Persona de contacto' },
+  { key: 'telefono', label: 'Teléfono', type: 'tel' },
+  { key: 'telefono2', label: 'Otro teléfono', type: 'tel' },
+  { key: 'email', label: 'Correo', type: 'email' },
+  { key: 'direccion', label: 'Dirección (calle y número)' },
+  { key: 'cp', label: 'Código postal', type: 'cp' },
+  { key: 'poblacion', label: 'Población' },
+  { key: 'observaciones', label: 'Observaciones', multiline: true },
+  { key: 'codigo', label: 'Código de cliente' },
+];
+
+export const FIELD_KEYS = FIELDS.map((f) => f.key);
+export const ADDRESS_KEYS = ['direccion', 'cp', 'poblacion'];
+
+// Rectángulo que contiene la Comunidad de Madrid (con algo de margen).
+export const CAM_BOUNDS = { south: 39.85, north: 41.2, west: -4.6, east: -3.0 };
+export const MADRID_CENTER = [40.4168, -3.7038];
+
+export function inCAM(lat, lng) {
+  return (
+    Number.isFinite(lat) && Number.isFinite(lng) &&
+    lat >= CAM_BOUNDS.south && lat <= CAM_BOUNDS.north &&
+    lng >= CAM_BOUNDS.west && lng <= CAM_BOUNDS.east
+  );
+}
+
+export function uid() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+// Quita tildes, pasa a minúsculas, quita signos y espacios repetidos.
+export function norm(value) {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[º°ª]/g, ' ')
+    .replace(/[^a-z0-9ñ]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+// Normaliza una dirección para compararla: "C/ Mayor, 5" == "calle mayor 5".
+export function normAddress(value) {
+  return norm(value)
+    .replace(/\b(c|cl|cll|calle)\b/g, 'calle')
+    .replace(/\b(av|avd|avda|avenida)\b/g, 'avenida')
+    .replace(/\b(pl|pza|plz|plaza)\b/g, 'plaza')
+    .replace(/\b(ps|pº|po|paseo)\b/g, 'paseo')
+    .replace(/\b(ctra|carretera)\b/g, 'carretera')
+    .replace(/\b(n|num|numero|no)\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function cleanText(value) {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') {
+    // Evita "916123456.0" o notación científica en teléfonos largos
+    return Number.isInteger(value) ? String(value) : String(value);
+  }
+  return String(value).replace(/\s+/g, ' ').trim();
+}
+
+export function cleanCP(value) {
+  const t = cleanText(value).replace(/\D/g, '');
+  if (!t) return '';
+  return t.length < 5 ? t.padStart(5, '0') : t.slice(0, 5);
+}
+
+export function cleanPhone(value) {
+  let t = cleanText(value);
+  if (!t) return '';
+  // Si el Excel lo guardó como número con decimales
+  t = t.replace(/\.0+$/, '');
+  return t;
+}
+
+export function phoneDigits(phone) {
+  let d = String(phone || '').replace(/[^\d+]/g, '');
+  if (d.startsWith('00')) d = '+' + d.slice(2);
+  return d;
+}
+
+// Devuelve el teléfono en formato apto para enlaces tel: y wa.me
+export function telHref(phone) {
+  const d = phoneDigits(phone);
+  return d ? 'tel:' + d : '';
+}
+
+export function isMobileES(phone) {
+  let d = phoneDigits(phone).replace(/^\+34/, '');
+  return /^[67]\d{8}$/.test(d);
+}
+
+export function whatsappHref(phone) {
+  let d = phoneDigits(phone);
+  if (!d) return '';
+  if (d.startsWith('+')) d = d.slice(1);
+  else if (d.length === 9) d = '34' + d;
+  return 'https://wa.me/' + d;
+}
+
+export function parseCoord(value) {
+  if (value === null || value === undefined || value === '') return NaN;
+  if (typeof value === 'number') return value;
+  const t = String(value).trim().replace(',', '.');
+  const n = parseFloat(t);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+export function addressLine(c) {
+  const parts = [];
+  if (c.direccion) parts.push(c.direccion);
+  const town = [c.cp, c.poblacion].filter(Boolean).join(' ');
+  if (town) parts.push(town);
+  return parts.join(', ');
+}
+
+// Desarrolla abreviaturas habituales para que el buscador las entienda mejor.
+export function expandAddress(dir) {
+  return String(dir || '')
+    .replace(/\bC\s*\/\s*/gi, 'Calle ')
+    .replace(/\b(Cl|Cll)\.?\s+/gi, 'Calle ')
+    .replace(/\b(Avda|Avd|Av)\.?\s+/gi, 'Avenida ')
+    .replace(/\b(Pza|Plza|Pl)\.?\s+/gi, 'Plaza ')
+    .replace(/\bP[º°o]\.?\s+/g, 'Paseo ')
+    .replace(/\bCtra\.?\s+/gi, 'Carretera ')
+    .replace(/\bTrav?\.?\s+/gi, 'Travesía ')
+    .replace(/\bs\/n\b/gi, '')
+    .replace(/,?\s*n[º°o]\.?\s*(\d)/gi, ' $1')
+    .replace(/,\s*(\d+[a-z]?)\b/i, ' $1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Texto que se manda al buscador de direcciones.
+export function geocodeQuery(c) {
+  const parts = [];
+  if (c.direccion) parts.push(expandAddress(c.direccion));
+  if (c.cp) parts.push(c.cp);
+  if (c.poblacion) parts.push(c.poblacion);
+  if (!c.poblacion && !c.cp) parts.push('Madrid');
+  return parts.join(', ');
+}
+
+export function hasLocation(c) {
+  return Number.isFinite(c.lat) && Number.isFinite(c.lng);
+}
+
+export function haversine(a, b) {
+  const R = 6371000;
+  const toRad = (x) => (x * Math.PI) / 180;
+  const dLat = toRad(b[0] - a[0]);
+  const dLng = toRad(b[1] - a[1]);
+  const s =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+
+export function formatDistance(m) {
+  if (!Number.isFinite(m)) return '';
+  if (m < 1000) return Math.round(m / 10) * 10 + ' m';
+  const km = m / 1000;
+  return (km < 10 ? km.toFixed(1) : Math.round(km).toString()).replace('.', ',') + ' km';
+}
+
+export function formatDuration(s) {
+  if (!Number.isFinite(s)) return '';
+  const min = Math.max(1, Math.round(s / 60));
+  if (min < 60) return min + ' min';
+  const h = Math.floor(min / 60);
+  const r = min % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
+}
+
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+export function startOfDay(d) {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+export function daysAgo(iso, now = new Date()) {
+  if (!iso) return Infinity;
+  const diff = startOfDay(now) - startOfDay(new Date(iso));
+  return Math.round(diff / 86400000);
+}
+
+export function formatDateShort(iso) {
+  const d = new Date(iso);
+  const now = new Date();
+  const s = `${d.getDate()} ${MESES[d.getMonth()]}`;
+  return d.getFullYear() === now.getFullYear() ? s : `${s} ${d.getFullYear()}`;
+}
+
+export function formatDateLong(iso) {
+  const d = new Date(iso);
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}/${d.getFullYear()}`;
+}
+
+export function formatRelative(iso, now = new Date()) {
+  if (!iso) return '';
+  const n = daysAgo(iso, now);
+  if (n <= 0) return 'hoy';
+  if (n === 1) return 'ayer';
+  if (n < 30) return `hace ${n} días`;
+  return 'el ' + formatDateShort(iso);
+}
+
+export function lastVisit(c) {
+  const v = (c.visitas || []).filter((x) => !x.borrada);
+  if (!v.length) return null;
+  return v.reduce((a, b) => (a.fecha > b.fecha ? a : b)).fecha;
+}
+
+export function activeNotes(c) {
+  return (c.notas || []).filter((n) => !n.borrada).sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+}
+
+export function newClient(fields = {}, now = new Date().toISOString()) {
+  const c = {
+    id: uid(),
+    creado: now,
+    modificado: now,
+    notas: [],
+    visitas: [],
+    extra: {},
+    lat: null,
+    lng: null,
+    geo: 'pendiente', // pendiente | exacta | calle | pueblo | manual | fallo
+  };
+  for (const k of FIELD_KEYS) c[k] = fields[k] !== undefined ? cleanText(fields[k]) : '';
+  return c;
+}
+
+// Ordena por nombre en español
+export function byName(a, b) {
+  return (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' });
+}

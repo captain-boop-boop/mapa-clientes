@@ -1,0 +1,256 @@
+// Tests de la lógica (sin navegador). Ejecutar: node --test tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+import { norm, normAddress, cleanCP, whatsappHref, isMobileES, formatDistance, formatDuration, newClient, geocodeQuery } from '../js/model.js';
+import { detectMapping, detectHeaderRow, readWorkbook, analyzeSheet, buildRecords, exportWorkbook } from '../js/excel.js';
+import { diffImport, applyImport } from '../js/importer.js';
+import { mergeClients } from '../js/merge.js';
+import { solveOrder, pathCost } from '../js/tsp.js';
+import { parseCartoCiudad, parseNominatim, geocodeText } from '../js/geocode.js';
+import { googleRouteUrl, googleNavigateUrl, optimizeOrder } from '../js/routing.js';
+
+const require = createRequire(import.meta.url);
+const XLSX = require('../vendor/xlsx.full.min.js'); // la misma versión que usa la app
+
+function workbook(aoa) {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Hoja1');
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+}
+
+function importAoa(aoa, clients = {}) {
+  const sheets = readWorkbook(workbook(aoa), XLSX);
+  const a = analyzeSheet(sheets[0]);
+  const records = buildRecords(sheets[0], a, a.mapping);
+  return { a, records, diff: diffImport(clients, records) };
+}
+
+test('normaliza textos y direcciones', () => {
+  assert.equal(norm('  Peluquería  Ñoño, S.L. '), 'peluqueria nono s l');
+  assert.equal(normAddress('C/ Mayor, nº 5'), normAddress('Calle Mayor 5'));
+  assert.equal(normAddress('Avda. de la Constitución 12'), normAddress('avenida de la constitucion 12'));
+  assert.equal(cleanCP(8001), '08001');
+  assert.equal(cleanCP('28901'), '28901');
+});
+
+test('teléfonos y formatos', () => {
+  assert.equal(whatsappHref('612 345 678'), 'https://wa.me/34612345678');
+  assert.equal(whatsappHref('+34 612345678'), 'https://wa.me/34612345678');
+  assert.ok(isMobileES('612345678'));
+  assert.ok(!isMobileES('916123456'));
+  assert.equal(formatDistance(850), '850 m');
+  assert.equal(formatDistance(2340), '2,3 km');
+  assert.equal(formatDuration(3600 + 25 * 60), '1 h 25 min');
+  assert.equal(geocodeQuery({ direccion: 'Calle Mayor 5', poblacion: 'Getafe' }), 'Calle Mayor 5, Getafe');
+  assert.equal(geocodeQuery({ direccion: 'Calle Mayor 5' }), 'Calle Mayor 5, Madrid');
+  assert.equal(geocodeQuery({ direccion: 'C/ Mayor, nº 14', cp: '28921', poblacion: 'Alcorcón' }), 'Calle Mayor 14, 28921, Alcorcón');
+  assert.equal(geocodeQuery({ direccion: 'Avda. de España, 12', poblacion: 'Fuenlabrada' }), 'Avenida de España 12, Fuenlabrada');
+  assert.equal(geocodeQuery({ direccion: 'Pza. Mayor s/n', poblacion: 'Parla' }), 'Plaza Mayor, Parla');
+});
+
+test('detecta columnas con nombres habituales', () => {
+  const m = detectMapping(['Cód. cliente', 'Razón social', 'Persona de contacto', 'Teléfono', 'Móvil', 'Dirección', 'C.P.', 'Población', 'Observaciones', 'Ruta']);
+  assert.equal(m.codigo, 0);
+  assert.equal(m.nombre, 1);
+  assert.equal(m.contacto, 2);
+  assert.equal(m.telefono, 3);
+  assert.equal(m.telefono2, 4);
+  assert.equal(m.direccion, 5);
+  assert.equal(m.cp, 6);
+  assert.equal(m.poblacion, 7);
+  assert.equal(m.observaciones, 8);
+  assert.equal(Object.values(m).includes(9), false);
+});
+
+test('detecta "Nombre" y "Nombre contacto" sin confundirlos', () => {
+  const m = detectMapping(['Nombre', 'Nombre contacto', 'Tlf', 'Domicilio', 'Nº', 'Municipio']);
+  assert.equal(m.nombre, 0);
+  assert.equal(m.contacto, 1);
+  assert.equal(m.telefono, 2);
+  assert.equal(m.direccion, 3);
+  assert.equal(m.numero, 4);
+  assert.equal(m.poblacion, 5);
+});
+
+test('encuentra la fila de cabecera aunque haya un título encima', () => {
+  const rows = [['LISTADO DE CLIENTES 2026'], [], ['Cliente', 'Dirección', 'Localidad', 'Teléfono'], ['Bar Pepe', 'C/ Mayor 3', 'Getafe', 916000000]];
+  assert.equal(detectHeaderRow(rows), 2);
+});
+
+test('lee un Excel y une calle + número', () => {
+  const { records, a } = importAoa([
+    ['Listado'],
+    ['Cliente', 'Calle', 'Nº', 'CP', 'Localidad', 'Teléfono', 'Zona'],
+    ['Bar Pepe', 'Calle Mayor', 3, 28901, 'Getafe', 916123456, 'Sur'],
+    ['', '', '', '', '', '', ''],
+    ['Ferretería López', 'Av. de España', '12', '28943', 'Fuenlabrada', '612 345 678', 'Sur'],
+  ]);
+  assert.equal(a.headerIdx, 1);
+  assert.equal(records.length, 2);
+  assert.equal(records[0].fields.direccion, 'Calle Mayor 3');
+  assert.equal(records[0].fields.telefono, '916123456');
+  assert.equal(records[0].fields.cp, '28901');
+  assert.deepEqual(records[0].extra, { Zona: 'Sur' });
+  assert.equal(records[1].fields.telefono, '612 345 678');
+});
+
+test('primera importación: todo nuevo', () => {
+  const { diff } = importAoa([['Nombre', 'Dirección', 'Población'], ['A', 'Calle 1', 'Getafe'], ['B', 'Calle 2', 'Pinto']]);
+  assert.equal(diff.nuevos.length, 2);
+  const res = applyImport({}, diff);
+  assert.equal(Object.keys(res.clients).length, 2);
+  const c = Object.values(res.clients)[0];
+  assert.equal(c.origen, 'excel');
+  assert.equal(c.geo, 'pendiente');
+});
+
+test('reimportar detecta nuevos, cambiados, desaparecidos y respeta lo editado a mano', () => {
+  const v1 = [
+    ['Código', 'Nombre', 'Dirección', 'Población', 'Teléfono'],
+    ['C1', 'Bar Pepe', 'Calle Mayor 3', 'Getafe', '911111111'],
+    ['C2', 'Ferretería López', 'Calle Sol 5', 'Pinto', '922222222'],
+    ['C3', 'Panadería Ana', 'Calle Luna 7', 'Parla', '933333333'],
+  ];
+  let { diff } = importAoa(v1);
+  let clients = applyImport({}, diff).clients;
+  const pepe = Object.values(clients).find((c) => c.codigo === 'C1');
+  const lopez = Object.values(clients).find((c) => c.codigo === 'C2');
+  // El padre corrige el teléfono de Pepe en el móvil y añade una nota
+  clients[pepe.id] = { ...clients[pepe.id], telefono: '600000000', notas: [{ id: 'n1', fecha: '2026-11-20T10:00:00Z', texto: 'Cierra los lunes' }], lat: 40.3, lng: -3.73, geo: 'exacta' };
+  clients[lopez.id] = { ...clients[lopez.id], lat: 40.24, lng: -3.7, geo: 'exacta' };
+
+  const v2 = [
+    ['Código', 'Nombre', 'Dirección', 'Población', 'Teléfono'],
+    ['C1', 'Bar Pepe', 'Calle Mayor 3', 'Getafe', '911111111'], // teléfono igual que antes en el Excel
+    ['C2', 'Ferretería López', 'Calle Sol 9', 'Pinto', '922222222'], // cambió la dirección
+    ['C4', 'Kiosco Luis', 'Plaza España 1', 'Leganés', ''], // nuevo
+  ];
+  ({ diff } = importAoa(v2, clients));
+  assert.equal(diff.nuevos.length, 1);
+  assert.equal(diff.nuevos[0].fields.nombre, 'Kiosco Luis');
+  assert.equal(diff.iguales.length, 1, 'Pepe no cambia: su teléfono editado a mano se respeta');
+  assert.equal(diff.cambiados.length, 1);
+  assert.equal(diff.cambiados[0].changes[0].field, 'direccion');
+  assert.equal(diff.desaparecidos.length, 1);
+  assert.equal(diff.desaparecidos[0].nombre, 'Panadería Ana');
+
+  const res = applyImport(clients, diff, { removeMissing: new Set([diff.desaparecidos[0].id]) });
+  const c = res.clients;
+  assert.equal(c[pepe.id].telefono, '600000000');
+  assert.equal(c[pepe.id].notas.length, 1);
+  assert.equal(c[lopez.id].direccion, 'Calle Sol 9');
+  assert.equal(c[lopez.id].geo, 'pendiente', 'dirección cambiada: hay que volver a ubicarla');
+  assert.ok(c[diff.desaparecidos[0].id].borrado);
+  assert.equal(Object.values(c).filter((x) => !x.borrado).length, 3);
+
+  // Una tercera importación igual no propone nada
+  const again = importAoa(v2, c).diff;
+  assert.equal(again.nuevos.length, 0);
+  assert.equal(again.cambiados.length, 0);
+  assert.equal(again.desaparecidos.length, 0);
+});
+
+test('reimportar sin código empareja por nombre y dirección', () => {
+  let { diff } = importAoa([['Cliente', 'Domicilio', 'Localidad'], ['Bar Pepe', 'C/ Mayor, 3', 'Getafe']]);
+  const clients = applyImport({}, diff).clients;
+  ({ diff } = importAoa([['Cliente', 'Domicilio', 'Localidad', 'Tel'], ['Bar Pepe', 'Calle Mayor 3', 'Getafe', '916']], clients));
+  assert.equal(diff.nuevos.length, 0);
+  assert.equal(diff.cambiados.length, 1);
+  assert.deepEqual(diff.cambiados[0].changes.map((x) => x.field).sort(), ['direccion', 'telefono']);
+});
+
+test('un cliente borrado no vuelve a aparecer al reimportar', () => {
+  let { diff } = importAoa([['Nombre', 'Dirección', 'Población'], ['A', 'Calle 1', 'Getafe']]);
+  let clients = applyImport({}, diff).clients;
+  const id = Object.keys(clients)[0];
+  clients[id] = { ...clients[id], borrado: '2026-11-21T00:00:00Z' };
+  ({ diff } = importAoa([['Nombre', 'Dirección', 'Población'], ['A', 'Calle 1', 'Getafe']], clients));
+  assert.equal(diff.nuevos.length, 0);
+  assert.equal(diff.enPapelera.length, 1);
+});
+
+test('exportar e importar el Excel de la app conserva el emparejamiento por ID', () => {
+  const c = newClient({ nombre: 'Bar Pepe', direccion: 'Calle Mayor 3', poblacion: 'Getafe' });
+  c.lat = 40.3; c.lng = -3.73; c.geo = 'exacta';
+  c.notas = [{ id: 'n', fecha: '2026-11-01T10:00:00Z', texto: 'Hola' }];
+  const buf = exportWorkbook([c], XLSX);
+  const sheets = readWorkbook(buf, XLSX);
+  const a = analyzeSheet(sheets[0]);
+  assert.ok(a.mapping.appId !== undefined);
+  assert.ok(a.mapping.lat !== undefined && a.mapping.lng !== undefined);
+  const recs = buildRecords(sheets[0], a, a.mapping);
+  assert.equal(recs[0].appId, c.id);
+  assert.equal(recs[0].lat, 40.3);
+  const d = diffImport({ [c.id]: c }, recs);
+  assert.equal(d.nuevos.length, 0);
+});
+
+test('fusionar copias suma notas y gana el cambio más reciente', () => {
+  const base = newClient({ nombre: 'A', telefono: '1' }, '2026-11-01T00:00:00Z');
+  const movil = { ...base, telefono: '2', modificado: '2026-11-10T00:00:00Z', notas: [{ id: 'n1', fecha: '2026-11-10T00:00:00Z', texto: 'del móvil' }] };
+  const pc = { ...base, observaciones: 'del pc', modificado: '2026-11-05T00:00:00Z', notas: [{ id: 'n2', fecha: '2026-11-05T00:00:00Z', texto: 'del pc' }] };
+  const otro = newClient({ nombre: 'B' });
+  const { clients, stats } = mergeClients({ [base.id]: pc }, { [base.id]: movil, [otro.id]: otro });
+  assert.equal(clients[base.id].telefono, '2');
+  assert.equal(clients[base.id].notas.length, 2);
+  assert.equal(stats.nuevos, 1);
+  assert.equal(stats.actualizados, 1);
+});
+
+test('orden de ruta óptimo (exacto y heurístico)', () => {
+  // Puntos en línea: 0 (salida), luego 3, 1, 4, 2 desordenados
+  const xs = [0, 2, 4, 1, 3, 5, 9, 7, 6, 8, 11, 10, 13, 12, 14];
+  const cost = xs.map((a) => xs.map((b) => Math.abs(a - b)));
+  const visits = xs.map((_, i) => i).slice(1, 5);
+  const order = solveOrder(cost, visits, null);
+  assert.deepEqual(order.map((i) => xs[i]), [1, 2, 3, 4]);
+  const all = xs.map((_, i) => i).slice(1);
+  const big = solveOrder(cost, all, null);
+  assert.equal(pathCost(cost, big, null), 14);
+  // Volviendo a la salida
+  const rt = solveOrder(cost, visits, 0);
+  assert.equal(pathCost(cost, rt, 0), 8);
+});
+
+test('optimizeOrder funciona sin conexión (estimación en línea recta)', async () => {
+  const start = [40.4168, -3.7038];
+  const stops = [
+    { id: 'lejos', lat: 40.2, lng: -3.7 },
+    { id: 'cerca', lat: 40.38, lng: -3.7 },
+    { id: 'medio', lat: 40.3, lng: -3.7 },
+  ];
+  const failing = async () => { throw new Error('offline'); };
+  const ids = await optimizeOrder(start, stops, null, failing);
+  assert.deepEqual(ids, ['cerca', 'medio', 'lejos']);
+});
+
+test('interpreta respuestas de CartoCiudad y Nominatim', () => {
+  const cc = parseCartoCiudad({ type: 'portal', lat: 40.30567, lng: -3.73149, tip_via: 'CALLE', address: 'MADRID', portalNumber: 10, postalCode: '28901', muni: 'Getafe' });
+  assert.equal(cc.calidad, 'exacta');
+  assert.equal(cc.label, 'CALLE MADRID 10, 28901, Getafe');
+  assert.equal(parseCartoCiudad({ type: 'Municipio', lat: 40.3, lng: -3.7 }).calidad, 'pueblo');
+  assert.equal(parseCartoCiudad({}), null);
+  const nm = parseNominatim([{ lat: '40.3', lon: '-3.7', addresstype: 'road', display_name: 'x' }]);
+  assert.equal(nm.calidad, 'calle');
+  assert.equal(parseNominatim([]), null);
+});
+
+test('geocodeText prefiere el resultado exacto y descarta lo de fuera de Madrid', async () => {
+  const deps = {
+    cartoCiudad: async () => ({ lat: 41.6, lng: -4.7, calidad: 'exacta' }), // Valladolid: fuera
+    nominatim: async () => ({ lat: 40.3, lng: -3.7, calidad: 'calle' }),
+  };
+  const r = await geocodeText('x', deps);
+  assert.equal(r.lat, 40.3);
+  await assert.rejects(geocodeText('x', { cartoCiudad: async () => { throw new Error(); }, nominatim: async () => { throw new Error(); } }));
+});
+
+test('enlaces de Google Maps', () => {
+  assert.equal(googleNavigateUrl([40.1, -3.2]), 'https://www.google.com/maps/dir/?api=1&destination=40.100000,-3.200000&travelmode=driving&dir_action=navigate');
+  const pts = Array.from({ length: 12 }, (_, i) => [40 + i / 100, -3.7]);
+  const url = new URL(googleRouteUrl(pts));
+  assert.equal(url.searchParams.get('waypoints').split('|').length, 9);
+  assert.equal(url.searchParams.get('destination'), '40.090000,-3.700000');
+});

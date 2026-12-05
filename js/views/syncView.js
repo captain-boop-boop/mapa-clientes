@@ -1,0 +1,272 @@
+// Sincronizar (Ajustes → Sincronizar) y Enlazar (al escanear el código QR).
+import { h, icon, clear, toast, confirmDialog } from '../ui.js';
+import { activeClients } from '../store.js';
+import { navigate, isDesktop } from '../app.js';
+import { header } from './common.js';
+import * as sync from '../sync.js';
+import { parsePairing, parseRepo } from '../syncCore.js';
+import qrcode from '../../vendor/qrcode.mjs';
+
+const otro = () => (isDesktop() ? 'el móvil' : 'el ordenador');
+
+// Código QR dibujado como SVG (oscuro sobre blanco, como piden las cámaras)
+export function qrSvg(text) {
+  const qr = qrcode(0, 'L');
+  qr.addData(text, 'Byte');
+  qr.make();
+  const n = qr.getModuleCount();
+  const m = 4;
+  let d = '';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c + m} ${r + m}h1v1h-1z`;
+  }
+  const size = n + m * 2;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Código para enlazar otro aparato');
+  svg.innerHTML = `<rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#1f2933"/>`;
+  return svg;
+}
+
+function statusCard() {
+  const st = sync.describeStatus();
+  const ic = { ok: 'cloud-check', busy: 'refresh-cw', error: 'triangle-alert', offline: 'cloud-off', off: 'unlink' }[st.tone];
+  return h(`div.sync-status.tone-${st.tone}`, { role: 'status' },
+    icon(ic),
+    h('div', h('div.t', st.text), sync.linkedRepo() ? h('div.s', `Repositorio privado ${sync.linkedRepo()}`) : null));
+}
+
+function errorText(e) {
+  if (!e) return 'No se ha podido.';
+  if (e.kind === 'offline') return 'No hay internet. Prueba cuando haya conexión.';
+  return e.message || 'No se ha podido.';
+}
+
+function pasteLinkBlock(onDone) {
+  const ta = h('textarea.input', { rows: 3, placeholder: 'Pega aquí el enlace', 'aria-label': 'Enlace de otro aparato', autocomplete: 'off', spellcheck: 'false' });
+  const msg = h('p.form-error', { hidden: true });
+  const btn = h('button.btn.btn-block', {
+    type: 'button',
+    onclick: async () => {
+      const raw = ta.value.trim();
+      const m = raw.match(/[?&]d=([A-Za-z0-9_-]+)/);
+      const p = parsePairing(m ? m[1] : raw);
+      if (!p) { msg.hidden = false; msg.textContent = 'Ese enlace no es de Mis Clientes o está cortado.'; return; }
+      btn.disabled = true;
+      msg.hidden = true;
+      try {
+        await sync.link(p);
+        toast('Aparato enlazado');
+        onDone();
+      } catch (e) {
+        msg.hidden = false;
+        msg.textContent = errorText(e);
+      } finally { btn.disabled = false; }
+    },
+  }, icon('link'), 'Enlazar con este enlace');
+  return h('details.sync-paste',
+    h('summary', 'Tengo un enlace de otro aparato'),
+    h('div.stack', { style: { marginTop: '0.6rem' } }, ta, msg, btn));
+}
+
+export function syncView(ctx) {
+  const el = h('div.view');
+  let showQr = false;
+
+  function setupForm() {
+    const repo = h('input', { id: 'sync-repo', value: 'captain-boop-boop/mapa-clientes-datos', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' });
+    const token = h('input', { id: 'sync-token', type: 'password', autocomplete: 'off', placeholder: 'github_pat_…', spellcheck: 'false' });
+    const msg = h('p.form-error', { hidden: true });
+    const btn = h('button.btn.btn-primary.btn-block', {
+      type: 'button',
+      onclick: async () => {
+        msg.hidden = true;
+        if (!parseRepo(repo.value)) { msg.hidden = false; msg.textContent = 'Escribe el repositorio así: usuario/nombre.'; return; }
+        btn.disabled = true;
+        btn.lastChild.textContent = 'Comprobando…';
+        try {
+          try {
+            await sync.setup({ repo: repo.value, token: token.value });
+          } catch (e) {
+            if (e.kind !== 'existe') throw e;
+            const ok = await confirmDialog({
+              title: '¿Empezar de nuevo en GitHub?',
+              text: 'Ese repositorio ya tiene datos de Mis Clientes cifrados con otra clave. Si sigues, se guardan los de este ordenador con una clave nueva (GitHub conserva lo anterior en su historial) y el móvil tendrá que volver a enlazarse. Lo que haya en el móvil no se pierde: se unirá al enlazarlo.',
+              ok: 'Sí, empezar de nuevo',
+              cancel: 'No, cancelar',
+              danger: true,
+            });
+            if (!ok) return;
+            await sync.setup({ repo: repo.value, token: token.value }, { overwrite: true });
+          }
+          token.value = '';
+          showQr = true;
+          toast('Sincronización activada');
+          render();
+        } catch (e) {
+          msg.hidden = false;
+          msg.textContent = errorText(e);
+        } finally {
+          btn.disabled = false;
+          if (btn.isConnected) btn.lastChild.textContent = 'Activar la sincronización';
+        }
+      },
+    }, icon('shield-check'), h('span', 'Activar la sincronización'));
+    return h('section',
+      h('h2.section-title', 'Activar en este ordenador'),
+      h('div.field', h('label', { for: 'sync-repo' }, 'Repositorio privado de GitHub'), repo),
+      h('div.field',
+        h('label', { for: 'sync-token' }, 'Llave de GitHub (token)'),
+        token,
+        h('div.sample', 'Llave de grano fino con permiso de Contenidos (leer y escribir) solo para ese repositorio.')),
+      msg,
+      btn);
+  }
+
+  function linkedBlock() {
+    const url = sync.pairingUrl();
+    return [
+      h('section',
+        h('button.btn.btn-block', {
+          type: 'button',
+          onclick: async (e) => {
+            const b = e.currentTarget;
+            b.disabled = true;
+            await sync.syncNow();
+            b.disabled = false;
+            render();
+          },
+        }, icon('refresh-cw'), 'Sincronizar ahora')),
+      h('section',
+        h('h2.section-title', 'Enlazar otro aparato'),
+        showQr
+          ? h('div.qr-box',
+            h('div.qr', { dataset: { url } }, qrSvg(url)),
+            h('ol.qr-steps',
+              h('li', `Abre la cámara de ${otro()}.`),
+              h('li', 'Apunta a este código y toca el enlace que aparece.'),
+              h('li', 'En la app que se abre, toca «Sí, enlazar».')),
+            h('p.hint', 'Este código da acceso a los datos: no le hagas foto ni lo mandes a nadie.'),
+            h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: () => { showQr = false; render(); } }, 'Ocultar el código'))
+          : h('button.btn.btn-primary.btn-block', {
+            type: 'button',
+            onclick: () => { showQr = true; render(); },
+          }, icon('qr-code'), `Mostrar código para ${otro()}`)),
+      h('section',
+        h('details',
+          h('summary', { style: { cursor: 'pointer', fontWeight: 700, minHeight: '3rem', display: 'flex', alignItems: 'center' } }, 'Más opciones'),
+          h('div.stack', { style: { marginTop: '0.5rem' } },
+            h('button.btn.btn-block', {
+              type: 'button',
+              onclick: async () => {
+                try { await navigator.clipboard.writeText(url); toast('Enlace copiado. No lo mandes a nadie.'); } catch (e) { toast('No se ha podido copiar.'); }
+              },
+            }, icon('copy'), 'Copiar el enlace para otro aparato'),
+            h('button.btn.btn-danger.btn-block', {
+              type: 'button',
+              onclick: async () => {
+                const ok = await confirmDialog({
+                  title: '¿Desenlazar este aparato?',
+                  text: `Los clientes se quedan aquí, pero lo que cambies dejará de llegar a ${otro()} y al revés.`,
+                  ok: 'Sí, desenlazar',
+                  cancel: 'No, cancelar',
+                  danger: true,
+                });
+                if (!ok) return;
+                await sync.unlink();
+                toast('Aparato desenlazado');
+                render();
+              },
+            }, icon('unlink'), 'Desenlazar este aparato')))),
+    ];
+  }
+
+  function render() {
+    clear(el);
+    const linked = sync.isLinked();
+    el.append(
+      header('Sincronizar', { back: true, backTo: '#/mas' }),
+      h('div.view-body',
+        h('section',
+          statusCard(),
+          h('p.hint', { style: { marginTop: '0.8rem' } }, linked
+            ? `Lo que cambies aquí llega solo a ${otro()} y al revés. Primero se guarda en este aparato, así que sin internet no se pierde nada: se sube en cuanto vuelve la conexión.`
+            : 'Al enlazar el ordenador y el móvil, lo que cambies en uno aparece solo en el otro. Los datos se cifran antes de salir del aparato y en GitHub solo se guarda un archivo que no se puede leer sin la clave.')),
+        linked ? linkedBlock() : [
+          isDesktop()
+            ? setupForm()
+            : h('section',
+              h('h2.section-title', 'Cómo enlazar este móvil'),
+              h('ol.qr-steps',
+                h('li', 'En el ordenador, abre Mis Clientes y ve a Más, Sincronizar.'),
+                h('li', 'Con la cámara del móvil, apunta al código que sale y toca el enlace.'),
+                h('li', 'Toca «Sí, enlazar».'))),
+          h('section', pasteLinkBlock(render)),
+        ]));
+  }
+
+  const off = sync.onStatus(() => { if (!el.querySelector('input:focus, textarea:focus')) render(); });
+  render();
+  return { el, layout: 'panel', cleanup: off };
+}
+
+// Se guarda aquí el código del enlace y se quita de la barra de direcciones
+let pendingPairing = null;
+
+export function pairView(ctx) {
+  if (ctx.params.d) {
+    pendingPairing = ctx.params.d;
+    history.replaceState(history.state, '', '#/enlazar');
+  }
+  const el = h('div.view');
+  const p = pendingPairing ? parsePairing(pendingPairing) : null;
+  const goMap = () => { pendingPairing = null; navigate(isDesktop() ? '#/clientes' : '#/mapa', { replace: true }); };
+
+  function shell(...children) {
+    clear(el);
+    el.append(header(isDesktop() ? 'Enlazar este ordenador' : 'Enlazar este móvil'), h('div.view-body', h('div.empty.pair', ...children)));
+  }
+
+  function ask() {
+    if (!p) {
+      shell(icon('triangle-alert'), h('h2', 'Este código no vale'),
+        h('p', 'Puede que esté incompleto. Vuelve a escanear el código desde el otro aparato.'),
+        h('div.stack', h('button.btn.btn-primary.btn-block', { type: 'button', onclick: goMap }, 'Ir al mapa')));
+      return;
+    }
+    if (sync.isLinked() && sync.linkedRepo() === p.repo) {
+      shell(icon('cloud-check'), h('h2', 'Ya está enlazado'),
+        h('p', `Este aparato ya se sincroniza con ${otro()}.`),
+        h('div.stack', h('button.btn.btn-primary.btn-block', { type: 'button', onclick: goMap }, 'Seguir')));
+      return;
+    }
+    shell(icon('link'), h('h2', `¿Enlazar con ${otro()}?`),
+      h('p', `Los clientes de ${otro()} aparecerán aquí y lo que apuntes aquí llegará allí, sin tener que hacer nada. Lo que ya haya en este aparato no se borra.`),
+      h('div.stack',
+        h('button.btn.btn-primary.btn-block', { type: 'button', onclick: doLink }, icon('link'), 'Sí, enlazar'),
+        h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: goMap }, 'Ahora no')));
+  }
+
+  async function doLink() {
+    shell(icon('refresh-cw', 'spin'), h('h2', 'Enlazando…'), h('p', 'Un momento, se están trayendo los clientes.'));
+    try {
+      await sync.link(p);
+      const n = activeClients().length;
+      pendingPairing = null;
+      shell(icon('circle-check'), h('h2', 'Listo'),
+        h('p', `Este aparato ya está enlazado. Tiene ${n} ${n === 1 ? 'cliente' : 'clientes'}.`),
+        h('div.stack', h('button.btn.btn-primary.btn-block', { type: 'button', onclick: goMap }, isDesktop() ? 'Ver los clientes' : 'Ir al mapa')));
+    } catch (e) {
+      shell(icon('triangle-alert'), h('h2', 'No se ha podido enlazar'),
+        h('p', errorText(e)),
+        h('div.stack',
+          h('button.btn.btn-primary.btn-block', { type: 'button', onclick: doLink }, 'Volver a intentarlo'),
+          h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: goMap }, 'Ahora no')));
+    }
+  }
+
+  ask();
+  return { el, layout: 'panel' };
+}

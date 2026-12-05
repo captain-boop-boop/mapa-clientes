@@ -1,0 +1,130 @@
+// Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
+// La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
+const VERSION = '2026-12-05-549eb722';
+const APP_FILES = [
+  "./",
+  "css/app.css",
+  "icons/apple-touch-icon.png",
+  "icons/icon-192.png",
+  "icons/icon-512.png",
+  "icons/maskable-512.png",
+  "img/papa.webp",
+  "index.html",
+  "js/app.js",
+  "js/demo.js",
+  "js/excel.js",
+  "js/geocode.js",
+  "js/geoqueue.js",
+  "js/icons-data.js",
+  "js/importer.js",
+  "js/main.js",
+  "js/map.js",
+  "js/mapstyle.js",
+  "js/merge.js",
+  "js/model.js",
+  "js/routing.js",
+  "js/store.js",
+  "js/sync.js",
+  "js/syncCore.js",
+  "js/tsp.js",
+  "js/ui.js",
+  "js/views/clientView.js",
+  "js/views/common.js",
+  "js/views/editView.js",
+  "js/views/extraViews.js",
+  "js/views/importView.js",
+  "js/views/listView.js",
+  "js/views/mapView.js",
+  "js/views/moreView.js",
+  "js/views/pickStopsView.js",
+  "js/views/routeView.js",
+  "js/views/syncView.js",
+  "manifest.webmanifest",
+  "vendor/fonts/atkinson-hyperlegible-latin-400-normal.woff2",
+  "vendor/fonts/atkinson-hyperlegible-latin-700-normal.woff2",
+  "vendor/fonts/atkinson-hyperlegible-latin-ext-400-normal.woff2",
+  "vendor/fonts/atkinson-hyperlegible-latin-ext-700-normal.woff2",
+  "vendor/leaflet/images/layers-2x.png",
+  "vendor/leaflet/images/layers.png",
+  "vendor/leaflet/images/marker-icon-2x.png",
+  "vendor/leaflet/images/marker-icon.png",
+  "vendor/leaflet/images/marker-shadow.png",
+  "vendor/leaflet/leaflet.css",
+  "vendor/leaflet/leaflet.js",
+  "vendor/maplibre/leaflet-maplibre-gl.js",
+  "vendor/maplibre/maplibre-gl.css",
+  "vendor/maplibre/maplibre-gl.js",
+  "vendor/markercluster/MarkerCluster.css",
+  "vendor/markercluster/leaflet.markercluster.js",
+  "vendor/qrcode.mjs",
+  "vendor/xlsx.full.min.js"
+];
+
+const APP_CACHE = 'app-' + VERSION;
+const TILE_CACHE = 'tiles-v2';
+const TILE_HOSTS = ['tiles.openfreemap.org', 'basemaps.cartocdn.com'];
+const MAX_TILES = 4000;
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(APP_CACHE).then((c) => c.addAll(APP_FILES)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if ((key.startsWith('app-') && key !== APP_CACHE) || (key.startsWith('tiles-') && key !== TILE_CACHE)) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+function timeout(ms) { return new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)); }
+
+async function networkFirst(request) {
+  const cache = await caches.open(APP_CACHE);
+  try {
+    const res = await Promise.race([fetch(request), timeout(4000)]);
+    if (res && res.ok) cache.put(request, res.clone());
+    return res;
+  } catch (e) {
+    const hit = await cache.match(request, { ignoreSearch: true });
+    if (hit) return hit;
+    if (request.mode === 'navigate') return (await cache.match('index.html')) || Response.error();
+    return Response.error();
+  }
+}
+
+let tileCount = 0;
+async function tileCacheFirst(request) {
+  const cache = await caches.open(TILE_CACHE);
+  const hit = await cache.match(request);
+  if (hit) return hit;
+  const res = await fetch(request);
+  if (res && (res.ok || res.type === 'opaque')) {
+    cache.put(request, res.clone());
+    if (++tileCount % 200 === 0) trimTiles(cache);
+  }
+  return res;
+}
+async function trimTiles(cache) {
+  const keys = await cache.keys();
+  for (let i = 0; i < keys.length - MAX_TILES; i++) await cache.delete(keys[i]);
+}
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin === self.location.origin) {
+    event.respondWith(networkFirst(req));
+  } else if (url.hostname === 'tiles.openfreemap.org' && url.pathname === '/planet') {
+    // El índice de teselas cambia cada semana: primero internet, si no, lo guardado
+    event.respondWith(fetch(req).then((res) => {
+      if (res.ok) caches.open(TILE_CACHE).then((c) => c.put(req, res.clone()));
+      return res;
+    }).catch(() => caches.open(TILE_CACHE).then((c) => c.match(req)).then((r) => r || Response.error())));
+  } else if (TILE_HOSTS.some((h) => url.hostname.endsWith(h))) {
+    event.respondWith(tileCacheFirst(req).catch(() => Response.error()));
+  }
+  // El resto (direcciones, rutas) va directo a internet
+});

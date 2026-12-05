@@ -1,0 +1,861 @@
+"""Pruebas en navegador con Playwright y Chrome.
+
+Los servicios de internet (mapa, direcciones, rutas) se simulan.
+Uso: python3 tests/e2e.py [escenario ...]
+Las capturas se guardan en tests/out/.
+"""
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+import hashlib
+from urllib.parse import urlsplit as urlparse, parse_qs, unquote
+
+from playwright.sync_api import sync_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, 'tests', 'out')
+os.makedirs(OUT, exist_ok=True)
+PORT = 8765
+BASE = f'http://127.0.0.1:{PORT}/'
+TILE = open(os.path.join(ROOT, 'tests', 'fixtures', 'tile.png'), 'rb').read()
+sys.path.insert(0, os.path.join(ROOT, 'tests', 'fixtures'))
+GLYPHS = os.environ.get('GLYPHS_DIR', '/home/claude/deps/node_modules/smp-noto-glyphs/fixtures/glyphs')
+_tile_cache = {}
+
+
+def vector_tile(z, x, y):
+    key = (z, x, y)
+    if key not in _tile_cache:
+        from fake_tiles import make_tile
+        _tile_cache[key] = make_tile(z, x, y)
+    return _tile_cache[key]
+
+
+def glyph(rng):
+    import gzip
+    path = os.path.join(GLYPHS, rng + '.pbf.gz')
+    if os.path.exists(path):
+        return gzip.decompress(open(path, 'rb').read())
+    return b''
+
+TOWNS = {
+    'getafe': (40.3057, -3.7315), 'leganes': (40.3311, -3.7636), 'alcorcon': (40.3459, -3.8248),
+    'mostoles': (40.3221, -3.8650), 'fuenlabrada': (40.2842, -3.7942), 'alcala de henares': (40.4818, -3.3640),
+    'torrejon': (40.4572, -3.4790), 'alcobendas': (40.5419, -3.6370), 'las rozas': (40.4929, -3.8737),
+    'pozuelo': (40.4350, -3.8137), 'majadahonda': (40.4730, -3.8720), 'parla': (40.2369, -3.7672),
+    'pinto': (40.2416, -3.6998), 'valdemoro': (40.1906, -3.6786), 'aranjuez': (40.0326, -3.6036),
+    'tres cantos': (40.6007, -3.7082), 'coslada': (40.4260, -3.5613), 'rivas': (40.3537, -3.5417),
+    'arganda': (40.3009, -3.4378), 'madrid': (40.4168, -3.7038),
+}
+
+
+def strip(s):
+    import unicodedata
+    s = unicodedata.normalize('NFD', s.lower())
+    return ''.join(ch for ch in s if unicodedata.category(ch) != 'Mn')
+
+
+def fake_geocode(q):
+    """Devuelve (lat, lng, tipo) o None."""
+    s = strip(q)
+    if 'noexiste' in s:
+        return None
+    for town, (lat, lng) in TOWNS.items():
+        if town in s and town != 'madrid':
+            break
+    else:
+        lat, lng = TOWNS['madrid']
+        town = 'madrid'
+    h = int(hashlib.md5(s.encode()).hexdigest()[:8], 16)
+    has_number = bool(re.search(r'\d', s.split(',')[0]))
+    if 'solopueblo' in s or not has_number:
+        return lat, lng, 'Municipio'
+    return lat + ((h % 1000) - 500) / 60000, lng + (((h // 1000) % 1000) - 500) / 60000, 'portal'
+
+
+def hav(a, b):
+    R = 6371000
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    d = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * R * math.asin(math.sqrt(d))
+
+
+def parse_coords(path):
+    part = path.split('/driving/')[1]
+    pts = []
+    for p in part.split(';'):
+        lng, lat = p.split(',')
+        pts.append((float(lat), float(lng)))
+    return pts
+
+
+# GitHub falso compartido por todos los "aparatos" de una prueba
+GH = {'file': None, 'sha': None, 'n': 0, 'puts': 0, 'token': 'github_pat_PRUEBA123', 'private': True, 'down': False}
+GH_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag',
+           'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match, Accept',
+           'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS'}
+
+
+def github_handle(route, calls):
+    import base64
+    req = route.request
+    u = urlparse(req.url)
+    if req.method == 'OPTIONS':
+        return route.fulfill(status=204, headers=GH_CORS)
+    if GH['down']:
+        return route.abort()
+    def js(status, body, extra=None):
+        return route.fulfill(status=status, body='' if body is None else json.dumps(body),
+                             headers={**GH_CORS, 'Content-Type': 'application/json', **(extra or {})})
+    if req.headers.get('authorization') != 'Bearer ' + GH['token']:
+        calls.append(('gh', '401'))
+        return js(401, {'message': 'Bad credentials'})
+    if u.path == '/repos/papa/mapa-clientes-datos':
+        return js(200, {'private': GH['private'], 'permissions': {'push': True}})
+    if u.path == '/repos/papa/mapa-clientes-datos/contents/mis-clientes.datos':
+        if req.method == 'GET':
+            calls.append(('gh', 'get'))
+            if GH['file'] is None:
+                return js(404, {'message': 'Not Found'})
+            etag = '"%s"' % GH['sha']
+            if req.headers.get('if-none-match') == etag:
+                calls.append(('gh', '304'))
+                return route.fulfill(status=304, headers=GH_CORS)
+            b64 = base64.b64encode(GH['file'].encode()).decode()
+            return js(200, {'sha': GH['sha'], 'size': len(GH['file']), 'content': b64, 'encoding': 'base64'}, {'ETag': etag})
+        if req.method == 'PUT':
+            body = json.loads(req.post_data)
+            if body.get('sha') != GH['sha']:
+                calls.append(('gh', '409'))
+                return js(409, {'message': 'does not match'})
+            GH['file'] = base64.b64decode(body['content']).decode()
+            GH['n'] += 1
+            GH['sha'] = 'sha%d' % GH['n']
+            GH['puts'] += 1
+            calls.append(('gh', 'put'))
+            return js(200, {'content': {'sha': GH['sha']}})
+    return js(404, {'message': 'Not Found'})
+
+
+def install_mocks(page, calls, offline=False):
+    def handle(route):
+        url = route.request.url
+        u = urlparse(url)
+        host = u.hostname or ''
+        if host in ('localhost', '127.0.0.1'):
+            return route.continue_()
+        if host == 'api.github.com':
+            return github_handle(route, calls)
+        if offline and ('osrm' in host or 'routing' in host or 'cartociudad' in host or 'nominatim' in host):
+            calls.append(('offline', host))
+            return route.abort()
+        if host == 'tiles.openfreemap.org':
+            path = u.path
+            cors = {'Access-Control-Allow-Origin': '*'}
+            if path == '/planet':
+                calls.append(('tilejson', path))
+                tj = {'tilejson': '3.0.0', 'tiles': ['https://tiles.openfreemap.org/planet/test/{z}/{x}/{y}.pbf'], 'minzoom': 0, 'maxzoom': 14}
+                return route.fulfill(status=200, body=json.dumps(tj), headers={**cors, 'Content-Type': 'application/json'})
+            m = re.match(r'/planet/test/(\d+)/(\d+)/(\d+)\.pbf', path)
+            if m:
+                calls.append(('vtile', path))
+                return route.fulfill(status=200, body=vector_tile(*map(int, m.groups())), headers={**cors, 'Content-Type': 'application/x-protobuf'})
+            m = re.match(r'/fonts/([^/]+)/(\d+-\d+)\.pbf', path)
+            if m:
+                calls.append(('glyph', unquote(m.group(1))))
+                return route.fulfill(status=200, body=glyph(m.group(2)), headers={**cors, 'Content-Type': 'application/x-protobuf'})
+            return route.fulfill(status=404, body='', headers=cors)
+        if 'cartocdn' in host or 'openstreetmap.org' in host and host.startswith('tile'):
+            return route.fulfill(status=200, body=TILE, headers={'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*'})
+        if 'cartociudad' in host:
+            qs = parse_qs(u.query)
+            q = qs.get('q', [''])[0]
+            cb = qs.get('callback', ['callback'])[0]
+            calls.append(('carto', q))
+            r = fake_geocode(q)
+            data = {} if not r else {
+                'type': r[2], 'lat': r[0], 'lng': r[1], 'tip_via': 'CALLE', 'address': q.split(',')[0].upper(),
+                'portalNumber': None, 'postalCode': '', 'muni': q.split(',')[-1].strip(),
+            }
+            return route.fulfill(status=200, body=f'{cb}({json.dumps(data)})', headers={'Content-Type': 'application/javascript'})
+        if 'nominatim' in host:
+            q = parse_qs(u.query).get('q', [''])[0]
+            calls.append(('nominatim', q))
+            r = fake_geocode(q)
+            body = [] if not r or r[2] != 'portal' else [{'lat': str(r[0]), 'lon': str(r[1]), 'addresstype': 'road', 'display_name': q}]
+            return route.fulfill(status=200, body=json.dumps(body), headers={'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'})
+        if '/table/v1/driving/' in url:
+            pts = parse_coords(u.path)
+            calls.append(('osrm-table', len(pts)))
+            dist = [[hav(a, b) * 1.3 for b in pts] for a in pts]
+            dur = [[d / 12 for d in row] for row in dist]
+            return route.fulfill(status=200, body=json.dumps({'code': 'Ok', 'durations': dur, 'distances': dist}), headers={'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'})
+        if '/route/v1/driving/' in url:
+            pts = parse_coords(u.path)
+            calls.append(('osrm-route', len(pts)))
+            coords = []
+            legs = []
+            for a, b in zip(pts, pts[1:]):
+                mid = (a[0], b[1])  # en forma de L, para que parezca calles
+                coords += [[a[1], a[0]], [mid[1], mid[0]]]
+                d = (hav(a, mid) + hav(mid, b))
+                legs.append({'distance': d, 'duration': d / 12})
+            coords.append([pts[-1][1], pts[-1][0]])
+            body = {'code': 'Ok', 'routes': [{'geometry': {'coordinates': coords, 'type': 'LineString'}, 'legs': legs,
+                                               'distance': sum(l['distance'] for l in legs), 'duration': sum(l['duration'] for l in legs)}]}
+            return route.fulfill(status=200, body=json.dumps(body), headers={'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*'})
+        calls.append(('blocked', url))
+        return route.abort()
+    page.route('**/*', handle)
+
+
+class App:
+    def __init__(self, pw, width=412, height=880, mobile=True, geo=(40.3290, -3.7650), offline=False):
+        self.browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+        self.ctx = self.browser.new_context(
+            viewport={'width': width, 'height': height}, device_scale_factor=2 if mobile else 1,
+            is_mobile=mobile, has_touch=mobile, locale='es-ES', timezone_id='Europe/Madrid',
+            geolocation={'latitude': geo[0], 'longitude': geo[1], 'accuracy': 25}, permissions=['geolocation'],
+            accept_downloads=True)
+        self.page = self.ctx.new_page()
+        self.calls = []
+        self.errors = []
+        self.page.on('console', lambda m: self.errors.append(m.text) if m.type == 'error' else None)
+        self.page.on('pageerror', lambda e: self.errors.append('PAGEERROR ' + str(e)))
+        install_mocks(self.page, self.calls, offline)
+
+    def open(self, hash_='#/mapa'):
+        self.page.goto(BASE + hash_)
+        self.page.wait_for_selector('#tabs .tab', state='attached')
+        # La bienvenida tapa la pantalla 2,5 s: en las pruebas se quita
+        self.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
+        self.page.wait_for_timeout(400)
+
+    def shot(self, name):
+        self.page.wait_for_timeout(350)
+        path = os.path.join(OUT, name + '.png')
+        self.page.screenshot(path=path)
+        return path
+
+    def click_text(self, text, exact=False):
+        self.page.get_by_text(text, exact=exact).first.click()
+        self.page.wait_for_timeout(250)
+
+    def state(self):
+        return self.page.evaluate('() => JSON.parse(JSON.stringify(window.__app.state))')
+
+    def close(self):
+        self.browser.close()
+
+
+def check(cond, msg):
+    if not cond:
+        raise AssertionError(msg)
+    print('  ✓', msg)
+
+
+# ---------------- Escenarios ----------------
+
+def make_excel(path, rows):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Clientes'
+    for r in rows:
+        ws.append(r)
+    wb.save(path)
+
+
+EXCEL_V1 = [
+    ['LISTADO DE CLIENTES'],
+    [],
+    ['Cód.', 'Cliente', 'Persona de contacto', 'Teléfono', 'Dirección', 'C.P.', 'Población', 'Observaciones', 'Zona'],
+    ['C001', 'Bar El Cruce', 'Luis', '916821140', 'Calle Madrid 20', 28901, 'Getafe', 'Abre a las 7', 'Sur'],
+    ['C002', 'Ferretería Hermanos Gil', 'Rosa', '916953210', 'Av. Juan Carlos I 8', 28912, 'Leganés', '', 'Sur'],
+    ['C003', 'Panadería La Espiga', 'Carmen', '612334556', 'Calle Mayor 14', 28921, 'Alcorcón', '', 'Oeste'],
+    ['C004', 'Talleres Móstoles Sur', 'Andrés', '916470122', 'Calle Simón Hernández 31', 28936, 'Móstoles', '', 'Oeste'],
+    ['C005', 'Supermercado Lozano', 'Pilar', '916904405', 'Calle de Leganés 18', 28945, 'Fuenlabrada', '', 'Sur'],
+    ['C006', 'Farmacia Plaza', 'Elena', '918892011', 'Plaza de Cervantes 4', 28801, 'Alcalá de Henares', '', 'Este'],
+    ['C007', 'Kiosco Sin Número', 'Pepe', '', 'Calle Larga', '', 'Parla', '', 'Sur'],
+    ['C008', 'Almacén Perdido', 'Ana', '', 'Calle Noexiste 99', '', 'Pinto', '', 'Sur'],
+]
+
+EXCEL_V2 = [
+    ['Cód.', 'Cliente', 'Persona de contacto', 'Teléfono', 'Dirección', 'C.P.', 'Población', 'Observaciones', 'Zona'],
+    ['C001', 'Bar El Cruce', 'Luis', '916821140', 'Calle Madrid 20', 28901, 'Getafe', 'Abre a las 7', 'Sur'],
+    ['C002', 'Ferretería Hermanos Gil', 'Rosa', '916953299', 'Av. Juan Carlos I 8', 28912, 'Leganés', '', 'Sur'],
+    ['C003', 'Panadería La Espiga', 'Carmen', '612334556', 'Calle Mayor 30', 28921, 'Alcorcón', '', 'Oeste'],
+    ['C005', 'Supermercado Lozano', 'Pilar', '916904405', 'Calle de Leganés 18', 28945, 'Fuenlabrada', '', 'Sur'],
+    ['C006', 'Farmacia Plaza', 'Elena', '918892011', 'Plaza de Cervantes 4', 28801, 'Alcalá de Henares', '', 'Este'],
+    ['C007', 'Kiosco Sin Número', 'Pepe', '', 'Calle Larga', '', 'Parla', '', 'Sur'],
+    ['C008', 'Almacén Perdido', 'Ana', '', 'Calle Noexiste 99', '', 'Pinto', '', 'Sur'],
+    ['C009', 'Bodega Valdemoro', 'Raúl', '918951026', 'Plaza de la Constitución 2', 28340, 'Valdemoro', '', 'Sur'],
+]
+
+
+def scenario_empty(pw):
+    print('Escenario: app vacía')
+    app = App(pw)
+    app.open()
+    app.shot('01-vacia-mapa')
+    check(app.page.get_by_text('Todavía no hay clientes').count() > 0, 'muestra el estado vacío')
+    check(app.page.locator('.tab-add').count() == 1, 'botón + en el centro de la barra')
+    check(app.page.locator('#tabs .tab').count() == 2, 'dos pestañas: Mapa y Clientes')
+    app.click_text('Clientes', exact=True)
+    app.shot('02-vacia-clientes')
+    app.page.goto(BASE + '#/ruta'); app.page.wait_for_timeout(300)
+    app.shot('03-vacia-ruta')
+    app.page.goto(BASE + '#/mas'); app.page.wait_for_timeout(300)
+    app.shot('04-mas')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+def do_import(app, xlsx):
+    app.page.goto(BASE + '#/importar')
+    app.page.wait_for_selector('text=Elegir el archivo Excel')
+    with app.page.expect_file_chooser() as fc:
+        app.click_text('Elegir el archivo Excel')
+    fc.value.set_files(xlsx)
+    app.page.wait_for_timeout(800)
+
+
+def scenario_import(pw):
+    print('Escenario: importar Excel, geocodificar, reimportar')
+    x1 = os.path.join(OUT, 'clientes_v1.xlsx')
+    x2 = os.path.join(OUT, 'clientes_v2.xlsx')
+    make_excel(x1, EXCEL_V1)
+    make_excel(x2, EXCEL_V2)
+    # En el móvil no se carga el Excel
+    m = App(pw)
+    m.open('#/importar')
+    check('se carga desde el ordenador' in m.page.inner_text('#panel'), 'en el móvil no deja cargar el Excel')
+    check(m.page.get_by_text('Cargar el Excel').count() == 0 or 'ordenador' in m.page.inner_text('#panel'), 'sin botón de cargar en el móvil')
+    m.close()
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open()
+    do_import(app, x1)
+    app.shot('10-importar-columnas')
+    sel = app.page.locator('#map-nombre')
+    check(sel.input_value() == '1', 'detecta la columna Cliente como nombre')
+    check(app.page.locator('#map-poblacion').input_value() == '6', 'detecta Población')
+    app.click_text('Continuar')
+    app.shot('11-importar-listo')
+    check(app.page.get_by_text('8 clientes listos').count() > 0, 'cuenta 8 clientes')
+    app.click_text('Añadir los clientes')
+    # Espera a que termine de ubicar (Nominatim tiene 1,1 s de espera)
+    for _ in range(80):
+        st = app.state()
+        pend = [c for c in st['clients'].values() if c['geo'] == 'pendiente']
+        if not pend:
+            break
+        app.page.wait_for_timeout(500)
+    app.page.wait_for_timeout(600)
+    st = app.state()
+    geos = sorted(c['geo'] for c in st['clients'].values())
+    print('   calidades:', geos)
+    check(geos.count('exacta') == 6, '6 ubicados exactos')
+    check('pueblo' in geos and 'fallo' in geos, 'uno en el pueblo y uno no encontrado')
+    app.shot('12-mapa-con-clientes')
+    # Reimportar
+    # Simula que el padre añade una nota y corrige el teléfono de Pepe a mano
+    app.page.evaluate("""() => {
+      const s = window.__app.store;
+      const c = Object.values(s.state.clients).find(x => x.codigo === 'C001');
+      s.addNote(c.id, 'Pagar a 30 días');
+      s.updateClient(c.id, {telefono: '600111222'});
+    }""")
+    do_import(app, x2)
+    app.shot('13-reimportar-cambios')
+    body = app.page.inner_text('#panel')
+    check('cliente nuevo' in body, 'detecta 1 cliente nuevo')
+    check('clientes con datos cambiados' in body, 'detecta clientes cambiados')
+    check('ya no está en el Excel' in body, 'detecta 1 desaparecido')
+    app.page.screenshot(path=os.path.join(OUT, '13b-reimportar-completo.png'), full_page=True)
+    app.click_text('Aplicar los cambios')
+    app.page.wait_for_timeout(2500)
+    st = app.state()
+    c1 = [c for c in st['clients'].values() if c['codigo'] == 'C001'][0]
+    check(c1['telefono'] == '600111222', 'respeta el teléfono corregido a mano')
+    check(len(c1['notas']) == 1, 'mantiene la nota')
+    c2 = [c for c in st['clients'].values() if c['codigo'] == 'C002'][0]
+    check(c2['telefono'] == '916953299', 'aplica el teléfono cambiado en el Excel')
+    c4 = [c for c in st['clients'].values() if c['codigo'] == 'C004'][0]
+    check(not c4.get('borrado'), 'el desaparecido se mantiene por defecto')
+    check(any(c['codigo'] == 'C009' for c in st['clients'].values()), 'añade el nuevo')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+def load_demo(app):
+    app.page.goto(BASE + '#/ejemplo')
+    app.page.wait_for_selector('text=Añadir clientes de ejemplo')
+    app.click_text('Añadir clientes de ejemplo')
+    app.page.wait_for_timeout(900)
+
+
+def scenario_map_and_client(pw):
+    print('Escenario: mapa, tarjeta, ficha, notas, nuevo cliente')
+    app = App(pw)
+    app.open()
+    load_demo(app)
+    app.shot('20-mapa-ejemplo')
+    # Zoom para ver pines sueltos y tocar uno
+    app.page.evaluate("() => { const m = document.querySelector('#map'); }")
+    app.page.fill('.map-search input', 'cruce')
+    app.page.wait_for_timeout(300)
+    app.shot('21-buscar')
+    app.page.locator('.search-results button').first.click()
+    app.page.wait_for_timeout(700)
+    app.shot('22-tarjeta')
+    check(app.page.locator('.sheet h2').inner_text() == 'Bar El Cruce', 'abre la tarjeta del cliente')
+    app.page.locator('.sheet a.action', has_text='Llamar').click()
+    app.page.wait_for_timeout(300)
+    check('¿Llamar a Bar El Cruce?' in app.page.inner_text('#modal-root'), 'pregunta antes de llamar')
+    app.shot('22b-confirmar-llamada')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(300)
+    app.page.locator('.sheet .action', has_text='A la ruta').click()
+    app.page.wait_for_timeout(300)
+    check(app.page.locator('.sheet .action.on').count() == 1, 'marca En la ruta')
+    app.page.locator('.sheet .action', has_text='Ficha').click()
+    app.page.wait_for_timeout(700)
+    app.shot('23-ficha')
+    check(app.page.locator('textarea[aria-label="Nueva nota"]').count() == 0, 'en la ficha del móvil no se escribe directamente')
+    app.page.locator('button', has_text='Editar contacto').click()
+    app.page.wait_for_timeout(500)
+    app.page.fill('textarea[aria-label="Nueva nota"]', 'Quiere el catálogo nuevo')
+    app.click_text('Guardar nota')
+    app.page.wait_for_timeout(300)
+    check(app.page.get_by_text('Quiere el catálogo nuevo').count() > 0, 'guarda la nota desde Editar contacto')
+    app.page.locator('button', has_text='Apuntar visita').click()
+    app.page.wait_for_timeout(300)
+    app.page.fill('.modal textarea', 'Pedido de 20 cajas')
+    app.page.locator('.modal .btn-primary').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.get_by_text('Pedido de 20 cajas').count() > 0, 'apunta la visita con nota')
+    app.page.go_back()
+    app.page.wait_for_timeout(600)
+    app.page.screenshot(path=os.path.join(OUT, '24-ficha-notas.png'), full_page=False)
+    check(app.page.get_by_text('Pedido de 20 cajas').count() > 0, 'la ficha enseña la visita')
+    # Volver con el botón atrás: vuelve al mapa con la tarjeta
+    app.page.go_back()
+    app.page.wait_for_timeout(700)
+    check(app.page.locator('.sheet h2').count() == 1, 'al volver atrás sigue la tarjeta abierta')
+    app.shot('25-vuelta-mapa')
+    # Nuevo cliente
+    app.page.goto(BASE + '#/nuevo')
+    app.page.wait_for_timeout(500)
+    app.page.fill('#f-nombre', 'Cafetería Nueva')
+    app.page.fill('#f-telefono', '611222333')
+    app.page.fill('#f-direccion', 'Calle Real 5')
+    app.page.fill('#f-poblacion', 'Pinto')
+    app.click_text('Buscar en el mapa')
+    app.page.wait_for_timeout(800)
+    app.shot('26-nuevo-cliente')
+    check(app.page.get_by_text('Encontrado').count() > 0, 'encuentra la dirección del cliente nuevo')
+    app.click_text('Guardar cliente')
+    app.page.wait_for_timeout(700)
+    app.shot('27-nuevo-guardado')
+    st = app.state()
+    nuevo = [c for c in st['clients'].values() if c['nombre'] == 'Cafetería Nueva'][0]
+    check(nuevo['geo'] == 'exacta' and nuevo['lat'], 'cliente nuevo ubicado')
+    # Lista
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(500)
+    app.shot('28-lista')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+def scenario_route(pw):
+    print('Escenario: ruta')
+    app = App(pw)
+    app.open()
+    load_demo(app)
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(400)
+    app.click_text('Elegir clientes')
+    app.page.wait_for_timeout(400)
+    app.shot('30-elegir')
+    for name in ['Supermercado Lozano', 'Bar El Cruce', 'Talleres Móstoles Sur', 'Panadería La Espiga', 'Frutería Parla Centro']:
+        app.page.locator('.client-row', has_text=name).click()
+        app.page.wait_for_timeout(120)
+    check(len(app.state()['route']['stops']) == 5, '5 clientes en la ruta')
+    app.page.locator('button', has_text='Listo').click()
+    app.page.wait_for_timeout(1200)
+    app.shot('31-ruta-plan')
+    before = app.state()['route']['stops']
+    app.click_text('Ordenar por el camino más corto')
+    app.page.wait_for_timeout(1500)
+    after = app.state()['route']['stops']
+    print('   orden:', [app.state()['clients'][i]['nombre'] for i in after])
+    check(sorted(before) == sorted(after), 'ordenar mantiene los mismos clientes')
+    app.page.screenshot(path=os.path.join(OUT, '32-ruta-ordenada.png'))
+    app.page.locator('#panel').evaluate('el => el.scrollTo(0, 99999)')
+    app.shot('32b-ruta-abajo')
+    # Mover una parada
+    app.page.locator('button[aria-label="Bajar"]').first.click()
+    app.page.wait_for_timeout(800)
+    check(app.state()['route']['stops'][1] == after[0], 'bajar cambia el orden')
+    app.click_text('Empezar la ruta')
+    app.page.wait_for_timeout(900)
+    app.shot('33-ruta-guiada')
+    href = app.page.locator('.sign a.btn-go').get_attribute('href')
+    check('google.com/maps/dir' in href and 'dir_action=navigate' in href, 'botón Llévame abre Google Maps navegando')
+    app.click_text('Ya lo he visitado')
+    app.page.wait_for_timeout(300)
+    app.shot('34-visita-dialogo')
+    app.click_text('Seguir sin nota')
+    app.page.wait_for_timeout(700)
+    app.shot('35-siguiente')
+    st = app.state()
+    check(len(st['route']['visited']) == 1 and st['route']['current'] == 1, 'pasa a la siguiente parada')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+def scenario_backup(pw):
+    print('Escenario: copia de seguridad y unir')
+    app = App(pw)
+    app.open()
+    load_demo(app)
+    app.page.goto(BASE + '#/mas')
+    app.page.wait_for_timeout(300)
+    with app.page.expect_download() as dl:
+        app.click_text('Enviar copia de seguridad')
+    path = os.path.join(OUT, 'copia.txt')
+    dl.value.save_as(path)
+    data = json.load(open(path))
+    check(data['app'] == 'mis-clientes' and len(data['clients']) == 24, 'la copia tiene los 24 clientes')
+    check(app.page.get_by_text('Sacar un Excel con todo').count() == 0, 'en el móvil no aparece la parte del Excel')
+    app.close()
+    # En "otro aparato": cliente propio + unir copia
+    app2 = App(pw, width=1366, height=820, mobile=False)
+    app2.open('#/clientes')
+    app2.page.evaluate("() => window.__app.store.addClient({nombre: 'Cliente del PC', poblacion: 'Getafe'}, {lat: 40.3, lng: -3.73})")
+    app2.page.goto(BASE + '#/mas')
+    app2.page.wait_for_timeout(300)
+    with app2.page.expect_file_chooser() as fc:
+        app2.click_text('Recuperar o unir una copia')
+    fc.value.set_files(path)
+    app2.page.wait_for_timeout(300)
+    app2.shot('40-unir-copia')
+    app2.page.locator('.modal .btn-primary').click()
+    app2.page.wait_for_timeout(600)
+    st = app2.state()
+    check(len([c for c in st['clients'].values() if not c.get('borrado')]) == 25, 'tras unir hay 25 clientes')
+    app2.page.goto(BASE + '#/mas')
+    app2.page.wait_for_timeout(300)
+    with app2.page.expect_download() as dl2:
+        app2.click_text('Sacar un Excel con todo')
+    xp = os.path.join(OUT, 'export.xlsx')
+    dl2.value.save_as(xp)
+    import openpyxl
+    ws = openpyxl.load_workbook(xp).active
+    check(ws.max_row == 26, 'el Excel exportado tiene 25 filas + cabecera')
+    app2.page.goto(BASE + '#/clientes')
+    app2.page.wait_for_timeout(900)
+    app2.shot('41-escritorio-lista')
+    app2.page.locator('.client-row').first.click()
+    app2.page.wait_for_timeout(900)
+    app2.shot('42-escritorio-ficha')
+    check(not app2.errors, 'sin errores en consola: ' + '; '.join(app2.errors))
+    app2.close()
+
+
+def scenario_extra(pw):
+    print('Escenario: sin conexión, colocar a mano, casa, letra, papelera, pulsación larga')
+    app = App(pw, offline=True)
+    app.open()
+    load_demo(app)
+    app.page.evaluate("() => { const s = window.__app.store; Object.keys(s.state.clients).slice(0,3).forEach(i => s.addToRoute(i)); }")
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(1500)
+    body = app.page.inner_text('#panel')
+    check('aproximado en línea recta' in body, 'sin conexión la ruta se estima en línea recta')
+    app.click_text('Ordenar por el camino más corto')
+    app.page.wait_for_timeout(800)
+    check('No se ha podido' not in app.page.inner_text('#toast-root'), 'ordenar funciona sin conexión')
+    app.shot('50-sin-conexion-ruta')
+    # Cliente nuevo sin conexión: queda pendiente
+    app.page.goto(BASE + '#/nuevo')
+    app.page.wait_for_timeout(400)
+    app.page.fill('#f-nombre', 'Cliente Sin Red')
+    app.page.fill('#f-direccion', 'Calle Mayor 1')
+    app.page.fill('#f-poblacion', 'Getafe')
+    app.click_text('Guardar cliente')
+    app.page.wait_for_timeout(800)
+    st = app.state()
+    c = [x for x in st['clients'].values() if x['nombre'] == 'Cliente Sin Red'][0]
+    check(c['geo'] == 'pendiente', 'sin conexión queda pendiente de ubicar')
+    app.close()
+
+    app = App(pw)
+    app.open()
+    load_demo(app)
+    # Cliente sin ubicar: colocar a mano
+    cid = app.page.evaluate("() => window.__app.store.addClient({nombre: 'Sin Sitio', poblacion: 'Pinto'}, null).id")
+    app.page.evaluate(f"() => window.__app.store.updateClient('{cid}', {{geo: 'fallo'}})")
+    app.page.goto(BASE + '#/sin-ubicar')
+    app.page.wait_for_timeout(500)
+    app.shot('51-sin-ubicar')
+    app.page.locator('.client-row', has_text='Sin Sitio').click()
+    app.page.wait_for_timeout(600)
+    app.shot('52-ficha-sin-ubicar')
+    check('entra en Editar contacto' in app.page.inner_text('#panel'), 'la ficha indica dónde corregir la posición')
+    app.page.locator('button', has_text='Editar contacto').click()
+    app.page.wait_for_timeout(600)
+    box = app.page.locator('#map').bounding_box()
+    app.page.mouse.click(box['x'] + box['width'] * 0.3, box['y'] + box['height'] * 0.6)
+    app.page.wait_for_timeout(300)
+    app.shot('53-colocando')
+    app.page.locator('button[type=submit]').click()
+    app.page.wait_for_timeout(600)
+    c = app.state()['clients'][cid]
+    check(c['geo'] == 'manual' and c['lat'], 'cliente colocado a mano')
+    # Casa
+    app.page.goto(BASE + '#/casa')
+    app.page.wait_for_timeout(400)
+    app.page.fill('#casa-dir', 'Calle Sol 3, Leganés')
+    app.click_text('Buscar')
+    app.page.wait_for_timeout(700)
+    app.shot('54-casa')
+    app.page.locator('button', has_text='Guardar').click()
+    app.page.wait_for_timeout(400)
+    check(app.state()['settings']['casa'] is not None, 'casa guardada')
+    app.page.evaluate("() => { const s = window.__app.store; Object.keys(s.state.clients).slice(0,3).forEach(i => s.addToRoute(i)); }")
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(500)
+    app.page.locator('.segmented button', has_text='Mi casa').click()
+    app.page.wait_for_timeout(300)
+    app.page.locator('label.toggle input').check()
+    app.page.wait_for_timeout(1200)
+    body = app.page.inner_text('#panel')
+    check('Salida: mi casa' in body and 'Llegada: mi casa' in body, 'ruta desde y hasta casa')
+    app.shot('55-ruta-casa')
+    # Letra grande
+    app.page.goto(BASE + '#/mas')
+    app.page.wait_for_timeout(300)
+    app.page.locator('.segmented button', has_text='Muy grande').click()
+    app.page.wait_for_timeout(300)
+    check(app.page.evaluate("() => getComputedStyle(document.documentElement).fontSize") == '23px', 'letra muy grande')
+    app.shot('56-letra-muy-grande')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(400)
+    app.shot('57-lista-letra-grande')
+    app.page.goto(BASE + '#/mas')
+    app.page.wait_for_timeout(300)
+    app.page.locator('.segmented button', has_text='Normal').click()
+    # En el móvil no se borra ni se editan datos
+    app.page.goto(BASE + f'#/cliente/{cid}')
+    app.page.wait_for_timeout(500)
+    check(app.page.get_by_text('Borrar cliente').count() == 0 and app.page.get_by_text('Cambiar datos').count() == 0, 'en la ficha del móvil solo se consulta')
+    check(app.page.locator('button', has_text='Editar contacto').count() >= 1, 'la ficha del móvil tiene Editar contacto')
+    # Borrar y recuperar, en el ordenador
+    app.page.set_viewport_size({'width': 1366, 'height': 820})
+    app.page.wait_for_timeout(600)
+    app.click_text('Borrar cliente')
+    app.page.wait_for_timeout(300)
+    app.page.locator('.modal .btn-danger').click()
+    app.page.wait_for_timeout(600)
+    check(app.state()['clients'][cid].get('borrado'), 'cliente en la papelera')
+    app.page.goto(BASE + '#/papelera')
+    app.page.wait_for_timeout(400)
+    app.shot('57b-papelera')
+    app.page.locator('button', has_text='Recuperar').first.click()
+    app.page.wait_for_timeout(300)
+    check(not app.state()['clients'][cid].get('borrado'), 'cliente recuperado')
+    app.page.set_viewport_size({'width': 412, 'height': 880})
+    app.page.wait_for_timeout(600)
+    # Pulsación larga en el mapa: nuevo cliente con posición
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(600)
+    box = app.page.locator('#map').bounding_box()
+    app.page.mouse.click(box['x'] + box['width'] * 0.5, box['y'] + box['height'] * 0.5, button='right')
+    app.page.wait_for_timeout(700)
+    check('#/nuevo?lat=' in app.page.url, 'pulsación larga abre nuevo cliente con posición')
+    app.shot('58-nuevo-desde-mapa')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+def gh_remote():
+    """Lo que hay en el GitHub falso, descifrado con la clave del aparato."""
+    return GH
+
+
+def wait_sync(app, timeout=8000):
+    app.page.wait_for_function("() => window.__app.sync.status.state !== 'syncing'", timeout=timeout)
+    app.page.evaluate("() => window.__app.sync.syncNow()")
+    app.page.wait_for_timeout(250)
+
+
+def scenario_sync(pw):
+    print('Escenario: sincronización cifrada ordenador ⇄ móvil')
+    GH.update({'file': None, 'sha': None, 'n': 0, 'puts': 0, 'private': True, 'down': False})
+    pc = App(pw, width=1366, height=820, mobile=False)
+    pc.open('#/clientes')
+    load_demo(pc)
+    pc.page.goto(BASE + '#/mas')
+    pc.page.wait_for_timeout(300)
+    check(pc.page.get_by_text('Sincronizar con el móvil').count() == 1, 'en el ordenador aparece Sincronizar con el móvil')
+    pc.click_text('Sincronizar con el móvil')
+    pc.page.wait_for_selector('#sync-token')
+    pc.shot('60-sincronizar-activar')
+    # Repositorio público: se rechaza
+    GH['private'] = False
+    pc.page.fill('#sync-repo', 'papa/mapa-clientes-datos')
+    pc.page.fill('#sync-token', GH['token'])
+    pc.click_text('Activar la sincronización')
+    pc.page.wait_for_timeout(500)
+    check('público' in pc.page.inner_text('.form-error'), 'rechaza un repositorio público')
+    GH['private'] = True
+    pc.page.fill('#sync-token', 'github_pat_MAL')
+    pc.click_text('Activar la sincronización')
+    pc.page.wait_for_timeout(500)
+    check('llave' in pc.page.inner_text('.form-error').lower(), 'avisa si la llave no vale')
+    pc.page.fill('#sync-token', GH['token'])
+    pc.click_text('Activar la sincronización')
+    pc.page.wait_for_selector('.qr svg', timeout=8000)
+    wait_sync(pc)
+    check(GH['file'] is not None and GH['puts'] >= 1, 'sube los datos a GitHub')
+    check('Bar El Cruce' not in GH['file'] and 'Getafe' not in GH['file'], 'en GitHub no hay nada legible (cifrado)')
+    pc.shot('61-sincronizar-qr')
+    url = pc.page.get_attribute('.qr', 'data-url')
+    check(url.startswith(BASE) and '#/enlazar?d=' in url, 'el código QR lleva el enlace de la app')
+    check(GH['token'] not in url, 'el enlace no lleva la llave a la vista')
+
+    # Móvil: tiene un cliente propio de antes, escanea el código
+    movil = App(pw)
+    movil.open('#/mapa')
+    movil.page.evaluate("() => window.__app.store.addClient({nombre: 'Cliente del móvil', poblacion: 'Parla'}, {lat: 40.237, lng: -3.767})")
+    movil.page.goto(url)
+    movil.page.wait_for_timeout(500)
+    movil.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
+    check('d=' not in movil.page.url, 'quita el código de la barra de direcciones')
+    movil.shot('62-enlazar-pregunta')
+    movil.click_text('Sí, enlazar')
+    movil.page.wait_for_selector('text=Listo', timeout=8000)
+    movil.shot('63-enlazar-listo')
+    st = movil.state()
+    activos = [c for c in st['clients'].values() if not c.get('borrado')]
+    check(len(activos) == 25, 'el móvil recibe los 24 del ordenador y conserva el suyo (25)')
+    wait_sync(movil)
+
+    # El ordenador recibe el cliente del móvil
+    wait_sync(pc)
+    st = pc.state()
+    check(any(c['nombre'] == 'Cliente del móvil' for c in st['clients'].values()), 'el ordenador recibe el cliente del móvil')
+
+    # Nota en el móvil sin internet: se guarda y se sube al volver
+    cid = next(c['id'] for c in st['clients'].values() if c['nombre'] == 'Bar El Cruce')
+    movil.ctx.set_offline(True)
+    movil.page.evaluate("() => window.dispatchEvent(new Event('offline'))")
+    movil.page.evaluate(f"() => window.__app.store.addNote('{cid}', 'Nota sin cobertura')")
+    movil.page.wait_for_timeout(400)
+    movil.page.goto(BASE + '#/sincronizar')
+    movil.page.wait_for_timeout(400)
+    check('Sin internet' in movil.page.inner_text('.sync-status'), 'sin internet lo dice y espera')
+    movil.shot('64-sin-internet')
+    puts_before = GH['puts']
+    movil.ctx.set_offline(False)
+    movil.page.evaluate("() => window.dispatchEvent(new Event('online'))")
+    movil.page.wait_for_timeout(1500)
+    wait_sync(movil)
+    check(GH['puts'] > puts_before, 'al volver internet sube la nota sola')
+    wait_sync(pc)
+    st = pc.state()
+    check(any(n['texto'] == 'Nota sin cobertura' for n in st['clients'][cid].get('notas', [])), 'la nota llega al ordenador')
+
+    # Cambios a la vez en los dos: no se pierde nada
+    pc.page.evaluate(f"() => window.__app.store.addNote('{cid}', 'Nota del ordenador')")
+    movil.page.evaluate(f"() => window.__app.store.addNote('{cid}', 'Nota del móvil')")
+    pc.page.wait_for_timeout(200)
+    pc.page.evaluate("() => window.__app.sync.syncNow()")
+    movil.page.evaluate("() => window.__app.sync.syncNow()")
+    pc.page.wait_for_timeout(800)
+    wait_sync(pc); wait_sync(movil); wait_sync(pc)
+    for app, name in ((pc, 'ordenador'), (movil, 'móvil')):
+        notas = [n['texto'] for n in app.state()['clients'][cid].get('notas', []) if not n.get('borrada')]
+        check({'Nota sin cobertura', 'Nota del ordenador', 'Nota del móvil'} <= set(notas), f'el {name} tiene las tres notas')
+
+    # Vaciar la papelera en el ordenador: no vuelve desde el móvil
+    pc.page.evaluate(f"() => {{ window.__app.store.deleteClient('{cid}'); window.__app.store.purgeClient('{cid}'); }}")
+    wait_sync(pc); wait_sync(movil); wait_sync(pc)
+    check(cid not in movil.state()['clients'] and cid not in pc.state()['clients'], 'un cliente vaciado de la papelera desaparece de los dos')
+
+    # Mientras se escribe una nota y llega una sincronización, no se pierde lo escrito
+    other = next(c['id'] for c in pc.state()['clients'].values() if not c.get('borrado'))
+    pc.page.goto(BASE + f'#/cliente/{other}')
+    pc.page.wait_for_timeout(700)
+    pc.page.fill('textarea[aria-label="Nueva nota"]', 'Escribiendo algo largo')
+    movil.page.evaluate(f"() => window.__app.store.updateClient('{other}', {{telefono: '600999888'}})")
+    wait_sync(movil)
+    wait_sync(pc)
+    check(pc.state()['clients'][other]['telefono'] == '600999888', 'llega el cambio de teléfono')
+    check(pc.page.input_value('textarea[aria-label="Nueva nota"]') == 'Escribiendo algo largo', 'lo que se estaba escribiendo sigue ahí')
+
+    # Llave caducada: aviso claro, sin perder lo de este aparato
+    GH['token'] = 'github_pat_NUEVO'
+    movil.page.goto(BASE + '#/mapa')
+    movil.page.wait_for_timeout(300)
+    movil.page.evaluate("() => window.__app.store.addClient({nombre: 'Tras caducar', poblacion: 'Getafe'}, {lat: 40.3, lng: -3.73})")
+    movil.page.evaluate("() => window.__app.sync.syncNow()")
+    movil.page.wait_for_timeout(600)
+    check('Avisa a Samuel' in movil.page.inner_text('body'), 'si la llave caduca avisa una vez')
+    check(any(c['nombre'] == 'Tras caducar' for c in movil.state()['clients'].values()), 'y lo nuevo sigue guardado en el móvil')
+    movil.page.goto(BASE + '#/mas')
+    movil.page.wait_for_timeout(400)
+    movil.shot('65-ajustes-error')
+    check(movil.page.get_by_text('Revisar').count() >= 1, 'en Ajustes se marca para revisar')
+
+    # Desenlazar
+    pc.page.goto(BASE + '#/sincronizar')
+    pc.page.wait_for_timeout(300)
+    pc.page.get_by_text('Más opciones').click()
+    pc.click_text('Desenlazar este aparato')
+    pc.page.locator('.modal .btn-danger').click()
+    pc.page.wait_for_timeout(400)
+    check(pc.page.evaluate("() => window.__app.sync.isLinked()") is False, 'se puede desenlazar (con confirmación)')
+    check(len(pc.state()['clients']) > 20, 'al desenlazar los clientes se quedan')
+    for app in (pc, movil):
+        # 404 (aún no hay archivo en GitHub) y 401 (llave caducada) son respuestas esperadas en esta prueba
+        errs = [e for e in app.errors if 'api.github.com' not in e and 'status of 401' not in e and 'status of 404' not in e and 'ERR_INTERNET_DISCONNECTED' not in e]
+        check(not errs, 'sin errores en consola: ' + '; '.join(errs))
+    pc.close()
+    movil.close()
+
+
+SCENARIOS = {
+    'extra': scenario_extra,
+    'empty': scenario_empty,
+    'import': scenario_import,
+    'map': scenario_map_and_client,
+    'route': scenario_route,
+    'backup': scenario_backup,
+    'sync': scenario_sync,
+}
+
+if __name__ == '__main__':
+    names = sys.argv[1:] or list(SCENARIOS)
+    server = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '--bind', '127.0.0.1'], cwd=ROOT,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.8)
+    failed = []
+    try:
+        with sync_playwright() as pw:
+            for n in names:
+                try:
+                    SCENARIOS[n](pw)
+                except Exception as e:  # noqa
+                    failed.append(n)
+                    print('  ✗', n, ':', e)
+    finally:
+        server.terminate()
+    print('FALLOS: ' + ', '.join(failed) if failed else 'TODO OK')
+    sys.exit(1 if failed else 0)

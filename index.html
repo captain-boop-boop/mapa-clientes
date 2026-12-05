@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mis Clientes</title>
+  <meta name="description" content="Clientes en el mapa, rutas de visitas y notas.">
+  <meta name="theme-color" content="#213A50">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="vendor/markercluster/MarkerCluster.css">
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="preload" as="image" href="img/papa.webp">
+</head>
+<body class="layout-map">
+  <!-- Bienvenida: círculos que crecen y su cara saludando. Se salta tocando. -->
+  <div id="splash" role="img" aria-label="Mis Clientes">
+    <div class="sp-rings" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="sp-face" aria-hidden="true">
+      <img class="sp-bust" src="img/papa.webp" alt="" width="400" height="470">
+    </div>
+  </div>
+  <script>
+    (function () {
+      var s = document.getElementById('splash');
+      function quitar() { if (s) { s.remove(); s = null; } }
+      s.addEventListener('click', function () { s.classList.add('fuera'); setTimeout(quitar, 260); });
+      s.addEventListener('animationend', function (e) { if (e.animationName === 'sp-out') quitar(); });
+      setTimeout(quitar, 7000);
+    })();
+  </script>
+  <div id="app">
+    <main id="stage">
+      <div id="map-wrap">
+        <div id="map" aria-label="Mapa de clientes"></div>
+        <div id="map-overlay"></div>
+      </div>
+      <section id="panel" aria-live="polite"></section>
+    </main>
+    <nav id="tabs" aria-label="Secciones"></nav>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="assertive"></div>
+  <noscript>Esta aplicación necesita JavaScript.</noscript>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/markercluster/leaflet.markercluster.js"></script>
+  <script src="vendor/maplibre/maplibre-gl.js"></script>
+  <script src="vendor/maplibre/leaflet-maplibre-gl.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

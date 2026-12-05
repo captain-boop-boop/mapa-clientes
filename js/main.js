@@ -1,0 +1,250 @@
+// Arranque: carga los datos, monta el mapa y gestiona las pantallas.
+import * as store from './store.js';
+import { state, on, activeClients } from './store.js';
+import { h, icon, clear, confirmDialog } from './ui.js';
+import * as mapMod from './map.js';
+import { navigate, recomputeRoute, routeInfo, routeStops, routeEnds, isWide } from './app.js';
+import { runGeocoding, pendingCount } from './geoqueue.js';
+
+import mapView from './views/mapView.js';
+import listView from './views/listView.js';
+import clientView from './views/clientView.js';
+import editView from './views/editView.js';
+import routeView from './views/routeView.js';
+import pickStopsView from './views/pickStopsView.js';
+import moreView from './views/moreView.js';
+import importView from './views/importView.js';
+import { trashView, unlocatedView, homeView, helpView, demoView } from './views/extraViews.js';
+import { syncView, pairView } from './views/syncView.js';
+import * as sync from './sync.js';
+
+const ROUTES = [
+  [/^$/, mapView],
+  [/^mapa$/, mapView],
+  [/^clientes$/, listView],
+  [/^cliente\/([^/]+)$/, clientView],
+  [/^cliente\/([^/]+)\/editar$/, editView],
+  [/^nuevo$/, editView],
+  [/^ruta$/, routeView],
+  [/^ruta\/elegir$/, pickStopsView],
+  [/^mas$/, moreView],
+  [/^importar$/, importView],
+  [/^papelera$/, trashView],
+  [/^sin-ubicar$/, unlocatedView],
+  [/^casa$/, homeView],
+  [/^ayuda$/, helpView],
+  [/^ejemplo$/, demoView],
+  [/^sincronizar$/, syncView],
+  [/^enlazar$/, pairView],
+];
+
+// Móvil: Mapa, el + en el centro y Clientes. Ordenador: Clientes, Ruta y Más.
+const TABS_MOVIL = [
+  { id: 'mapa', label: 'Mapa', icon: 'map', hash: '#/mapa' },
+  { id: 'nuevo', label: 'Añadir', icon: 'plus', hash: '#/nuevo', central: true },
+  { id: 'clientes', label: 'Clientes', icon: 'users', hash: '#/clientes' },
+];
+const TABS_PC = [
+  { id: 'clientes', label: 'Clientes', icon: 'users', hash: '#/clientes' },
+  { id: 'ruta', label: 'Ruta', icon: 'route', hash: '#/ruta' },
+  { id: 'mas', label: 'Más', icon: 'ellipsis', hash: '#/mas' },
+];
+
+let current = null; // {view, path, cleanup, onMarker, onMapClick}
+let renderedPath = null;
+
+function parseHash() {
+  const raw = decodeURIComponent((location.hash || '').replace(/^#\/?/, ''));
+  const [path, query] = raw.split('?');
+  const params = Object.fromEntries(new URLSearchParams(query || ''));
+  return { path, params };
+}
+
+function tabFor(path) {
+  const wide = isWide();
+  if (path === 'nuevo') return wide ? 'clientes' : 'nuevo';
+  if (path.startsWith('ruta')) return wide ? 'ruta' : 'mapa';
+  if (path.startsWith('cliente') || path === 'clientes' || path === 'sin-ubicar') return 'clientes';
+  if (['mas', 'importar', 'papelera', 'casa', 'ayuda', 'enlazar', 'sincronizar'].includes(path)) return wide ? 'mas' : null;
+  return wide ? 'clientes' : 'mapa';
+}
+
+function renderTabs(active) {
+  const nav = document.getElementById('tabs');
+  clear(nav);
+  const n = state.route.stops.length;
+  const tabs = isWide() ? TABS_PC : TABS_MOVIL;
+  nav.className = isWide() ? 'pc' : 'movil';
+  for (const t of tabs) {
+    if (t.central) {
+      nav.appendChild(h('div.tab-central',
+        h('button.tab-add', { type: 'button', 'aria-label': 'Añadir cliente', onclick: () => navigate(t.hash) }, icon('plus')),
+        h('span', t.label)));
+      continue;
+    }
+    nav.appendChild(h('button.tab', {
+      type: 'button',
+      dataset: { tab: t.id },
+      'aria-current': t.id === active ? 'page' : null,
+      onclick: () => navigate(t.hash, { replace: t.id === active }),
+    }, icon(t.icon), t.label, t.id === 'ruta' && n ? h('span.badge', String(n)) : null));
+  }
+}
+
+function setLayout(layout) {
+  const prev = document.body.className;
+  const next = 'layout-' + layout;
+  if (prev !== next) {
+    document.body.className = next;
+    requestAnimationFrame(() => mapMod.refresh());
+    setTimeout(() => mapMod.refresh(), 250);
+  }
+}
+
+function route(force = false) {
+  const { path, params } = parseHash();
+  if (!force && path === renderedPath && current) return;
+  let view = null;
+  let match = null;
+  for (const [re, v] of ROUTES) {
+    match = path.match(re);
+    if (match) { view = v; break; }
+  }
+  if (!view) { navigate('#/mapa', { replace: true }); return; }
+  // En pantalla ancha el mapa siempre se ve: la pestaña Mapa muestra la lista
+  if (view === mapView && isWide()) view = listView;
+
+  if (current && current.cleanup) { try { current.cleanup(); } catch (e) { console.error(e); } }
+  mapMod.stopPick();
+  mapMod.setHighlight(null);
+  clear(document.getElementById('map-overlay'));
+  const panel = document.getElementById('panel');
+  clear(panel);
+  panel.scrollTop = 0;
+
+  const ctx = { params, match, path, subscriptions: [] };
+  ctx.subscribe = (fn) => { ctx.subscriptions.push(on(fn)); };
+  const res = view(ctx) || {};
+  current = {
+    path,
+    cleanup: () => { ctx.subscriptions.forEach((off) => off()); res.cleanup && res.cleanup(); },
+    onMarker: res.onMarker || null,
+    onMapClick: res.onMapClick || null,
+  };
+  renderedPath = path;
+  if (res.el) panel.appendChild(res.el);
+  if (res.overlay) document.getElementById('map-overlay').appendChild(res.overlay);
+  setLayout(res.layout || 'panel');
+  renderTabs(tabFor(path));
+  if (res.afterMount) requestAnimationFrame(() => res.afterMount());
+}
+
+// ---------- Mapa ----------
+
+let markersTimer = null;
+function refreshMarkers() {
+  clearTimeout(markersTimer);
+  markersTimer = setTimeout(() => {
+    const hidden = new Set(state.route.stops);
+    mapMod.renderClients(activeClients(), hidden);
+  }, 60);
+}
+
+function drawRouteLayer() {
+  const stops = routeStops();
+  const r = state.route;
+  const items = stops.map((c, i) => ({
+    id: c.id, lat: c.lat, lng: c.lng, nombre: c.nombre,
+    visited: r.visited.includes(c.id),
+    current: r.started && i === r.current,
+  }));
+  if (!items.length) { mapMod.clearRoute(); return; }
+  mapMod.drawRoute(routeInfo.route, items, { start: routeInfo.start, end: routeInfo.end });
+}
+
+let routeTimer = null;
+function scheduleRoute() {
+  clearTimeout(routeTimer);
+  routeTimer = setTimeout(() => recomputeRoute(), 300);
+}
+
+// ---------- Arranque ----------
+
+async function start() {
+  await store.load();
+  await sync.init({ device: isWide() ? 'ordenador' : 'móvil' });
+  document.documentElement.dataset.font = state.settings.font;
+
+  mapMod.initMap(document.getElementById('map'), {
+    onSelect: (id) => {
+      if (current && current.onMarker) current.onMarker(id);
+      else navigate('#/cliente/' + id);
+    },
+    onClick: (latlng) => { if (current && current.onMapClick) current.onMapClick(latlng); },
+    onLongPress: (latlng) => {
+      if (current && current.onMapClick && current.path !== 'mapa' && current.path !== '') { current.onMapClick(latlng); return; }
+      navigate(`#/nuevo?lat=${latlng.lat.toFixed(6)}&lng=${latlng.lng.toFixed(6)}`);
+    },
+  });
+
+  on((reason) => {
+    if (['clients', 'geo', 'geo-progress', 'route'].includes(reason)) refreshMarkers();
+    if (['clients', 'route', 'settings', 'geo'].includes(reason)) scheduleRoute();
+    if (reason === 'route-geo' || reason === 'route') drawRouteLayer();
+    if (reason === 'route' || reason === 'clients') renderTabs(tabFor(parseHash().path));
+    if (reason === 'settings') {
+      document.documentElement.dataset.font = state.settings.font;
+    }
+  });
+
+  // Recalcula la ruta si me muevo bastante (solo cuando salgo de donde estoy)
+  mapMod.onMe(() => { if (state.route.stops.length && state.settings.routeStart === 'ubicacion') scheduleRoute(); });
+
+  if (!history.state || history.state.depth === undefined) {
+    history.replaceState({ depth: 0 }, '', location.hash || '#/mapa');
+  }
+  window.addEventListener('popstate', () => route());
+  window.addEventListener('hashchange', () => route());
+  window.addEventListener('app:route', () => route());
+  let wasWide = isWide();
+  window.addEventListener('resize', () => {
+    if (isWide() !== wasWide) { wasWide = isWide(); route(true); }
+    mapMod.refresh();
+  });
+
+  refreshMarkers();
+  scheduleRoute();
+  route(true);
+
+  // Ubicación del usuario: solo en el móvil (Android preguntará la primera vez)
+  if (!isWide()) mapMod.startLocating();
+
+  // Antes de llamar o abrir WhatsApp se pregunta, para no hacerlo sin querer
+  document.addEventListener('click', async (e) => {
+    const a = e.target.closest && e.target.closest('a[href^="tel:"], a[href^="https://wa.me/"]');
+    if (!a) return;
+    e.preventDefault();
+    const nombre = a.dataset.nombre || 'este cliente';
+    const wa = a.href.startsWith('https://wa.me/');
+    const ok = await confirmDialog({
+      title: wa ? `¿Abrir WhatsApp con ${nombre}?` : `¿Llamar a ${nombre}?`,
+      text: a.dataset.numero || '',
+      ok: wa ? 'Sí, abrir WhatsApp' : 'Sí, llamar',
+      cancel: 'No, cancelar',
+    });
+    if (!ok) return;
+    if (wa) window.open(a.href, '_blank', 'noopener');
+    else location.href = a.href;
+  });
+
+  if (pendingCount() && navigator.onLine !== false) runGeocoding();
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+}
+
+start();
+
+// Para pruebas desde la consola
+window.__app = { store, state, navigate, routeEnds, sync };
