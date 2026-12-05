@@ -134,6 +134,7 @@ export default function moreView(ctx) {
               store.setSetting('saludo', v.slice(0, 30));
               toast(v ? `Te saludaré: «Buenos días, ${v.slice(0, 30)}»` : 'Saludo sin nombre');
             }),
+            item('cloud-off', 'Mapa sin cobertura', 'Guardar el mapa en el aparato para verlo sin internet.', () => navigate('#/mapa-guardado')),
             item('house', 'Mi casa', s.casa ? (s.casa.label || 'Indicada en el mapa') : 'Para empezar o acabar las rutas en casa', () => navigate('#/casa')),
             bad ? item('triangle-alert', 'Clientes sin ubicar', 'Revisa los que no se han podido colocar en el mapa.', () => navigate('#/sin-ubicar'), String(bad)) : null,
             item('trash-2', 'Papelera', nDeleted ? `${nDeleted} ${nDeleted === 1 ? 'cliente borrado' : 'clientes borrados'}` : 'Vacía', () => navigate('#/papelera'))),

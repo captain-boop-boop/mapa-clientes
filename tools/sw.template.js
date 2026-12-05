@@ -37,15 +37,23 @@ async function networkFirst(request) {
   }
 }
 
+// Mapa guardado a propósito para usar sin cobertura (no se recorta nunca)
+const SAVED_CACHE = 'mapa-guardado-v1';
+// La versión del mapa cambia cada semana: los trozos se guardan sin ella
+const canonicalTileKey = (url) => String(url).replace(/(\/planet\/)[^/]+\/(\d+\/\d+\/\d+\.pbf)/, '$1$2');
+
 let tileCount = 0;
 async function tileCacheFirst(request) {
+  const key = canonicalTileKey(request.url);
+  const saved = await (await caches.open(SAVED_CACHE)).match(key);
+  if (saved) return saved;
   const cache = await caches.open(TILE_CACHE);
-  const hit = await cache.match(request);
+  const hit = await cache.match(key);
   if (hit) return hit;
   const res = await fetch(request);
   // Solo respuestas normales: las opacas ocupan muchísimo en la caché del navegador
   if (res && res.ok && res.type !== 'opaque') {
-    cache.put(request, res.clone());
+    cache.put(key, res.clone());
     if (++tileCount % 200 === 0) trimTiles(cache);
   }
   return res;

@@ -760,7 +760,19 @@ def scenario_extra(pw):
     app.page.locator('.modal .btn-primary').click()
     app.page.wait_for_timeout(600)
     check(any(c['nombre'] == 'Calle Sin Nombre 5' for c in app.state()['clients'].values()), 'y se guarda sin perder lo escrito')
-    # La app abierta dos veces (instalada y en una pestaña): lo de una llega a la otra sin pisarse
+    # Mapa sin cobertura: se guarda con permiso del usuario, respetando los límites de OpenFreeMap
+    app.ctx.set_offline(False)
+    app.page.goto(BASE + '#/mapa-guardado')
+    app.page.wait_for_timeout(800)
+    app.shot('59a-mapa-sin-cobertura')
+    app.page.get_by_role('button', name='Guardar el mapa').click()
+    app.page.wait_for_selector('text=Mapa guardado el', timeout=60000)
+    app.page.wait_for_timeout(500)
+    app.shot('59b-mapa-guardado')
+    info = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys(); return { n: k.length, sinVersion: k.every(r => !r.url.includes('/planet/test/')), fuentes: k.some(r => r.url.includes('/fonts/')) }; }")
+    check(info['n'] > 100 and info['n'] <= 3000 + 9, f"guarda el mapa ({info['n']} trozos, como mucho 3.000 por descarga)")
+    check(info['sinVersion'] and info['fuentes'], 'los trozos se guardan sin la versión semanal y con las letras del mapa')
+    
     p2 = app.ctx.new_page()
     p2.goto(BASE + '#/clientes')
     p2.wait_for_selector('#tabs .tab', state='attached')

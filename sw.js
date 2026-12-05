@@ -1,6 +1,6 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-05-963b9fd5';
+const VERSION = '2026-12-05-fff652e7';
 const APP_FILES = [
   "./",
   "css/app.css",
@@ -26,6 +26,7 @@ const APP_FILES = [
   "js/mapstyle.js",
   "js/merge.js",
   "js/model.js",
+  "js/offlineMap.js",
   "js/routing.js",
   "js/splash.js",
   "js/store.js",
@@ -41,6 +42,7 @@ const APP_FILES = [
   "js/views/listView.js",
   "js/views/mapView.js",
   "js/views/moreView.js",
+  "js/views/offlineView.js",
   "js/views/pickStopsView.js",
   "js/views/reviewView.js",
   "js/views/routeView.js",
@@ -101,15 +103,23 @@ async function networkFirst(request) {
   }
 }
 
+// Mapa guardado a propósito para usar sin cobertura (no se recorta nunca)
+const SAVED_CACHE = 'mapa-guardado-v1';
+// La versión del mapa cambia cada semana: los trozos se guardan sin ella
+const canonicalTileKey = (url) => String(url).replace(/(\/planet\/)[^/]+\/(\d+\/\d+\/\d+\.pbf)/, '$1$2');
+
 let tileCount = 0;
 async function tileCacheFirst(request) {
+  const key = canonicalTileKey(request.url);
+  const saved = await (await caches.open(SAVED_CACHE)).match(key);
+  if (saved) return saved;
   const cache = await caches.open(TILE_CACHE);
-  const hit = await cache.match(request);
+  const hit = await cache.match(key);
   if (hit) return hit;
   const res = await fetch(request);
   // Solo respuestas normales: las opacas ocupan muchísimo en la caché del navegador
   if (res && res.ok && res.type !== 'opaque') {
-    cache.put(request, res.clone());
+    cache.put(key, res.clone());
     if (++tileCount % 200 === 0) trimTiles(cache);
   }
   return res;

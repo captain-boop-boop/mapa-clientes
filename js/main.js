@@ -19,6 +19,7 @@ import { trashView, unlocatedView, homeView, helpView, demoView } from './views/
 import { syncView, pairView, scanView } from './views/syncView.js';
 import reviewView from './views/reviewView.js';
 import tableView from './views/tableView.js';
+import offlineView from './views/offlineView.js';
 import * as sync from './sync.js';
 
 const ROUTES = [
@@ -40,6 +41,7 @@ const ROUTES = [
   [/^sincronizar$/, syncView],
   [/^revisar$/, reviewView],
   [/^tabla$/, tableView],
+  [/^mapa-guardado$/, offlineView],
   [/^enlazar$/, pairView],
   [/^escanear$/, scanView],
 ];
@@ -71,7 +73,7 @@ function tabFor(path) {
   if (path === 'nuevo') return wide ? 'clientes' : 'nuevo';
   if (path.startsWith('ruta')) return wide ? 'ruta' : 'mapa';
   if (path.startsWith('cliente') || path === 'clientes' || path === 'sin-ubicar' || path === 'revisar' || path === 'tabla') return 'clientes';
-  if (['mas', 'importar', 'papelera', 'casa', 'ayuda', 'enlazar', 'sincronizar', 'escanear'].includes(path)) return wide ? 'mas' : null;
+  if (['mas', 'importar', 'papelera', 'casa', 'ayuda', 'enlazar', 'sincronizar', 'escanear', 'mapa-guardado'].includes(path)) return wide ? 'mas' : null;
   return wide ? 'clientes' : 'mapa';
 }
 
