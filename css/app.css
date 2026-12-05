@@ -793,3 +793,58 @@ table.grid-table thead th.name { position: sticky; left: 0; z-index: 3; backgrou
 #tabs[data-raised='no'] .tab-add { margin-top: -0.9rem; width: 3.5rem; height: 3.5rem; border-width: 0.22rem; }
 .menu-item .tag { white-space: nowrap; flex: none; }
 html[data-font='muy-grande'] .menu-item .tag { font-size: 0.72rem; }
+
+/* ---------- Movimiento: transiciones y respuesta al pulsar ----------
+   Cortas y suaves, solo para que se entienda qué ha pasado: entrar en algo
+   viene de la derecha, volver viene de la izquierda y cambiar de pestaña
+   es un fundido. El mapa no se mueve. */
+#panel { view-transition-name: panel; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+/* Sin estirar ni mezclar las dos pantallas: la de antes se va enseguida y la nueva entra */
+::view-transition-group(panel) { animation: none; }
+::view-transition-old(panel), ::view-transition-new(panel) { height: 100%; object-fit: none; object-position: top center; }
+::view-transition-old(panel) { animation: vt-fade-out 0.09s linear both; }
+html[data-nav='forward']::view-transition-new(panel) { animation: vt-in-right 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s both; }
+html[data-nav='back']::view-transition-new(panel) { animation: vt-in-left 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s both; }
+html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s ease-out 0.03s both; }
+@keyframes vt-in-right { from { transform: translateX(36px); opacity: 0; } }
+@keyframes vt-in-left { from { transform: translateX(-36px); opacity: 0; } }
+@keyframes vt-out-left { to { transform: translateX(-18px); opacity: 0; } }
+@keyframes vt-out-right { to { transform: translateX(18px); opacity: 0; } }
+@keyframes vt-fade-in { from { opacity: 0; } }
+@keyframes vt-fade-out { to { opacity: 0; } }
+
+/* Tarjeta del cliente sobre el mapa: sube desde abajo */
+.sheet { animation: sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@media (min-width: 900px) { .sheet { animation: sheet-in 0.2s ease-out; } }
+
+/* Avisos de «¿seguro?»: el fondo se oscurece y el aviso sube (o aparece, en el ordenador) */
+.modal-back { animation: fade-in 0.16s ease-out; }
+.modal { animation: sheet-up 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (min-width: 600px) { .modal { animation: pop-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes pop-in { from { transform: scale(0.95); opacity: 0; } }
+
+/* Mensajes de abajo/arriba: en el móvil bajan desde arriba */
+@media (max-width: 899px) { .toast { animation: toast-down 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); } }
+@keyframes toast-down { from { transform: translateY(-1.2rem); opacity: 0; } }
+
+/* Al pulsar: todo lo que se toca se hunde un poco, para que se note el toque */
+.btn, .action, .chip, .map-chip, .menu-item, .client-row, .tab, .fab, .segmented button, .linkish, .menu-btn {
+  transition: transform 0.1s ease, background-color 0.14s ease, filter 0.14s ease, border-color 0.14s ease;
+}
+.btn:active, .action:active, .chip:active, .map-chip:active, .fab:active, .segmented button:active, .menu-btn:active { transform: scale(0.96); }
+.btn:active, .action:active, .map-chip:active { filter: brightness(0.9); }
+.menu-item:active, .client-row:active { transform: scale(0.985); }
+.tab:active .ico { transform: scale(0.9); }
+.tab-add { transition: transform 0.12s ease, box-shadow 0.12s ease; }
+.tab-add:active { transform: scale(0.92); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
+
+/* Pestaña activa: su pastilla se abre al cambiar de pestaña */
+.tab .ico { transition: background-color 0.18s ease, transform 0.1s ease; }
+#tabs[data-changed='si'] .tab[aria-current='page'] .ico { animation: pill-in 0.24s cubic-bezier(0.34, 1.4, 0.5, 1); }
+@keyframes pill-in { from { transform: scaleX(0.5); opacity: 0.4; } }
+
+/* Interruptores y opciones: el cambio de estado se ve suave */
+.segmented button { transition: background-color 0.16s ease, color 0.16s ease, transform 0.1s ease; }

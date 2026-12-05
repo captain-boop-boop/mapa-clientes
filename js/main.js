@@ -75,6 +75,7 @@ function tabFor(path) {
   return wide ? 'clientes' : 'mapa';
 }
 
+let lastActiveTab = null;
 function renderTabs(active) {
   const nav = document.getElementById('tabs');
   clear(nav);
@@ -83,6 +84,9 @@ function renderTabs(active) {
   nav.className = isWide() ? 'pc' : 'movil';
   // El + solo sobresale en Mapa y Clientes; en las demás pantallas va más bajo para no tapar botones
   nav.dataset.raised = active === 'mapa' || active === 'clientes' ? 'si' : 'no';
+  // La pastilla de la pestaña activa solo se anima cuando cambia de pestaña
+  nav.dataset.changed = active !== lastActiveTab ? 'si' : 'no';
+  lastActiveTab = active;
   for (const t of tabs) {
     if (t.central) {
       nav.appendChild(h('div.tab-central',
@@ -143,6 +147,30 @@ function route(force = false) {
   // En pantalla ancha el mapa siempre se ve: la pestaña Mapa muestra la lista
   if (view === mapView && isWide()) view = listView;
 
+  // Hacia dónde se va (más adentro, atrás o a otra pestaña), para la transición
+  const depth = (history.state && history.state.depth) || 0;
+  const dir = !current ? null : depth > lastDepth ? 'forward' : depth < lastDepth ? 'back' : 'fade';
+  lastDepth = depth;
+  renderedPath = path;
+  const swap = () => mountView(view, path, params, match);
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (dir && document.startViewTransition && !reduced && !document.querySelector('#modal-root .modal-back')) {
+    document.documentElement.dataset.nav = dir;
+    try {
+      const t = document.startViewTransition(swap);
+      // Si se pulsa rápido, una transición corta a la anterior: no es un error (la pantalla se monta igual)
+      const quiet = () => {};
+      t.ready.catch(quiet); t.finished.catch(quiet); t.updateCallbackDone.catch((e) => console.error(e));
+      return;
+    } catch (e) { /* sin transición */ }
+  }
+  swap();
+}
+
+let lastDepth = (history.state && history.state.depth) || 0;
+
+// Monta una pantalla (dentro de la transición, si la hay)
+function mountView(view, path, params, match) {
   if (current && current.cleanup) { try { current.cleanup(); } catch (e) { console.error(e); } }
   mapMod.stopPick();
   mapMod.setHighlight(null);
@@ -163,7 +191,6 @@ function route(force = false) {
   };
   // En el móvil, al crear o editar un cliente se quita la barra de abajo para no salir sin querer
   updateTabsVisibility(path);
-  renderedPath = path;
   if (res.el) panel.appendChild(res.el);
   if (res.overlay) document.getElementById('map-overlay').appendChild(res.overlay);
   setLayout(res.layout || 'panel');
@@ -271,6 +298,12 @@ async function start() {
   if (!isWide()) mapMod.startLocating();
 
   // Antes de llamar o abrir WhatsApp se pregunta, para no hacerlo sin querer
+  // Un toque de vibración muy corto al pulsar los botones principales (como el teclado de Android)
+  document.addEventListener('click', (e) => {
+    const t = e.target.closest && e.target.closest('.btn-primary, .btn-green, .tab-add, .btn-danger');
+    if (t && navigator.vibrate && !t.disabled) { try { navigator.vibrate(12); } catch (err) { /* nada */ } }
+  }, true);
+
   document.addEventListener('click', async (e) => {
     const a = e.target.closest && e.target.closest('a[href^="tel:"], a[href^="https://wa.me/"]');
     if (!a) return;
