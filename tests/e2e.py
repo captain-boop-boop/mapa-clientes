@@ -94,7 +94,7 @@ def parse_coords(path):
 
 
 # GitHub falso compartido por todos los "aparatos" de una prueba
-GH = {'file': None, 'sha': None, 'n': 0, 'puts': 0, 'token': 'github_pat_PRUEBA123', 'private': True, 'down': False}
+GH = {'file': None, 'sha': None, 'n': 0, 'puts': 0, 'token': 'github_pat_PRUEBA123', 'private': True, 'down': False, 'history': []}
 GH_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag',
            'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match, Accept',
            'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS'}
@@ -116,6 +116,22 @@ def github_handle(route, calls):
         return js(401, {'message': 'Bad credentials'})
     if u.path == '/repos/papa/mapa-clientes-datos':
         return js(200, {'private': GH['private'], 'permissions': {'push': True}})
+    if u.path == '/repos/papa/mapa-clientes-datos/commits' and req.method == 'GET':
+        from urllib.parse import parse_qs
+        q = parse_qs(u.query)
+        per = int(q.get('per_page', ['30'])[0]); page = int(q.get('page', ['1'])[0])
+        items = GH['history'][(page - 1) * per: page * per]
+        calls.append(('gh', 'commits'))
+        return js(200, [{'sha': x['sha'], 'commit': {'message': x['message'], 'committer': {'date': x['date']}}} for x in items])
+    if u.path == '/repos/papa/mapa-clientes-datos/contents/mis-clientes.datos' and 'ref=' in (u.query or ''):
+        from urllib.parse import parse_qs
+        ref = parse_qs(u.query)['ref'][0]
+        hit = next((x for x in GH['history'] if x['sha'] == ref), None)
+        calls.append(('gh', 'get-ref'))
+        if not hit:
+            return js(404, {'message': 'No commit found'})
+        b64 = base64.b64encode(hit['file'].encode()).decode()
+        return js(200, {'sha': 'blob-' + ref, 'size': len(hit['file']), 'content': b64, 'encoding': 'base64'})
     if u.path == '/repos/papa/mapa-clientes-datos/contents/mis-clientes.datos':
         if req.method == 'GET':
             calls.append(('gh', 'get'))
@@ -136,6 +152,9 @@ def github_handle(route, calls):
             GH['n'] += 1
             GH['sha'] = 'sha%d' % GH['n']
             GH['puts'] += 1
+            import datetime
+            GH['history'].insert(0, {'sha': 'c%d' % GH['n'], 'file': GH['file'], 'message': body.get('message', ''),
+                                     'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})
             calls.append(('gh', 'put'))
             return js(200, {'content': {'sha': GH['sha']}})
     return js(404, {'message': 'Not Found'})
@@ -1012,6 +1031,130 @@ def scenario_print(pw):
     m.close()
 
 
+def scenario_yesterday(pw):
+    print('Escenario: ruta de ayer sin apuntar y pines verdes')
+    app = App(pw)
+    app.open()
+    load_demo(app)
+    green = app.page.evaluate("""async () => {
+      const s = window.__app.store;
+      const c = Object.values(s.state.clients).find((x) => x.nombre === 'Farmacia Plaza Mayor');
+      s.addVisit(c.id);
+      const m = await import('./js/map.js');
+      m.focusPoint(c.lat, c.lng, 16);
+      await new Promise((r) => setTimeout(r, 1200));
+      return [...document.querySelectorAll('.pin-face svg > path:first-child')].map((p) => p.getAttribute('fill'));
+    }""")
+    check('#2ba376' in green, 'el visitado hoy tiene la gota verde')
+    app.shot('79-gota-verde')
+    names = ['Supermercado Lozano', 'Bar El Cruce', 'Talleres Móstoles Sur', 'Panadería La Espiga']
+    ids = app.page.evaluate("""(names) => {
+      const s = window.__app.store;
+      const all = Object.values(s.state.clients);
+      const ids = names.map((n) => all.find((c) => c.nombre === n).id);
+      s.setRouteOrder(ids);
+      s.startRoute();
+      s.addVisit(ids[3]);
+      s.markRouteStop(ids[3], 'visited');
+      const d = new Date(); d.setDate(d.getDate() - 1); d.setHours(8, 30, 0, 0);
+      s.state.route.usada = d.toISOString();
+      s.setRouteOrder(s.state.route.stops);
+      return ids;
+    }""", names)
+    app.page.wait_for_timeout(400)
+    app.page.reload()
+    app.page.wait_for_selector('.past-route', timeout=15000)
+    app.page.wait_for_timeout(500)
+    title = app.page.inner_text('.past-route h2')
+    check(title == '¿A quién visitaste ayer?', 'al abrir pregunta por la ruta de ayer')
+    rows = app.page.locator('.past-row')
+    check(rows.count() == 3, 'solo pregunta por los 3 que no se apuntaron')
+    rows.nth(0).click()
+    rows.nth(2).click()
+    app.page.wait_for_timeout(200)
+    app.shot('80-ayer-pregunta')
+    check('Apuntar 2 visitas' in app.page.inner_text('.past-route'), 'el botón dice cuántas apunta')
+    app.click_text('Apuntar 2 visitas')
+    app.page.wait_for_selector('text=¿Lo dejo en la ruta para hoy?', timeout=4000)
+    app.shot('81-ayer-faltan')
+    app.click_text('Sí, déjalo en la ruta')
+    app.page.wait_for_timeout(500)
+    st = app.state()
+    def visits(i):
+        return [v for v in st['clients'][i].get('visitas', []) if not v.get('borrada')]
+    check(len(visits(ids[0])) == 1 and len(visits(ids[2])) == 1 and len(visits(ids[1])) == 0, 'apunta la visita a los marcados y no al que faltó')
+    fecha = visits(ids[0])[0]['fecha']
+    yday = app.page.evaluate("(f) => { const d = new Date(f); const y = new Date(); y.setDate(y.getDate() - 1); return d.toDateString() === y.toDateString() && d.getHours() === 12; }", fecha)
+    check(yday, 'la visita queda con la fecha de ayer')
+    check(st['route']['stops'] == [ids[1]] and not st['route'].get('usada'), 'el que faltó sigue en la ruta para hoy')
+    app.page.reload()
+    app.page.wait_for_timeout(3500)
+    check(app.page.locator('.past-route').count() == 0, 'no vuelve a preguntar')
+    app.close()
+
+
+def scenario_history(pw):
+    print('Escenario: historial de cambios y volver atrás')
+    GH.update({'file': None, 'sha': None, 'n': 0, 'puts': 0, 'private': True, 'down': False, 'history': []})
+    pc = App(pw, width=1366, height=820, mobile=False)
+    pc.open('#/clientes')
+    load_demo(pc)
+    pc.page.goto(BASE + '#/sincronizar')
+    pc.page.wait_for_selector('#sync-token')
+    pc.page.fill('#sync-repo', 'papa/mapa-clientes-datos')
+    pc.page.fill('#sync-token', GH['token'])
+    pc.click_text('Activar la sincronización')
+    pc.page.wait_for_selector('.qr svg', timeout=8000)
+    wait_sync(pc)
+    # Dos cambios, cada uno guardado en GitHub
+    pc.page.evaluate("""async () => {
+      const s = window.__app.store;
+      const bar = Object.values(s.state.clients).find((c) => c.nombre === 'Bar El Cruce');
+      s.updateClient ? s.updateClient(bar.id, { telefono: '699 000 111' }) : null;
+    }""")
+    has_update = pc.page.evaluate("() => typeof window.__app.store.updateClient === 'function'")
+    check(has_update, 'la tienda tiene updateClient')
+    wait_sync(pc)
+    pc.page.evaluate("""() => {
+      const s = window.__app.store;
+      const bar = Object.values(s.state.clients).find((c) => c.nombre === 'Bar El Cruce');
+      s.addNote(bar.id, 'Nota puesta sin querer');
+      s.addClient({ nombre: 'Cliente de prueba', poblacion: 'Getafe' }, { lat: 40.3, lng: -3.73 });
+    }""")
+    wait_sync(pc)
+    n_versions = len(GH['history'])
+    check(n_versions >= 3, 'cada cambio queda como una versión en GitHub (%d)' % n_versions)
+    check(all('(ordenador)' in x['message'] for x in GH['history']), 'cada versión dice desde qué aparato se guardó')
+    pc.page.goto(BASE + '#/mas')
+    pc.page.wait_for_timeout(300)
+    pc.click_text('Historial de cambios')
+    pc.page.wait_for_selector('.hist-item', timeout=8000)
+    pc.page.wait_for_timeout(800)
+    pc.shot('90-historial')
+    txt = pc.page.inner_text('#panel')
+    check('Así está ahora' in txt, 'marca la versión actual')
+    check('Bar El Cruce' in txt and 'nota nueva' in txt and 'Cliente de prueba' in txt and 'cliente nuevo' in txt, 'dice qué cambió en cada versión')
+    check('cambió teléfono' in txt, 'dice que cambió el teléfono')
+    check('desde el ordenador' in txt, 'dice desde qué aparato')
+    # Volver a la versión de antes de la nota y el cliente nuevo
+    pc.page.locator('.hist-item').nth(1).get_by_text('Volver a como estaba aquí').click()
+    pc.page.wait_for_selector('.modal', timeout=3000)
+    check('se puede deshacer' in pc.page.inner_text('.modal'), 'pregunta antes de volver atrás')
+    pc.page.locator('.modal .btn-danger').click()
+    pc.page.wait_for_timeout(2500)
+    wait_sync(pc)
+    st = pc.state()
+    bar = next(c for c in st['clients'].values() if c['nombre'] == 'Bar El Cruce')
+    nuevo = next(c for c in st['clients'].values() if c['nombre'] == 'Cliente de prueba')
+    check(bar['telefono'] == '699 000 111', 'se queda el cambio de teléfono, que era de antes')
+    check(all(n.get('borrada') for n in bar.get('notas', []) if n['texto'] == 'Nota puesta sin querer'), 'la nota puesta después se quita')
+    check(bool(nuevo.get('borrado')), 'el cliente creado después va a la papelera')
+    check(len(GH['history']) > n_versions, 'la vuelta atrás también queda en el historial')
+    pc.page.wait_for_timeout(600)
+    pc.shot('91-historial-vuelta')
+    pc.close()
+
+
 SCENARIOS = {
     'extra': scenario_extra,
     'empty': scenario_empty,
@@ -1021,6 +1164,8 @@ SCENARIOS = {
     'backup': scenario_backup,
     'sync': scenario_sync,
     'print': scenario_print,
+    'ayer': scenario_yesterday,
+    'historial': scenario_history,
 }
 
 if __name__ == '__main__':

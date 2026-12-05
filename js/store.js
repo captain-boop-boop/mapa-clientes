@@ -19,7 +19,7 @@ function defaults() {
       routeStart: 'ubicacion', // 'ubicacion' | 'casa'
       routeEnd: 'ultimo', // 'ultimo' | 'casa' | 'salida'
     },
-    route: { stops: [], started: false, current: 0, visited: [], skipped: [], fecha: null },
+    route: { stops: [], started: false, current: 0, visited: [], skipped: [], fecha: null, usada: null },
     meta: { created: new Date().toISOString(), lastBackup: null, lastImport: null, importSig: null, importMapping: null, importSheet: null },
   };
 }
@@ -253,13 +253,13 @@ export function undeleteNote(id, noteId) {
   save('clients');
 }
 
-export function addVisit(id, texto = '') {
+export function addVisit(id, texto = '', fecha = null) {
   const c = state.clients[id];
   if (!c) return null;
-  const v = { id: uid(), fecha: now() };
+  const v = { id: uid(), fecha: fecha || now() };
   if (texto) v.texto = texto;
   c.visitas = [...(c.visitas || []), v];
-  c.modificado = v.fecha;
+  c.modificado = now();
   save('clients');
   return v;
 }
@@ -359,11 +359,12 @@ export function setRouteOrder(ids) {
   save('route');
 }
 export function clearRoute() {
-  state.route = { stops: [], started: false, current: 0, visited: [], skipped: [], fecha: null };
+  state.route = { stops: [], started: false, current: 0, visited: [], skipped: [], fecha: null, usada: null };
   save('route');
 }
 export function startRoute() {
   state.route.started = true;
+  state.route.usada = now();
   state.route.current = firstPending();
   save('route');
 }
@@ -376,6 +377,28 @@ function firstPending() {
   const i = r.stops.findIndex((id) => !r.visited.includes(id) && !r.skipped.includes(id));
   return i < 0 ? r.stops.length : i;
 }
+// La ruta se ha usado hoy (impresa o abierta en Google Maps): mañana se preguntará a cuáles fue
+export function markRouteUsed() {
+  state.route.usada = now();
+  save('route');
+}
+
+// Respuesta a «¿a quién visitaste?» de una ruta de otro día
+export function resolvePastRoute(visitedIds, visitFecha, { keepRest }) {
+  for (const id of visitedIds) addVisit(id, '', visitFecha);
+  const done = new Set([...(state.route.visited || []), ...visitedIds]);
+  const rest = state.route.stops.filter((id) => !done.has(id) && state.clients[id] && !state.clients[id].borrado);
+  state.route = { stops: keepRest ? rest : [], started: false, current: 0, visited: [], skipped: [], fecha: keepRest && rest.length ? now() : null, usada: null };
+  save('route');
+  return rest;
+}
+// «Todavía no he hecho esa ruta»: se queda como está y se vuelve a preguntar mañana
+export function postponePastRoute() {
+  state.route.usada = now();
+  state.route.started = false;
+  save('route');
+}
+
 export function markRouteStop(id, how) {
   const r = state.route;
   if (how === 'visited' && !r.visited.includes(id)) r.visited = [...r.visited, id];

@@ -57,8 +57,8 @@ const INNER_CHECK = '<path d="M11 17l4 4 8-8.5" fill="none" stroke="#fff" stroke
 function clientIcon(c) {
   const approx = c.geo === 'pueblo' || c.geo === 'fallo' || c.geo === 'pendiente';
   const today = daysAgo(lastVisit(c)) === 0;
-  // Pin con la cara del cliente; gris con «?» si la posición es aproximada; ✓ si se visitó hoy
-  const html = pinWithFace(c, { color: approx ? '#87929d' : '#e2546a', badge: today ? 'check' : approx ? '?' : null });
+  // Pin con la cara del cliente; gris con «?» si la posición es aproximada; verde con ✓ si se visitó hoy
+  const html = pinWithFace(c, { color: approx ? '#87929d' : today ? '#2ba376' : '#e2546a', badge: today ? 'check' : approx ? '?' : null });
   return L.divIcon({ html, className: 'pin pin-face', iconSize: [42, 54], iconAnchor: [21, 53], tooltipAnchor: [16, -32] });
 }
 

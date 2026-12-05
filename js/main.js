@@ -1,5 +1,6 @@
 // Arranque: carga los datos, monta el mapa y gestiona las pantallas.
 import * as store from './store.js';
+import { askPastRoute } from './pastRouteDialog.js';
 import { state, on, activeClients } from './store.js';
 import { h, icon, clear, confirmDialog, toast } from './ui.js';
 import { mergeSync, stableStringify, payloadOf } from './syncCore.js';
@@ -20,6 +21,7 @@ import { syncView, pairView, scanView } from './views/syncView.js';
 import reviewView from './views/reviewView.js';
 import tableView from './views/tableView.js';
 import offlineView from './views/offlineView.js';
+import historyView from './views/historyView.js';
 import * as sync from './sync.js';
 
 const ROUTES = [
@@ -42,6 +44,7 @@ const ROUTES = [
   [/^revisar$/, reviewView],
   [/^tabla$/, tableView],
   [/^mapa-guardado$/, offlineView],
+  [/^historial$/, historyView],
   [/^enlazar$/, pairView],
   [/^escanear$/, scanView],
 ];
@@ -326,6 +329,9 @@ async function start() {
   if (pendingCount() && navigator.onLine !== false) runGeocoding();
 
   greetWhenReady();
+  // ¿Quedó sin apuntar la ruta de ayer? Se pregunta después del saludo, y al volver a la app otro día
+  whenSplashGone(() => setTimeout(askPastRoute, 2600));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !document.getElementById('splash')) setTimeout(askPastRoute, 600); });
 
   // Cambios a medio escribir de la última vez (la app se cerró sin guardar)
   store.kvGet('borrador').then((d) => {
@@ -350,6 +356,15 @@ window.__app = { store, state, navigate, routeEnds, sync };
 
 
 // Saludo al abrir la app, cuando termina la bienvenida: «Buenos días, Fernandito»
+function whenSplashGone(fn) {
+  const started = Date.now();
+  const wait = () => {
+    if (document.getElementById('splash') && Date.now() - started < 9000) { setTimeout(wait, 150); return; }
+    fn();
+  };
+  wait();
+}
+
 function greetWhenReady() {
   const started = Date.now();
   const wait = () => {

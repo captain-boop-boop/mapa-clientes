@@ -6,7 +6,7 @@ import * as store from './store.js';
 import { state, on, kvGet, kvSet } from './store.js';
 import { toast } from './ui.js';
 import {
-  githubClient, syncOnce, mergeSync, hashOf, payloadOf, newKey, pairingPayload, parsePairing, encryptJSON,
+  githubClient, syncOnce, mergeSync, hashOf, payloadOf, newKey, pairingPayload, parsePairing, encryptJSON, decryptJSON,
   parseRepo, SyncError, DEFAULT_PATH, stableStringify,
 } from './syncCore.js';
 
@@ -132,6 +132,22 @@ async function runOnce() {
     }
     return null;
   }
+}
+
+// ---------- Historial (versiones guardadas en GitHub) ----------
+
+export async function listVersions(opts) {
+  if (!cfg) throw new SyncError('off', 'La sincronización no está activada.');
+  return client().listVersions(opts);
+}
+// Datos de una versión ya descifrados: { clients, purgados }
+export async function loadVersion(sha) {
+  if (!cfg) throw new SyncError('off', 'La sincronización no está activada.');
+  const text = await client().getAt(sha);
+  if (!text) return null;
+  const data = await decryptJSON(text, cfg.key);
+  if (!data || data.app !== 'mis-clientes') throw new SyncError('formato', 'Esa versión no es de Mis Clientes.');
+  return data;
 }
 
 // ---------- Activar, enlazar y desenlazar ----------

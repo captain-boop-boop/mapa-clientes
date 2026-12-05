@@ -98,6 +98,7 @@ export default function moreView(ctx) {
         : 'Los datos se guardan solo en este aparato. Envíate una copia de vez en cuando (por correo, a ti mismo) y así no se pierde nada. El archivo no va cifrado: no se lo mandes a nadie más.'),
       h('ul.menu',
         item('share-2', 'Enviar copia de seguridad', backupAge ? `Última copia ${backupAge}` : 'Todavía no has hecho ninguna', sendBackup, backupOld && !linked ? 'Toca hacerla' : null),
+        linked ? item('history', 'Historial de cambios', 'Cada cambio queda guardado: mira qué cambió y vuelve atrás si hace falta.', () => navigate('#/historial')) : null,
         item('archive-restore', 'Recuperar o unir una copia', 'Junta una copia con lo que hay aquí sin borrar nada.', restoreBackup)));
 
     const seg = (key, options) => h('div.segmented', options.map(([v, label]) =>

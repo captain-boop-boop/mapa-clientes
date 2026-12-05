@@ -211,6 +211,35 @@ export function githubClient({ token, repo, path = DEFAULT_PATH, fetchFn = globa
       return { status: 'ok', text, sha: info.sha, etag: res.headers.get('etag') || null };
     },
 
+    // Versiones guardadas del archivo (la más nueva primero): [{ sha, fecha, mensaje }]
+    async listVersions({ perPage = 30, page = 1 } = {}) {
+      const url = `${API}/repos/${repo}/commits?path=${encodeURIComponent(path)}&per_page=${perPage}&page=${page}`;
+      const res = await call(url, { headers: headers() });
+      if (res.status === 404) throw new SyncError('repo', 'No encuentro ese repositorio con esa llave.', 404);
+      if (!res.ok) throw new SyncError('github', `GitHub ha respondido ${res.status}.`, res.status);
+      const list = await res.json();
+      return (Array.isArray(list) ? list : []).map((x) => ({
+        sha: x.sha,
+        fecha: (x.commit && ((x.commit.committer && x.commit.committer.date) || (x.commit.author && x.commit.author.date))) || '',
+        mensaje: (x.commit && x.commit.message) || '',
+      }));
+    },
+
+    // El archivo tal y como quedó en una versión
+    async getAt(sha) {
+      const res = await call(`${fileUrl}?ref=${encodeURIComponent(sha)}`, { headers: headers() });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new SyncError('github', `GitHub ha respondido ${res.status}.`, res.status);
+      const info = await res.json();
+      let b64 = info.content || '';
+      if (!b64 && info.size > 0 && info.sha) {
+        const r2 = await call(`${API}/repos/${repo}/git/blobs/${info.sha}`, { headers: headers() });
+        if (!r2.ok) throw new SyncError('github', `GitHub ha respondido ${r2.status}.`, r2.status);
+        b64 = (await r2.json()).content || '';
+      }
+      return dec.decode(b64ToBytes(b64));
+    },
+
     // Sube el archivo. Si otro aparato subió antes, lanza 'conflicto'.
     async put(text, sha, message) {
       const body = { message, content: bytesToB64(enc.encode(text)) };

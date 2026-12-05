@@ -1,6 +1,6 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-05-1c0c16ca';
+const VERSION = '2026-12-05-4b9400b1';
 const APP_FILES = [
   "./",
   "css/app.css",
@@ -19,6 +19,7 @@ const APP_FILES = [
   "js/geo-frame.js",
   "js/geocode.js",
   "js/geoqueue.js",
+  "js/history.js",
   "js/icons-data.js",
   "js/importer.js",
   "js/main.js",
@@ -27,6 +28,8 @@ const APP_FILES = [
   "js/merge.js",
   "js/model.js",
   "js/offlineMap.js",
+  "js/pastRoute.js",
+  "js/pastRouteDialog.js",
   "js/printRoute.js",
   "js/routing.js",
   "js/splash.js",
@@ -39,6 +42,7 @@ const APP_FILES = [
   "js/views/common.js",
   "js/views/editView.js",
   "js/views/extraViews.js",
+  "js/views/historyView.js",
   "js/views/importView.js",
   "js/views/listView.js",
   "js/views/mapView.js",

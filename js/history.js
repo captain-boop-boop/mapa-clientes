@@ -1,0 +1,115 @@
+// Historial de cambios: cada vez que un aparato sube los datos a GitHub queda
+// una versión guardada. Aquí se compara una versión con la anterior (qué
+// cambió) y se prepara la vuelta atrás. Sin DOM: se prueba en Node.
+import { MERGE_GROUPS, groupKeys, touch } from './model.js';
+
+const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
+const vals = (c, g) => JSON.stringify(groupKeys(g).map((k) => (c[k] === undefined ? null : c[k])));
+
+const LABELS = {
+  nombre: 'nombre', contacto: 'contacto', telefono: 'teléfono', telefono2: 'otro teléfono', email: 'correo',
+  direccion: 'dirección', cp: 'código postal', poblacion: 'población', observaciones: 'observaciones',
+  codigo: 'código', loc: 'sitio en el mapa', cara: 'cara', extra: 'otros datos',
+};
+
+function listChanges(a = [], b = []) {
+  const before = new Map(a.map((x) => [x.id, x]));
+  let nuevas = 0;
+  let borradas = 0;
+  for (const x of b) {
+    const p = before.get(x.id);
+    if (!p) { if (!x.borrada) nuevas++; continue; }
+    if (!p.borrada && x.borrada) borradas++;
+    if (p.borrada && !x.borrada) nuevas++;
+  }
+  return { nuevas, borradas };
+}
+
+const plural = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+
+// Qué cambió de una versión a la siguiente: [{ id, nombre, partes: [texto] }]
+export function diffVersions(prev, next) {
+  const out = [];
+  const a = (prev && prev.clients) || {};
+  const b = (next && next.clients) || {};
+  for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const p = a[id];
+    const n = b[id];
+    const nombre = (n && n.nombre) || (p && p.nombre) || 'Sin nombre';
+    const partes = [];
+    if (!p && n) partes.push(n.borrado ? 'nuevo, ya en la papelera' : 'cliente nuevo');
+    else if (p && !n) partes.push('borrado del todo');
+    else {
+      if (!p.borrado && n.borrado) partes.push('a la papelera');
+      else if (p.borrado && !n.borrado) partes.push('recuperado de la papelera');
+      const campos = Object.keys(LABELS).filter((g) => vals(p, g) !== vals(n, g));
+      if (campos.length) partes.push('cambió ' + campos.map((g) => LABELS[g]).join(', '));
+      if (vals(p, 'revisar') !== vals(n, 'revisar')) partes.push(n.revisar ? 'cambios del Excel por revisar' : 'revisado');
+      const notas = listChanges(p.notas, n.notas);
+      if (notas.nuevas) partes.push(plural(notas.nuevas, 'nota nueva', 'notas nuevas'));
+      if (notas.borradas) partes.push(plural(notas.borradas, 'nota borrada', 'notas borradas'));
+      const vis = listChanges(p.visitas, n.visitas);
+      if (vis.nuevas) partes.push(plural(vis.nuevas, 'visita apuntada', 'visitas apuntadas'));
+      if (vis.borradas) partes.push(plural(vis.borradas, 'visita quitada', 'visitas quitadas'));
+      if (!partes.length && vals(p, 'excel') !== vals(n, 'excel')) partes.push('datos del Excel al día');
+    }
+    if (partes.length) out.push({ id, nombre, partes });
+  }
+  return out.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es', { sensitivity: 'base' }));
+}
+
+// Notas o visitas como estaban: lo añadido después se borra; lo borrado después se recupera
+function restoreList(cur = [], was = [], now) {
+  const before = new Map(was.map((x) => [x.id, x]));
+  const out = cur.map((x) => {
+    const w = before.get(x.id);
+    if (!w) return x.borrada ? x : { ...x, borrada: now };
+    if (w.borrada && !x.borrada) return { ...x, borrada: now };
+    if (!w.borrada && x.borrada) { const { borrada, ...rest } = x; return { ...rest, restaurada: now }; }
+    return x;
+  });
+  const have = new Set(cur.map((x) => x.id));
+  for (const w of was) if (!have.has(w.id)) out.push(clone(w));
+  return out;
+}
+
+// Clientes tal y como estaban en `old`, pero marcados como cambiados ahora para que
+// la vuelta atrás llegue a todos los aparatos. Lo creado después va a la papelera
+// (no se pierde) y lo vaciado después vuelve.
+export function restoreClients(current, old, now = new Date().toISOString()) {
+  const out = {};
+  for (const id of new Set([...Object.keys(current || {}), ...Object.keys(old || {})])) {
+    const cur = current[id];
+    const was = old[id];
+    if (cur && was) {
+      const c = clone(cur);
+      const changed = [];
+      for (const g of MERGE_GROUPS) {
+        if (vals(cur, g) === vals(was, g)) continue;
+        for (const k of groupKeys(g)) {
+          if (was[k] === undefined) delete c[k];
+          else c[k] = clone(was[k]);
+        }
+        changed.push(g);
+      }
+      if (changed.length) touch(c, changed, now);
+      c.notas = restoreList(cur.notas, was.notas, now);
+      c.visitas = restoreList(cur.visitas, was.visitas, now);
+      out[id] = c;
+    } else if (cur) {
+      if (cur.borrado) out[id] = clone(cur);
+      else { const c = clone(cur); c.borrado = now; touch(c, ['borrado'], now); out[id] = c; }
+    } else {
+      const c = clone(was);
+      touch(c, MERGE_GROUPS, now);
+      out[id] = c;
+    }
+  }
+  return out;
+}
+
+// «(móvil)» / «(ordenador)» del mensaje con que se guardó la versión
+export function deviceOf(message) {
+  const m = /\(([^)]+)\)\s*$/.exec(message || '');
+  return m ? m[1] : '';
+}

@@ -10,6 +10,8 @@ import { mergeClients } from '../js/merge.js';
 import { solveOrder, pathCost } from '../js/tsp.js';
 import { parseCartoCiudad, parseNominatim, geocodeText } from '../js/geocode.js';
 import { googleRouteUrl, googleNavigateUrl, optimizeOrder } from '../js/routing.js';
+import { pendingPastRoute, dayLabel, visitDateFor, dayKey } from '../js/pastRoute.js';
+import { diffVersions, restoreClients, deviceOf } from '../js/history.js';
 
 const require = createRequire(import.meta.url);
 const XLSX = require('../vendor/xlsx.full.min.js'); // la misma versión que usa la app
@@ -335,4 +337,73 @@ test('la foto del Excel de los clientes sin cambios no vuelve atrás al unir con
   const r = imp([HH, ['1', 'Bar', '600000001', 'Getafe']], pc, undefined, '2026-02-01T00:00:00.000Z');
   const joined = mergeSync({ clients: r.res.clients, purgados: {} }, movil).clients[id];
   assert.equal(joined.excel.fields.telefono, '600000001');
+});
+
+test('ruta de otro día sin apuntar: se pregunta solo por lo que falta', () => {
+  const clients = { a: { id: 'a' }, b: { id: 'b' }, c: { id: 'c', borrado: '2026-12-01T10:00:00Z' }, d: { id: 'd' } };
+  const now = new Date(2026, 11, 5, 9, 30);
+  const ayer = new Date(2026, 11, 4, 8, 0).toISOString();
+  const r = { stops: ['a', 'b', 'c', 'd'], visited: ['d'], usada: ayer };
+  assert.deepEqual(pendingPastRoute(r, clients, now), { usada: ayer, pending: ['a', 'b'] });
+  // Hoy mismo, sin usar, o todo visitado: no se pregunta
+  assert.equal(pendingPastRoute({ ...r, usada: new Date(2026, 11, 5, 7).toISOString() }, clients, now), null);
+  assert.equal(pendingPastRoute({ ...r, usada: null }, clients, now), null);
+  assert.equal(pendingPastRoute({ ...r, visited: ['a', 'b', 'd'] }, clients, now), null);
+  assert.equal(pendingPastRoute({ stops: [], usada: ayer }, clients, now), null);
+});
+
+test('cómo se nombra el día de la ruta y a qué hora se apunta la visita', () => {
+  const now = new Date(2026, 11, 5, 10);
+  assert.equal(dayLabel(new Date(2026, 11, 4, 21).toISOString(), now), 'ayer');
+  assert.equal(dayLabel(new Date(2026, 11, 3, 9).toISOString(), now), 'el jueves');
+  assert.equal(dayLabel(new Date(2026, 10, 20, 9).toISOString(), now), 'el 20 de noviembre');
+  const v = new Date(visitDateFor(new Date(2026, 11, 4, 23, 50).toISOString()));
+  assert.equal(dayKey(v), '2026-12-04');
+  assert.equal(v.getHours(), 12);
+});
+
+function cli(id, fields, t) {
+  return touch({ id, nombre: id, telefono: '', notas: [], visitas: [], creado: t, modificado: t, ...fields }, [], t);
+}
+
+test('historial: qué cambió de una versión a otra', () => {
+  const t0 = '2026-12-01T10:00:00.000Z';
+  const a = { clients: { bar: cli('Bar', { telefono: '600' }, t0), tienda: cli('Tienda', {}, t0), viejo: cli('Viejo', {}, t0) } };
+  const b = JSON.parse(JSON.stringify(a));
+  b.clients.bar.telefono = '611';
+  b.clients.bar.notas = [{ id: 'n1', fecha: t0, texto: 'llamar' }];
+  b.clients.tienda.borrado = t0;
+  delete b.clients.viejo;
+  b.clients.nuevo = cli('Nuevo', {}, t0);
+  const d = diffVersions(a, b);
+  const by = Object.fromEntries(d.map((x) => [x.nombre, x.partes.join(', ')]));
+  assert.equal(by.Bar, 'cambió teléfono, nota nueva');
+  assert.equal(by.Tienda, 'a la papelera');
+  assert.equal(by.Viejo, 'borrado del todo');
+  assert.equal(by.Nuevo, 'cliente nuevo');
+  assert.equal(deviceOf('Datos de Mis Clientes (móvil)'), 'móvil');
+});
+
+test('historial: volver atrás gana a lo que tengan los demás aparatos y no pierde clientes', () => {
+  const t0 = '2026-12-01T10:00:00.000Z';
+  const t1 = '2026-12-02T10:00:00.000Z';
+  const now = '2026-12-03T10:00:00.000Z';
+  const old = { bar: cli('bar', { telefono: '600' }, t0) };
+  const current = JSON.parse(JSON.stringify(old));
+  current.bar.telefono = '699';
+  touch(current.bar, ['telefono'], t1);
+  current.bar.notas = [{ id: 'n1', fecha: t1, texto: 'mal puesta' }];
+  current.nuevo = cli('nuevo', {}, t1);
+  const r = restoreClients(current, old, now);
+  assert.equal(r.bar.telefono, '600');
+  assert.ok(r.bar.notas[0].borrada, 'la nota puesta después se borra');
+  assert.ok(r.nuevo.borrado, 'el cliente creado después va a la papelera');
+  // Otro aparato que aún tiene lo de antes de volver atrás: al unir, gana la vuelta atrás
+  const { clients } = mergeClients(current, r);
+  assert.equal(clients.bar.telefono, '600');
+  assert.ok(clients.bar.notas.find((n) => n.id === 'n1').borrada);
+  assert.ok(clients.nuevo.borrado);
+  // Un cliente vaciado después vuelve
+  const r2 = restoreClients({}, old, now);
+  assert.equal(r2.bar.telefono, '600');
 });
