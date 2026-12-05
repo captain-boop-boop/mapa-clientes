@@ -82,7 +82,8 @@ export default function listView(ctx) {
       back: onlyBad,
       backTo: '#/clientes',
       actions: onlyBad ? [] : isDesktop()
-        ? [h('button.btn.btn-primary', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Nuevo')]
+        ? [h('button.btn', { onclick: () => navigate('#/tabla'), title: 'Ver todos en una tabla, como el Excel' }, icon('file-spreadsheet'), 'Tabla'),
+          h('button.btn.btn-primary', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Nuevo')]
         : [h('button.btn.btn-icon.btn-ghost', { 'aria-label': 'Ajustes', onclick: () => navigate('#/mas') }, icon('settings'))],
     }),
     h('div.list-tools',

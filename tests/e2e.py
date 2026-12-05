@@ -421,6 +421,16 @@ def scenario_import(pw):
     app.page.wait_for_timeout(400)
     check(app.page.get_by_text('Por revisar (1)').count() == 1, 'en Clientes se ve Por revisar con el número')
     app.shot('15-clientes-por-revisar')
+    # Tabla tipo Excel definitivo con las columnas del Excel del padre
+    app.page.get_by_role('button', name='Tabla').click()
+    app.page.wait_for_timeout(500)
+    ths = app.page.locator('table.grid-table thead th').all_inner_texts()
+    check(ths[:9] == ['Cód.', 'Cliente', 'Persona de contacto', 'Teléfono', 'Dirección', 'C.P.', 'Población', 'Observaciones', 'Zona'], 'la tabla tiene las columnas del Excel en su orden')
+    check(app.page.locator('table.grid-table tbody tr').count() == 9, 'la tabla enseña los 9 clientes')
+    app.shot('16-tabla-excel')
+    app.page.locator('table.grid-table tbody tr').first.click()
+    app.page.wait_for_timeout(400)
+    check('#/cliente/' in app.page.url, 'tocar una fila abre la ficha')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 

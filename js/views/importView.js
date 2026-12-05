@@ -99,6 +99,7 @@ export default function importView(ctx) {
     store.setMeta('lastImport', new Date().toISOString());
     store.setMeta('importSig', headersSignature(st.analysis.headers));
     store.setMeta('importMapping', st.mapping);
+    store.setMeta('importHeaders', st.analysis.headers);
     store.setMeta('importSheet', st.sheet.name);
     store.askPersistence();
     runGeocoding();

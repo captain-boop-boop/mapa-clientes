@@ -57,7 +57,8 @@ export async function exportExcel() {
   try {
     const XLSX = await loadXLSX();
     const list = activeClients().sort(byName);
-    const buf = exportWorkbook(list, XLSX);
+    const m = state.meta;
+    const buf = exportWorkbook(list, XLSX, m.importHeaders && m.importMapping ? { headers: m.importHeaders, mapping: m.importMapping } : null);
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const res = await shareOrDownload(blob, `clientes-${todayStamp()}.xlsx`, 'Clientes');
     if (res === 'downloaded') toast('Excel guardado en Descargas');
@@ -114,7 +115,8 @@ export default function moreView(ctx) {
           h('h2.section-title', 'Excel'),
           h('ul.menu',
             item('file-up', 'Cargar el Excel de clientes', m.lastImport ? `Última vez ${formatRelative(m.lastImport)}. Si lo vuelves a cargar, verás qué ha cambiado.` : 'Pon los clientes del Excel en el mapa.', () => navigate('#/importar')),
-            item('file-down', 'Sacar un Excel con todo', 'Con tus notas, visitas y posiciones.', exportExcel),
+            item('file-spreadsheet', 'Ver la tabla de clientes', 'El Excel definitivo, con las columnas de tu Excel y lo apuntado en la app.', () => navigate('#/tabla')),
+            item('file-down', 'Sacar un Excel con todo', 'Con las mismas columnas de tu Excel, más notas, visitas y posiciones.', exportExcel),
             item('list', 'Por revisar', reviewClients().length ? 'Cambios del Excel que dejaste para decidir más tarde.' : 'Nada pendiente.', () => navigate('#/revisar'), reviewClients().length ? String(reviewClients().length) : null))),
         h('section',
           h('h2.section-title', isDesktop() ? 'Móvil' : 'Ordenador'),
@@ -125,6 +127,7 @@ export default function moreView(ctx) {
         h('section',
           h('h2.section-title', 'Ajustes'),
           h('ul.menu',
+            isDesktop() ? null : item('file-spreadsheet', 'Ver la tabla de clientes', 'Todos los clientes en una tabla, como el Excel. Solo para mirar.', () => navigate('#/tabla')),
             item('house', 'Mi casa', s.casa ? (s.casa.label || 'Indicada en el mapa') : 'Para empezar o acabar las rutas en casa', () => navigate('#/casa')),
             bad ? item('triangle-alert', 'Clientes sin ubicar', 'Revisa los que no se han podido colocar en el mapa.', () => navigate('#/sin-ubicar'), String(bad)) : null,
             item('trash-2', 'Papelera', nDeleted ? `${nDeleted} ${nDeleted === 1 ? 'cliente borrado' : 'clientes borrados'}` : 'Vacía', () => navigate('#/papelera'))),

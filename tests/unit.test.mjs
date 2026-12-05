@@ -254,3 +254,29 @@ test('enlaces de Google Maps', () => {
   assert.equal(url.searchParams.get('waypoints').split('|').length, 9);
   assert.equal(url.searchParams.get('destination'), '40.090000,-3.700000');
 });
+
+test('Excel definitivo: mismas columnas y orden que el Excel del padre, y lo de la app al final', async () => {
+  const { sheetColumns, buildSheetRows } = await import('../js/excel.js');
+  const aoa = [
+    ['Zona', 'Cliente', 'Teléfono', 'Dirección', 'Población', 'Comercial'],
+    ['Sur', 'Bar Pepe', '916000000', 'Calle Mayor 3', 'Getafe', 'Juan'],
+  ];
+  const sheets = readWorkbook(workbook(aoa), XLSX);
+  const a = analyzeSheet(sheets[0]);
+  const recs = buildRecords(sheets[0], a, a.mapping);
+  const clients = applyImport({}, diffImport({}, recs)).clients;
+  const list = Object.values(clients);
+  const layout = { headers: a.headers, mapping: a.mapping };
+  const cols = sheetColumns(list, layout).map((c) => c.label);
+  assert.deepEqual(cols, ['Zona', 'Cliente', 'Teléfono', 'Dirección', 'Población', 'Comercial']);
+  const { headers, rows } = buildSheetRows(list, layout);
+  assert.deepEqual(headers.slice(-5), ['Mis notas', 'Última visita', 'Latitud', 'Longitud', 'ID de la app']);
+  assert.deepEqual(rows[0].slice(0, 6), ['Sur', 'Bar Pepe', '916000000', 'Calle Mayor 3', 'Getafe', 'Juan']);
+  // Al volver a cargar ese Excel, se reconoce todo y no hay cambios
+  const buf = exportWorkbook(list, XLSX, layout);
+  const s2 = readWorkbook(buf, XLSX);
+  const a2 = analyzeSheet(s2[0]);
+  const d2 = diffImport(clients, buildRecords(s2[0], a2, a2.mapping));
+  assert.equal(d2.nuevos.length, 0);
+  assert.equal(d2.cambiados.length, 0);
+});

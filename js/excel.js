@@ -223,6 +223,55 @@ export const EXPORT_HEADERS = {
   poblacion: 'Población', observaciones: 'Observaciones',
 };
 
+// Columnas del "Excel definitivo": las del Excel del padre en su mismo orden y con sus
+// mismos nombres (si ya se cargó alguno) y, si no, unas por defecto. Las columnas que
+// añade la app (notas, última visita, posición, ID) van siempre al final.
+// layout: {headers: [...], mapping: {campo: númeroDeColumna}} de la última carga.
+export function sheetColumns(clients, layout = null) {
+  const cols = [];
+  const has = (key) => cols.some((c) => c.key === key);
+  const extraCol = (name) => ({ key: 'extra:' + name, label: name, get: (c) => (c.extra || {})[name] || '' });
+  const fieldCol = (key, label) => ({ key, label, get: (c) => c[key] || '' });
+  if (layout && Array.isArray(layout.headers) && layout.mapping) {
+    const fieldOfCol = {};
+    for (const [k, col] of Object.entries(layout.mapping)) fieldOfCol[col] = k;
+    layout.headers.forEach((hd, i) => {
+      const k = fieldOfCol[i];
+      if (k && EXPORT_HEADERS[k]) { if (!has(k)) cols.push(fieldCol(k, hd)); return; }
+      if (k) return; // número aparte (va dentro de la dirección), posición e ID: los pone la app
+      if (hd && !/^Columna [A-Z]+$/.test(hd) && !has('extra:' + hd)) cols.push(extraCol(hd));
+    });
+  }
+  // Datos que no estaban en su Excel pero que algún cliente tiene (p. ej. añadidos en la app)
+  for (const [k, label] of Object.entries(EXPORT_HEADERS)) {
+    if (!has(k) && (!layout || clients.some((c) => c[k]))) cols.push(fieldCol(k, label));
+  }
+  for (const c of clients) for (const k of Object.keys(c.extra || {})) if (!has('extra:' + k)) cols.push(extraCol(k));
+  return cols;
+}
+
+export const APP_COLUMNS = [
+  { key: 'notas', label: 'Mis notas', get: (c) => activeNotes(c).map((n) => `${formatDateLong(n.fecha)}: ${n.texto}`).join('\n') },
+  { key: 'visita', label: 'Última visita', get: (c) => { const lv = lastVisit(c); return lv ? formatDateLong(lv) : ''; } },
+  { key: 'lat', label: 'Latitud', get: (c) => (hasLocation(c) ? Number(c.lat.toFixed(6)) : '') },
+  { key: 'lng', label: 'Longitud', get: (c) => (hasLocation(c) ? Number(c.lng.toFixed(6)) : '') },
+  { key: 'id', label: 'ID de la app', get: (c) => c.id },
+];
+
+export function buildSheetRows(clients, layout = null) {
+  const cols = [...sheetColumns(clients, layout), ...APP_COLUMNS];
+  const labels = [];
+  for (const col of cols) {
+    let l = col.label;
+    while (labels.includes(l)) l += ' ';
+    labels.push(l);
+  }
+  return {
+    headers: labels,
+    rows: clients.map((c) => cols.map((col) => col.get(c))),
+  };
+}
+
 export function buildExportRows(clients) {
   const extraKeys = [];
   for (const c of clients) {
@@ -242,10 +291,9 @@ export function buildExportRows(clients) {
   });
 }
 
-export function exportWorkbook(clients, XLSX) {
-  const rows = buildExportRows(clients);
-  const ws = XLSX.utils.json_to_sheet(rows);
-  const headers = rows.length ? Object.keys(rows[0]) : Object.values(EXPORT_HEADERS);
+export function exportWorkbook(clients, XLSX, layout = null) {
+  const { headers, rows } = buildSheetRows(clients, layout);
+  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
   ws['!cols'] = headers.map((h) => ({
     wch: h === 'Mis notas' || h === 'Observaciones' ? 50 : h === 'Dirección' || h === 'Nombre' ? 32 : h === 'ID de la app' ? 38 : 16,
   }));
