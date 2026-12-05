@@ -1,97 +1,64 @@
 # Mis Clientes
 
-App para ver los clientes de un Excel en un mapa, preparar la ruta de visitas del día, apuntar notas y conducir con Google Maps. Pensada para alguien que no se maneja bien con el móvil: letra grande, botones grandes y pocas opciones por pantalla.
+App para ver los clientes de un Excel en un mapa, ver lo lejos que están, apuntar notas y visitas, preparar la ruta del día y conducir con Google Maps. Está pensada para alguien que no se maneja bien con el móvil: letra grande, botones grandes, pocas opciones por pantalla y un «¿seguro?» antes de llamar, borrar o decidir.
 
-Es una app web instalable (PWA). Se instala en Android desde un enlace, funciona sin conexión y la misma app sirve en el ordenador. **Los datos se guardan solo en el aparato**, no hay nube.
+Es una app web instalable (PWA). Se instala en Android desde un enlace y funciona sin conexión. La misma app sirve en el ordenador, con funciones distintas:
+
+| | Móvil | Ordenador |
+|---|---|---|
+| Mapa con su posición | Sí (pide ubicación) | Sí (no pide ubicación) |
+| Cargar el Excel | No | Sí |
+| Añadir clientes | Con el + central | Botón «Nuevo» |
+| Cambiar datos y notas | En la ficha, «Editar contacto» | En la ficha |
+| Llamar | Sí, preguntando antes | Solo enseña el número |
+| Tabla tipo Excel definitivo | Solo para mirar | Sí, y se descarga |
+| Por revisar (cambios del Excel aplazados) | No | Sí |
 
 ## Qué hace
 
-- Carga un Excel (.xlsx, .xls, .csv) y detecta sola qué columna es cada dato. Si las columnas son las mismas que la vez anterior, no pregunta.
-- Coloca cada cliente en el mapa buscando su dirección. Los que no encuentra quedan marcados para colocarlos a mano.
-- Al volver a cargar un Excel actualizado enseña qué clientes son nuevos, cuáles han cambiado (campo a campo) y cuáles ya no están. No pisa lo que se haya corregido a mano en el móvil ni toca notas y visitas.
-- Muestra la posición del usuario.
-- Alta de clientes con búsqueda de dirección, "Estoy aquí" o tocando el mapa.
-- Ficha con llamar, WhatsApp, "Llévame" (Google Maps navegando), notas con fecha y visitas.
-- Ruta del día: elegir clientes, ordenar por el camino más corto, verla dibujada, cambiar el orden con flechas, salir de casa o de donde estés, volver o no. Modo guiado parada a parada.
-- Copia de seguridad en un archivo que se comparte por WhatsApp o correo. La misma copia sirve para pasar los datos al ordenador o a otro móvil, uniendo sin perder notas.
-- Exportar a Excel con notas, última visita y coordenadas.
-- Papelera, letra ajustable y ayuda.
+- **Mapa claro y limpio** con nombres de calles y números de carretera, sin tiendas ni puntos de interés: solo sus clientes. Los clientes juntos salen como «3 clientes».
+- **Distancias**: a cuántos km está cada cliente y círculos de 2, 5, 10 y 20 km.
+- **Excel**: detecta sola qué columna es cada dato. Al volver a cargarlo enseña los clientes nuevos, los cambiados (campo a campo) y los que ya no están. En cada cambiado se elige: usar lo del Excel, quedarse con lo que hay o **decidir más tarde** (va a «Por revisar»). Si un dato se cambió también en la app, se marca y por defecto se deja para más tarde. Las notas y visitas no se tocan nunca.
+- **Tabla de clientes (Excel definitivo)** con las mismas columnas y en el mismo orden que el Excel del padre, más notas, última visita y posición. Se descarga en Excel con ese formato y se puede volver a cargar sin duplicar nada.
+- **Añadir clientes** que se colocan solos en el mapa (o «Estoy aquí»).
+- **Ruta del día**: elegir clientes, ordenarlos por el camino más corto, verla dibujada y cambiar el orden con flechas. Modo guiado parada a parada con «Llévame con Google Maps».
+- **Sincronización automática y cifrada** entre el ordenador y el móvil (ver abajo).
+- Papelera, letra ajustable, ayuda y copia de seguridad en archivo.
 
-## Publicarla en GitHub Pages
+## Datos y seguridad
 
-1. Crea en GitHub un repositorio **público** llamado `mapa-clientes`.
-2. Sube todo el contenido de esta carpeta a la rama `main`.
-3. En el repositorio: **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main` / `(root)` → Save**.
-4. En un par de minutos estará en `https://captain-boop-boop.github.io/mapa-clientes/`.
+- **Todo se guarda primero en el aparato** (IndexedDB). Sin cobertura no se pierde nada: se sube solo al volver la conexión. Si el guardado falla (por ejemplo, por falta de espacio) la app avisa y reintenta.
+- **Sincronización** con un repositorio **privado** de GitHub. Antes de salir del aparato, los datos se cifran con AES-GCM de 256 bits; la clave solo está en los aparatos enlazados. En GitHub solo hay un archivo que no se puede leer, y su historial sirve de copias antiguas.
+- Si dos aparatos cambian lo mismo a la vez, se unen **dato a dato**: gana el cambio más reciente de cada dato y las notas y visitas se suman.
+- El móvil se enlaza **escaneando un código QR desde la propia app**, así la llave no pasa por el historial del navegador. Un enlace nunca puede cambiar el sitio con el que ya se sincroniza un aparato.
+- **Política de seguridad del contenido (CSP)**: la app solo ejecuta su propio código y solo habla con los servicios de la lista. El buscador de direcciones de CartoCiudad (que responde con código) va en una caja aislada que no puede leer los datos de la app.
+- Los nombres de los clientes se pintan siempre como texto, nunca como HTML.
 
-El código es público, pero los datos de los clientes nunca se suben: se quedan en el navegador de cada aparato.
+Qué sale a internet: a GitHub, el archivo cifrado; a CartoCiudad y Nominatim, direcciones (sin nombres) para colocarlas en el mapa; a OSRM, las coordenadas de las paradas de la ruta; a OpenFreeMap (y CARTO de respaldo), la zona del mapa que se está mirando.
 
-## Instalarla en el Android de tu padre
+## Puesta en marcha
 
-1. Abre el enlace en **Chrome**.
-2. Menú ⋮ → **Añadir a pantalla de inicio** → Instalar.
-3. Ábrela desde el icono y acepta el permiso de ubicación.
-4. Más → Cargar el Excel. Mándale el Excel por WhatsApp y elígelo desde la carpeta de Descargas o Documentos.
-5. Recomendado: Más → Mi casa, y Más → Tamaño de la letra.
+Ver [docs/puesta-en-marcha.md](docs/puesta-en-marcha.md): crear los repositorios, la llave de GitHub, publicar, instalar en el móvil y enlazar.
 
-## En el ordenador
+## Desarrollo
 
-Abre el mismo enlace en Chrome o Edge (se puede instalar también). El mapa queda a la derecha y la lista a la izquierda. Para tener los datos del móvil: en el móvil, Más → Enviar copia de seguridad → mándatela por WhatsApp o correo; en el ordenador, Más → Recuperar o unir una copia.
-
-## Cambiar algo
-
-No hay paso de compilación: se editan los archivos y se suben. Antes de subir, actualiza la lista del service worker (si no, los móviles pueden tardar en ver la versión nueva):
+Sin compilación: HTML, CSS y módulos de JavaScript. Para probar en local:
 
 ```bash
-node tools/build-sw.mjs
+python3 -m http.server 8000      # y abrir http://localhost:8000
+node tools/build-sw.mjs          # tras cambiar archivos: actualiza la lista del modo sin conexión
+node --test tests/unit.test.mjs tests/sync.test.mjs
+python3 tests/e2e.py             # pruebas en Chrome con Playwright (servicios simulados)
 ```
 
-Para probar en local (la ubicación funciona en `localhost`):
+Estructura:
 
-```bash
-python3 -m http.server 8000
-# abrir http://localhost:8000
-```
+- `js/store.js`: datos en el aparato. `js/merge.js` y `js/model.js`: unión dato a dato.
+- `js/sync.js` y `js/syncCore.js`: sincronización cifrada con GitHub.
+- `js/importer.js` y `js/excel.js`: leer, comparar y exportar el Excel.
+- `js/map.js` y `js/mapstyle.js`: mapa (Leaflet + MapLibre con estilo propio sobre OpenFreeMap).
+- `js/geocode.js` y `geo-frame.html`: buscar direcciones (CartoCiudad aislado, Nominatim de respaldo).
+- `js/routing.js` y `js/tsp.js`: rutas (OSRM) y orden de visita.
+- `js/views/`: pantallas.
 
-Tests:
-
-```bash
-node --test tests/unit.test.mjs      # lógica
-python3 tests/e2e.py                 # navegador con Playwright y Chrome, servicios simulados
-                                     # (necesita pip install mapbox-vector-tile y el paquete npm smp-noto-glyphs: GLYPHS_DIR)
-```
-
-## Servicios externos (gratis, sin claves)
-
-| Para qué | Servicio | Notas |
-|---|---|---|
-| Mapa | OpenFreeMap (teselas vectoriales de OpenStreetMap) con estilo propio en `js/mapstyle.js` | Sin tiendas ni lugares: solo calles, carreteras con su número, pueblos, parques y agua. Si el móvil no puede dibujarlo, usa CARTO Voyager |
-| Direcciones | CartoCiudad (IGN) | Oficial, muy bueno con direcciones españolas |
-| Direcciones (alternativa) | Nominatim (OpenStreetMap) | Máximo una petición por segundo |
-| Rutas | OSRM (router.project-osrm.org y routing.openstreetmap.de) | Servidores públicos de demostración; si no responden, la app estima en línea recta |
-| Navegación | Google Maps | Se abre con un enlace; en la ruta completa admite 10 paradas |
-
-Para un solo usuario el uso es mínimo. Si algún día dejara de funcionar un servidor, se cambia en `js/routing.js`, `js/geocode.js` o `js/map.js`.
-
-## Estructura
-
-```
-index.html, manifest.webmanifest, sw.js
-css/app.css
-js/main.js          arranque y pantallas
-js/store.js         datos en el aparato (IndexedDB)
-js/excel.js         leer y exportar Excel, detectar columnas
-js/importer.js      comparar Excel nuevo con lo guardado
-js/merge.js         unir copias de seguridad
-js/geocode.js       buscar direcciones
-js/routing.js       rutas y enlaces de Google Maps
-js/tsp.js           orden más corto de visitas
-js/map.js           mapa (Leaflet)
-js/views/           cada pantalla
-vendor/             Leaflet, markercluster, MapLibre, SheetJS, tipografía Atkinson Hyperlegible
-js/mapstyle.js      colores y capas del mapa
-ejemplo/            Excel de ejemplo con clientes inventados
-docs/diseno.md      decisiones de diseño
-```
-
-Licencias de terceros en `vendor/`. Iconos de Lucide (ISC).
+Mapa: © OpenStreetMap, OpenMapTiles, OpenFreeMap. Direcciones: CartoCiudad (IGN) y Nominatim. Rutas: OSRM. Iconos: Lucide. Letra: Atkinson Hyperlegible.

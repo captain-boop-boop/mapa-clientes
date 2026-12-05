@@ -2,7 +2,7 @@
 import { h, icon, clear, toast, confirmDialog } from '../ui.js';
 import * as store from '../store.js';
 import { state, deletedClients } from '../store.js';
-import { navigate, goBack } from '../app.js';
+import { navigate, goBack, isDesktop } from '../app.js';
 import * as mapMod from '../map.js';
 import { formatRelative, newClient, byName } from '../model.js';
 import { geocodeText } from '../geocode.js';
@@ -118,18 +118,27 @@ export function homeView(ctx) {
 
 export function helpView() {
   const item = (ic, title, text) => h('div.info-row', icon(ic), h('div', h('div.v', h('b', title)), h('div', { style: { color: 'var(--muted)' } }, text)));
+  const movil = [
+    item('map', 'El mapa', 'Cada marca rosa es un cliente. Tócala y sale su tarjeta para llamar, ir con Google Maps o añadirlo a la ruta. Si hay varios juntos sale «3 clientes»: toca y se acerca. La marca gris con interrogación es que no se encontró la dirección exacta; la morada con ✓, que lo has visitado hoy.'),
+    item('locate-fixed', 'Dónde estoy y lo lejos que están', 'El botón redondo de abajo a la derecha te pone en el mapa (punto azul). Con «Distancias» salen círculos a 2, 5, 10 y 20 km. En la tarjeta de cada cliente pone a cuántos km está.'),
+    item('plus', 'Añadir un cliente', 'Con el botón + grande de abajo. Escribe el nombre y la dirección y pulsa «Guardar cliente»: se coloca solo en el mapa. Si estás en la puerta del cliente, pulsa «Estoy aquí».'),
+    item('pencil', 'Cambiar datos y escribir notas', 'Abre el cliente y pulsa «Editar contacto». Ahí cambias los datos, escribes una nota o apuntas la visita de hoy, y pulsas «Guardar cambios». Si sales sin guardar, la app te pregunta.'),
+    item('route', 'La ruta', 'En el mapa, «Ruta del día»: elige a quién vas a ver y pulsa «Ordenar por el camino más corto». Si no te gusta el orden, cámbialo con las flechas. Con «Empezar la ruta» te dice a quién toca, y «Llévame con Google Maps» abre el navegador.'),
+    item('phone', 'Llamar', 'Antes de llamar la app siempre pregunta, para no llamar sin querer. Lo mismo al borrar.'),
+    item('refresh-cw', 'El ordenador', 'Lo que apuntas en el móvil pasa solo al ordenador, y lo del ordenador llega aquí. No hay que hacer nada. Todo se guarda primero en el móvil: aunque no haya cobertura, no se pierde.'),
+    item('type', 'Letra más grande', 'En Ajustes (la rueda de arriba) puedes poner la letra Grande o Muy grande.'),
+  ];
+  const pc = [
+    item('file-up', 'Cargar el Excel', 'En Más, «Cargar el Excel». Al volver a cargarlo, la app enseña qué ha cambiado. En cada cliente cambiado eliges: usar lo del Excel, quedarte con lo que tienes o decidir más tarde.'),
+    item('list', 'Por revisar', 'Lo que dejas para más tarde va a «Por revisar» (en Clientes, arriba). Ahí ves lo de ahora y lo del Excel, y eliges con calma.'),
+    item('file-spreadsheet', 'La tabla (Excel definitivo)', 'En Clientes, «Tabla»: todos los clientes con las mismas columnas de tu Excel. «Descargar Excel» lo saca con las notas y las visitas al final.'),
+    item('refresh-cw', 'Sincronizar con el móvil', 'En Más, «Sincronizar con el móvil». Se activa una vez, se enseña un código al móvil y desde entonces va solo. Los datos viajan cifrados y en GitHub no se pueden leer.'),
+    item('map', 'El mapa', 'A la derecha. Toca una marca para abrir la ficha del cliente. En el ordenador los teléfonos se ven, pero no se llama.'),
+    item('share-2', 'Copia de seguridad', 'En Más, «Enviar copia de seguridad» guarda un archivo con todo. Ojo: ese archivo no va cifrado.'),
+  ];
   const el = h('div.view',
     header('Cómo se usa', { backTo: '#/mas' }),
-    h('div.view-body',
-      h('section.info',
-        item('map', 'Mapa', 'Cada punto azul es un cliente. Tócalo para llamar, ir con Google Maps o añadirlo a la ruta. El punto gris con interrogación es que no se ha encontrado la dirección exacta; el verde, que lo has visitado hoy.'),
-        item('locate-fixed', 'Dónde estoy', 'El botón redondo te muestra en el mapa (punto azul claro).'),
-        item('plus', 'Nuevo cliente', 'Escribe el nombre y la dirección y pulsa "Buscar en el mapa". Si estás en la puerta del cliente, pulsa "Estoy aquí". También puedes dejar el dedo pulsado en el mapa.'),
-        item('route', 'Ruta del día', 'En la pestaña Ruta elige los clientes, pulsa "Ordenar por el camino más corto" y mira la ruta en el mapa. Si no te gusta, cambia el orden con las flechas. Luego "Empezar la ruta": te va diciendo a quién toca y con "Llévame" abre Google Maps.'),
-        item('sticky-note', 'Notas', 'En la ficha de cada cliente puedes escribir notas y apuntar visitas. Se guardan con la fecha.'),
-        item('file-up', 'Excel', 'En Más, "Cargar el Excel". Si te pasan un Excel nuevo, cárgalo otra vez: la app te dice qué ha cambiado.'),
-        item('share-2', 'Copia de seguridad', 'En Más, "Enviar copia de seguridad" de vez en cuando (por WhatsApp a ti mismo, por ejemplo). Con esa copia se recupera todo si cambias de móvil, y sirve para ver los datos en el ordenador.'),
-        item('type', 'Letra más grande', 'En Más puedes poner la letra Grande o Muy grande.'))));
+    h('div.view-body', h('section.info', ...(isDesktop() ? pc : movil))));
   return { el, layout: 'panel' };
 }
 
