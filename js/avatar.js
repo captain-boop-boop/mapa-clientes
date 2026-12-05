@@ -1,10 +1,9 @@
 // Caras de dibujo para los clientes, en el estilo plano de la caricatura de la
-// entrada. Cada cliente tiene siempre la misma cara (sale de su id); el sexo se
-// deduce del nombre y la ropa a veces del tipo de negocio (delantal en un bar,
-// bata en una farmacia o una ferretería, mono en un taller).
+// entrada: gente de empresa, bien arreglada (traje, americana, camisa y corbata).
+// Cada cliente tiene siempre la misma cara (sale de su id) y el sexo se deduce
+// del nombre.
 
 import { inferSex } from './genero.js';
-import { norm } from './model.js';
 
 // Generador de números al azar repetible a partir de un texto
 function seeded(text) {
@@ -33,20 +32,12 @@ const INK = '#2a2421';
 const SKIN = { '#f6d6bf': 3, '#f0c8a8': 5, '#e6b892': 4, '#d9a681': 1.2 };
 const HAIR = { black: '#221a17', dark: '#3b2a22', brown: '#5a3d2b', light: '#80603f', blonde: '#c9a46a', henna: '#7a3426', grey: '#9b9997', white: '#dcdad6', salt: '#6f6a66' };
 const BACK = ['#f8b195', '#f9c9b3', '#e7d3ea', '#cfe0ee', '#f6d0d6', '#dfe8d5', '#f3e2c4'];
-// Ropa de diario: nada de traje
-const CLOTH = ['#d6a243', '#7b8450', '#5e7fa3', '#8e3d4c', '#9aa2aa', '#ef7d74', '#e9dfcc', '#3f6a50', '#2f4a66', '#3e8a8a', '#9c88b5', '#6b4e3d', '#c0575a'];
-const APRON = ['#f2efe9', '#2f5a46', '#8e3d4c', '#36506e', '#262a2e'];
-const SHIRT_LIGHT = ['#f2efe9', '#dfe9f2', '#efe3d0', '#e8e8e8'];
-
-// Pistas del tipo de negocio en el nombre
-function trade(c) {
-  const n = norm([c && c.nombre, c && c.observaciones].filter(Boolean).join(' '));
-  if (/\b(taller|talleres|mecanic|neumatic|chapa|recambio)/.test(n)) return 'taller';
-  if (/\b(farmacia|optica|clinica|dental|veterinari|laboratorio|ortopedia)/.test(n)) return 'bata-blanca';
-  if (/\b(ferreteria|drogueria|electrodomestic|bricolaje|suministro|cerrajer)/.test(n)) return 'bata-gris';
-  if (/\b(panaderia|pasteleria|horno|carniceria|pescaderia|charcuteria|fruteria|bar|cafeteria|restaurante|asador|bodega|churreria|meson|taberna|cerveceria|heladeria|polleria)/.test(n)) return 'delantal';
-  return null;
-}
+// Ropa de oficina, bien arreglados
+const SUIT = ['#243b55', '#2f3a46', '#3d434b', '#1f2328', '#5b6470', '#4a3f38'];
+const SUIT_M = ['#243b55', '#2f3a46', '#1f2328', '#5b6470', '#8a6f52', '#7a2f3f', '#efe9e1'];
+const SHIRT = ['#f4f5f7', '#f4f5f7', '#dce8f5', '#e9edf2', '#f3e3e6'];
+const TIE = ['#8e2b3c', '#22385a', '#2f6f73', '#a8873a', '#5a2f5e', '#3d434b'];
+const KNIT = ['#2f3a46', '#6b2f3a', '#3f5a48', '#8f99a3', '#243b55'];
 
 // Elige los rasgos de una cara
 export function faceFor(c) {
@@ -65,45 +56,31 @@ export function faceFor(c) {
 
   if (sex === 'h') {
     f.style = wpick(rnd, age === 'mayor'
-      ? { calvo: 4, entradas: 3, atras: 3, corto: 2, raya: 1 }
+      ? { atras: 4, entradas: 3, calvo: 2.5, raya: 2, corto: 1 }
       : age === 'medio'
-        ? { corto: 3, entradas: 2, raya: 2, rapado: 2, atras: 1.5, calvo: 1.5, rizado: 1, flequillo: 1 }
-        : { corto: 2, tupe: 3, flequillo: 2.5, rapado: 2, rizado: 1.5, raya: 1 });
-    f.beard = wpick(rnd, age === 'mayor' ? { no: 4, bigote: 3, barba: 2, perilla: 1 } : { no: 4, barba: 2.5, sombra: 2.5, bigote: 1, perilla: 1 });
-    f.cap = age !== 'mayor' && rnd() < 0.09;
+        ? { raya: 4, corto: 3, atras: 2, entradas: 2, rapado: 1, calvo: 1 }
+        : { raya: 3, corto: 3, tupe: 3, rapado: 1 });
+    f.beard = wpick(rnd, age === 'mayor' ? { no: 6, barba: 2, bigote: 1 } : { no: 6, barba: 2.5, sombra: 1 });
   } else {
     f.style = wpick(rnd, age === 'mayor'
-      ? { permanente: 4, corto: 3, media: 2, recogido: 2, mono: 1 }
+      ? { media: 4, corto: 3, recogido: 3 }
       : age === 'medio'
-        ? { media: 3, melena: 2, flequillo: 2, corto: 2, coleta: 1.5, rizos: 1.5, recogido: 1.5, mono: 1 }
-        : { melena: 3, coleta: 3, mono: 2, flequillo: 2, rizos: 1.5, media: 1 });
-    f.earrings = rnd() < (age === 'mayor' ? 0.55 : 0.4);
+        ? { media: 4, melena: 3, recogido: 2.5, corto: 2, mono: 1.5 }
+        : { melena: 4, media: 2, coleta: 2, recogido: 2, flequillo: 1.5 });
+    f.earrings = rnd() < 0.6;
   }
   f.glasses = rnd() < (age === 'mayor' ? 0.4 : age === 'medio' ? 0.2 : 0.1) ? wpick(rnd, { redondas: 1, cuadradas: 1 }) : null;
-  f.mouth = wpick(rnd, { sonrisa: 4, abierta: 2, leve: 2 });
+  f.mouth = wpick(rnd, { sonrisa: 4, leve: 3, abierta: 1 });
   f.brow = wpick(rnd, { fina: 1, normal: 2, gruesa: sex === 'h' ? 2 : 0.5 });
 
   // Ropa
-  const t = trade(c);
-  const usual = age === 'mayor'
-    ? { polo: 3, cuadros: 2, pico: 2, chaleco: sex === 'h' ? 2 : 0, rebeca: sex === 'm' ? 3 : 0, cuello: 1.5, camiseta: 1 }
-    : age === 'medio'
-      ? { camiseta: 3, polo: 2.5, cuadros: 2, pico: 2, sudadera: 1, rayas: 1.5, cuello: 1, rebeca: sex === 'm' ? 1 : 0 }
-      : { camiseta: 3, sudadera: 3, rayas: 2, cuadros: 1.5, polo: 1, pico: 1 };
-  let top = wpick(rnd, usual);
-  const r2 = rnd();
-  if (t === 'taller' && r2 < 0.65) top = 'mono';
-  else if (t === 'delantal' && r2 < 0.55) top = 'delantal';
-  else if (t === 'bata-blanca' && r2 < 0.6) top = 'bata';
-  else if (t === 'bata-gris' && r2 < 0.45) top = 'bata';
-  f.top = top;
-  f.cloth = pick(rnd, CLOTH);
-  f.under = pick(rnd, CLOTH);
-  f.light = pick(rnd, SHIRT_LIGHT);
-  f.apron = pick(rnd, APRON);
-  if (top === 'mono') f.cloth = pick(rnd, ['#4f6c8c', '#2f4a66', '#5c6670', '#3d5a4a']);
-  if (top === 'bata') f.cloth = t === 'bata-gris' ? pick(rnd, ['#8f99a3', '#4f6c8c', '#6f7d6a']) : '#f4f4f2';
-  if (f.under === f.cloth) f.under = '#e9dfcc';
+  f.top = sex === 'h'
+    ? wpick(rnd, age === 'mayor' ? { traje: 5, chaleco: 2, americana: 2, jersey: 1.5 } : age === 'medio' ? { traje: 4, americana: 3, corbata: 2, jersey: 1.5, cuello: 1 } : { americana: 4, traje: 2.5, corbata: 2, camisa: 2, cuello: 1 })
+    : wpick(rnd, { blazer: 5, blusa: 3, cuello: 1.5, jersey: 1 });
+  f.suit = pick(rnd, sex === 'h' ? SUIT : SUIT_M);
+  f.shirt = pick(rnd, SHIRT);
+  f.tie = pick(rnd, TIE);
+  f.knit = pick(rnd, KNIT);
   return f;
 }
 
@@ -111,97 +88,48 @@ const darker = (hex, k = 0.78) => '#' + hex.slice(1).match(/../g).map((x) => Mat
 const SHOULDERS = 'M5 41c0-8 6.5-12 15-12s15 4 15 12z';
 const line = (d, w = 1, extra = '') => `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${extra}/>`;
 
-function clothes(f, id) {
+function clothes(f) {
   const s = [];
   const body = (fill) => `<path d="${SHOULDERS}" fill="${fill}" stroke="${INK}" stroke-width="1"/>`;
   const neckSkin = () => `<path d="M16.6 24h6.8v6.2c-1 1.4-5.8 1.4-6.8 0z" fill="${f.skin}" stroke="${INK}" stroke-width="1"/>`;
-  const collar = (fill) => `<path d="M16.3 29.3l-2.4 3 3.9 1.3 2.2-2.6zM23.7 29.3l2.4 3-3.9 1.3-2.2-2.6z" fill="${fill}" stroke="${INK}" stroke-width="0.8" stroke-linejoin="round"/>`;
+  // Cuello de camisa (dos picos) y corbata
+  const collar = (fill) => `<path d="M16.4 29.2l-1.8 3.3 3.9.7 1.5-2.6zM23.6 29.2l1.8 3.3-3.9.7-1.5-2.6z" fill="${fill}" stroke="${INK}" stroke-width="0.8" stroke-linejoin="round"/>`;
+  const tie = () => `<path d="M19 31.1h2l.4 1.1-.7.8 1.3 6.4L20 41l-2-1.6 1.3-6.4-.7-.8z" fill="${f.tie}" stroke="${INK}" stroke-width="0.75" stroke-linejoin="round"/>`;
+  // Americana: solapas abiertas en V sobre lo de debajo
+  const jacket = (fill, deep = 35.8) => `<path d="M5 41c0-7.6 4.8-11.2 10.8-11.9L20 ${deep + 4}V41zM35 41c0-7.6-4.8-11.2-10.8-11.9L20 ${deep + 4}V41z" fill="${fill}" stroke="${INK}" stroke-width="0.9" stroke-linejoin="round"/>`
+    + line(`M15.8 29.1l1.2 4.6-1.6.5 3.4 5.6M24.2 29.1l-1.2 4.6 1.6.5-3.4 5.6`, 0.7);
   switch (f.top) {
-    case 'sudadera':
-      s.push(body(f.cloth));
-      s.push(`<path d="M12.6 31.8c.4-3.8 3.6-5.6 7.4-5.6s7 1.8 7.4 5.6c-2.2 1.3-4.6 1.9-7.4 1.9s-5.2-.6-7.4-1.9z" fill="${darker(f.cloth)}" stroke="${INK}" stroke-width="0.9"/>`);
-      s.push(neckSkin());
-      s.push(line('M18.3 32.4l-.4 4.2M21.7 32.4l.4 4.2', 0.8));
-      s.push(`<circle cx="17.9" cy="36.9" r="0.6" fill="${INK}"/><circle cx="22.1" cy="36.9" r="0.6" fill="${INK}"/>`);
+    case 'traje':
+      s.push(body(f.shirt), neckSkin(), collar(f.shirt), tie(), jacket(f.suit));
       break;
-    case 'cuello':
-      s.push(body(f.cloth));
-      s.push(neckSkin());
-      s.push(`<path d="M16.1 26.6h7.8v4.6c-1.6 1.2-6.2 1.2-7.8 0z" fill="${f.cloth}" stroke="${INK}" stroke-width="0.9"/>`);
-      s.push(line('M16.3 28.2h7.4M16.3 29.7h7.4', 0.5, 'opacity="0.5"'));
+    case 'americana':
+      s.push(body(f.shirt), neckSkin(), collar(f.shirt), line('M20 31.4v9.6', 0.6, 'opacity="0.6"'), jacket(f.suit));
       break;
-    case 'pico':
-      s.push(body(f.cloth));
-      s.push(neckSkin());
-      s.push(`<path d="M16.4 29.4L20 35.2l3.6-5.8" fill="${f.skin}" stroke="${INK}" stroke-width="0.9" stroke-linejoin="round"/>`);
-      s.push(`<path d="M17.4 29.9q2.6 1.6 5.2 0L20 34.3z" fill="${f.under}" stroke="${INK}" stroke-width="0.6" stroke-linejoin="round"/>`);
+    case 'corbata':
+      s.push(body(f.shirt), neckSkin(), collar(f.shirt), tie());
       break;
-    case 'polo':
-      s.push(body(f.cloth));
-      s.push(neckSkin());
-      s.push(collar(f.cloth));
-      s.push(line('M20 31.4v3.8', 0.8));
-      s.push(`<circle cx="20.9" cy="32.4" r="0.45" fill="${INK}"/><circle cx="20.9" cy="34.2" r="0.45" fill="${INK}"/>`);
-      break;
-    case 'cuadros': {
-      const p = `ck${id}`;
-      s.push(`<defs><pattern id="${p}" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="${f.cloth}"/><rect width="1.6" height="4" fill="${darker(f.cloth, 0.72)}" opacity="0.55"/><rect width="4" height="1.6" fill="${darker(f.cloth, 0.72)}" opacity="0.55"/><rect x="2.6" width="0.4" height="4" fill="#fff" opacity="0.35"/></pattern></defs>`);
-      s.push(`<path d="${SHOULDERS}" fill="url(#${p})" stroke="${INK}" stroke-width="1"/>`);
-      s.push(neckSkin());
-      s.push(collar(f.cloth));
-      s.push(line('M20 31.2v9.8', 0.7));
-      break;
-    }
-    case 'rayas': {
-      const p = `st${id}`;
-      s.push(`<defs><pattern id="${p}" width="4" height="3.2" patternUnits="userSpaceOnUse"><rect width="4" height="3.2" fill="#f2efe9"/><rect y="1.6" width="4" height="1.6" fill="${f.cloth}"/></pattern></defs>`);
-      s.push(`<path d="${SHOULDERS}" fill="url(#${p})" stroke="${INK}" stroke-width="1"/>`);
-      s.push(neckSkin());
-      s.push(line('M15.8 29.7q4.2 2.6 8.4 0', 0.9));
-      break;
-    }
-    case 'delantal':
-      s.push(body(f.under));
-      s.push(neckSkin());
-      s.push(line('M15.8 29.7q4.2 2.6 8.4 0', 0.9));
-      s.push(`<path d="M14.4 41V33.2c1.6-.6 9.6-.6 11.2 0V41z" fill="${f.apron}" stroke="${INK}" stroke-width="0.9"/>`);
-      s.push(`<path d="M15 33.4L16.9 29.6M25 33.4l-1.9-3.8" stroke="${f.apron}" stroke-width="1.5" stroke-linecap="round"/>`);
-      s.push(line('M15 33.4L16.9 29.6M25 33.4l-1.9-3.8', 0.5, 'opacity="0.6"'));
-      s.push(line('M17.6 36.4h4.8', 0.6, 'opacity="0.55"'));
+    case 'camisa':
+      s.push(body(f.shirt), neckSkin(), collar(f.shirt), line('M20 31.4v9.6', 0.7));
+      s.push(`<circle cx="20.9" cy="34.4" r="0.45" fill="${INK}"/><circle cx="20.9" cy="37.4" r="0.45" fill="${INK}"/>`);
       break;
     case 'chaleco':
-      s.push(body(f.light));
-      s.push(neckSkin());
-      s.push(collar(f.light));
-      s.push(`<path d="M5 41c0-7.4 4.6-11 10.4-11.9L20 38v3zM35 41c0-7.4-4.6-11-10.4-11.9L20 38v3z" fill="${f.cloth}" stroke="${INK}" stroke-width="0.9" stroke-linejoin="round"/>`);
-      s.push(`<circle cx="21.2" cy="38.9" r="0.5" fill="${INK}"/>`);
+      s.push(body(f.suit), neckSkin(), `<path d="M16.4 29.4L20 37l3.6-7.6q-3.6 1.8-7.2 0z" fill="${f.shirt}" stroke="${INK}" stroke-width="0.8" stroke-linejoin="round"/>`, collar(f.shirt), tie());
+      s.push(`<path d="M12.6 30.6c1.6 3.4 4.6 7.2 7.4 9.6 2.8-2.4 5.8-6.2 7.4-9.6" fill="none" stroke="${INK}" stroke-width="0.7"/>`, `<circle cx="20" cy="38.4" r="0.5" fill="#f4f5f7"/>`);
       break;
-    case 'rebeca':
-      s.push(body(f.cloth));
-      s.push(neckSkin());
-      s.push(`<path d="M16.3 29.4L20 36.6l3.7-7.2q-3.7 1.8-7.4 0z" fill="${f.light}" stroke="${INK}" stroke-width="0.8" stroke-linejoin="round"/>`);
-      s.push(line('M20 36.6V41', 0.7));
-      s.push(`<circle cx="21.1" cy="38.1" r="0.5" fill="${INK}"/><circle cx="21.1" cy="40" r="0.5" fill="${INK}"/>`);
+    case 'jersey':
+      s.push(body(f.knit), neckSkin(), `<path d="M16.2 29.3L20 35l3.8-5.7q-3.8 1.6-7.6 0z" fill="${f.shirt}" stroke="${INK}" stroke-width="0.8" stroke-linejoin="round"/>`, collar(f.shirt));
+      if (f.sex === 'h') s.push(`<path d="M19.2 31.2h1.6l.3.9-.5.6.6 2.4-1.2 1-1.2-1 .6-2.4-.5-.6z" fill="${f.tie}" stroke="${INK}" stroke-width="0.6"/>`);
+      s.push(line('M8.5 39.6q11.5 1.8 23 0', 0.5, 'opacity="0.35"'));
       break;
-    case 'bata':
-      s.push(body(f.cloth));
-      s.push(neckSkin());
-      s.push(`<path d="M16.6 29.4L20 35.6l3.4-6.2q-3.4 1.6-6.8 0z" fill="${f.under === '#e9dfcc' ? '#5e7fa3' : f.under}" stroke="${INK}" stroke-width="0.8" stroke-linejoin="round"/>`);
-      s.push(line('M16.6 29.4l-1.4 3.4 2.6 1.2M23.4 29.4l1.4 3.4-2.6 1.2M20 35.6V41', 0.75));
-      s.push(line('M25.6 36.2h3.4', 0.7));
-      if (f.cloth === '#f4f4f2') s.push('<path d="M26.6 36.1v-1.6" stroke="#2f4a66" stroke-width="0.9" stroke-linecap="round"/>');
+    case 'cuello':
+      s.push(body(f.suit), neckSkin(), `<path d="M16.1 26.6h7.8v4.8c-1.6 1.2-6.2 1.2-7.8 0z" fill="${f.knit}" stroke="${INK}" stroke-width="0.9"/>`, `<path d="M16 30.6c1.4 1 6.6 1 8 0L20 41z" fill="${f.knit}" stroke="${INK}" stroke-width="0.8"/>`, jacket(f.suit, 34.8));
       break;
-    case 'mono':
-      s.push(body(f.cloth));
-      s.push(neckSkin());
-      s.push(collar(darker(f.cloth, 0.9)));
-      s.push(line('M20 31.2v9.8', 0.8));
-      s.push(`<path d="M24.4 34.6h3.6v2.6h-3.6z" fill="${darker(f.cloth, 0.88)}" stroke="${INK}" stroke-width="0.6"/>`);
+    case 'blusa':
+      s.push(body(f.shirt === '#f4f5f7' ? f.suit : f.shirt), neckSkin(), line('M15.6 29.7q4.4 3 8.8 0', 0.9));
+      s.push(`<path d="M16.4 31.2q3.6 2.6 7.2 0" fill="none" stroke="#f6f2ea" stroke-width="0.9" stroke-dasharray="0.2 1.5" stroke-linecap="round"/>`);
       break;
-    default: // camiseta
-      s.push(body(f.cloth));
-      s.push(neckSkin());
-      s.push(line('M15.8 29.7q4.2 2.6 8.4 0', 0.9));
+    default: // blazer (mujer): americana sobre blusa
+      s.push(body(f.shirt), neckSkin(), `<path d="M16.6 29.4q3.4 2.8 6.8 0" fill="none" stroke="${INK}" stroke-width="0.8"/>`, jacket(f.suit, 34.6));
   }
   return s.join('');
 }
@@ -223,16 +151,16 @@ export function faceSvg(f, uid) {
     if (f.style === 'recogido') s.push(`<circle cx="29.2" cy="22.8" r="3.2" fill="${f.hair}" ${hairStroke}/>`);
     if (f.style === 'permanente') s.push(`<g fill="${f.hair}" ${hairStroke}><circle cx="11.2" cy="15.6" r="3"/><circle cx="28.8" cy="15.6" r="3"/><circle cx="10.8" cy="20.2" r="2.6"/><circle cx="29.2" cy="20.2" r="2.6"/></g>`);
   }
-  s.push(clothes(f, uid));
+  s.push(clothes(f));
   // Orejas y cabeza
   s.push(`<circle cx="11.7" cy="19" r="2" fill="${f.skin}" stroke="${INK}" stroke-width="1"/><circle cx="28.3" cy="19" r="2" fill="${f.skin}" stroke="${INK}" stroke-width="1"/>`);
-  if (f.earrings) s.push(`<circle cx="11.6" cy="21.6" r="0.9" fill="#e8c46a" stroke="${INK}" stroke-width="0.5"/><circle cx="28.4" cy="21.6" r="0.9" fill="#e8c46a" stroke="${INK}" stroke-width="0.5"/>`);
+  if (f.earrings) s.push(`<circle cx="11.6" cy="21.6" r="0.9" fill="#f6f2ea" stroke="${INK}" stroke-width="0.5"/><circle cx="28.4" cy="21.6" r="0.9" fill="#f6f2ea" stroke="${INK}" stroke-width="0.5"/>`);
   s.push(`<ellipse cx="20" cy="18.2" rx="8.4" ry="9.8" fill="${f.skin}" stroke="${INK}" stroke-width="1.1"/>`);
   // Arrugas de la edad
   if (f.age === 'mayor' && !f.glasses) s.push(line('M13.4 18l-.8.4M13.4 19.1l-.8.1M26.6 18l.8.4M26.6 19.1l.8.1', 0.5, 'opacity="0.35"'));
   if (f.age === 'mayor') s.push(line('M17.2 12.6q2.8-.7 5.6 0', 0.5, 'opacity="0.3"'));
   // Barba (antes de la boca)
-  if (f.beard === 'barba') s.push(`<path d="M11.8 18.5c.2 7.5 3.8 10.4 8.2 10.4s8-2.9 8.2-10.4c-1.2 4.2-3.6 5.6-8.2 5.6s-7-1.4-8.2-5.6z" fill="${f.hair}" stroke="${INK}" stroke-width="1"/>`);
+  if (f.beard === 'barba') s.push(`<path d="M12.2 19.4c.4 6.4 3.8 8.8 7.8 8.8s7.4-2.4 7.8-8.8c-1.2 3.4-3.4 4.6-7.8 4.6s-6.6-1.2-7.8-4.6z" fill="${f.hair}" stroke="${INK}" stroke-width="0.9"/>`);
   if (f.beard === 'sombra') s.push(`<path d="M12.4 20c.8 5.6 3.6 7.6 7.6 7.6s6.8-2 7.6-7.6c-1.4 3-3.6 4-7.6 4s-6.2-1-7.6-4z" fill="${f.hair}" opacity="0.35"/>`);
   if (f.beard === 'perilla') s.push(`<path d="M17.8 25.2c.4 1.8 1.2 2.6 2.2 2.6s1.8-.8 2.2-2.6c-1.4.5-3 .5-4.4 0z" fill="${f.hair}" stroke="${INK}" stroke-width="0.7"/>`);
   // Pelo de arriba
@@ -241,8 +169,8 @@ export function faceSvg(f, uid) {
       corto: 'M11.4 17.5C10.6 10 14.6 7.2 20 7.2s9.4 2.8 8.6 10.3c-1.2-3.6-3.4-5.3-8.6-5.3s-7.4 1.7-8.6 5.3z',
       raya: 'M11.4 17.5C10.4 9.6 15 7 20.5 7.2c5.3.2 8.8 3 8.1 10.3-.9-3.2-2.6-4.8-5.6-5.4-2.7 1.6-6.6 1.5-9.6.6-1 1-1.6 2.6-2 4.8z',
       atras: 'M11.6 17.2C11 10 14.8 7.4 20 7.4s9 2.6 8.4 9.8c-1.4-3.8-4-4.6-8.4-4.6s-7 .8-8.4 4.6z',
-      entradas: 'M11.5 17.6c-.8-6 2.2-9.6 5.6-10.2 1.2 1.8 1.6 2.6 2.9 2.6s1.7-.8 2.9-2.6c3.4.6 6.4 4.2 5.6 10.2-1-3-2.6-4.6-4.6-5.2-1.3 1-2.6 1.4-3.9 1.4s-2.6-.4-3.9-1.4c-2 .6-3.6 2.2-4.6 5.2z',
-      tupe: 'M11.4 17.5C10.2 10.8 13.2 6.6 18.2 5.6c4-.8 8.4.4 9.8 3.6 1 2.4 1 5.2.6 8.3-1.2-3.4-3.6-5-7.8-5.2-3.4-.2-6.4 1.2-9.4 5.2z',
+      entradas: 'M11.6 16.8C10.9 10 14.8 7.2 20 7.2s9.1 2.8 8.4 9.6c-.6-2.2-1.4-3.6-2.6-4.4-1 1.4-2.6 2.4-5.8 2.6-3.2-.2-4.8-1.2-5.8-2.6-1.2.8-2 2.2-2.6 4.4z',
+      tupe: 'M11.4 17.4C10.6 10.4 13.8 6.8 19 6.4c4.4-.3 8.6 1.6 9.6 5 .5 1.8.4 3.8 0 6-1.4-3.4-3.8-5-8-5.2-3.6-.2-6.6 1.4-9.2 5.2z',
       flequillo: 'M11.4 17C10.8 10 14.6 7.2 20 7.2s9.2 2.8 8.6 9.8c-.6-1.6-1.4-2.6-2.4-3.2l-1 1.8-1.4-2-1.4 2-1.4-2-1.4 2-1.4-2-1.4 1.8-1-1.8c-1.4.6-2.4 1.8-3.2 3.4z',
       rapado: 'M11.8 16.5C11.6 10.4 15 8.2 20 8.2s8.4 2.2 8.2 8.3c-1.4-2.6-3.8-3.8-8.2-3.8s-6.8 1.2-8.2 3.8z',
     }[f.style];
@@ -250,10 +178,6 @@ export function faceSvg(f, uid) {
     else if (f.style === 'rizado') s.push(`<g fill="${f.hair}" ${hairStroke}><circle cx="13.5" cy="12" r="3.2"/><circle cx="17.5" cy="9.4" r="3.4"/><circle cx="22.5" cy="9.4" r="3.4"/><circle cx="26.5" cy="12" r="3.2"/><circle cx="12" cy="15.6" r="2.4"/><circle cx="28" cy="15.6" r="2.4"/></g>`);
     else if (top) s.push(`<path d="${top}" fill="${f.hair}" ${hairStroke}${f.style === 'rapado' ? ' opacity="0.85"' : ''}/>`);
     if (f.style === 'atras') s.push(line('M16.4 9.6q3.6-1 7.2 0M15.6 11.2q4.4-1 8.8 0', 0.5, 'opacity="0.45"'));
-    if (f.cap) {
-      s.push(`<path d="M11.2 15.4C11 9.4 14.8 6.8 20 6.8s9 2.6 8.8 8.6z" fill="${f.under}" stroke="${INK}" stroke-width="1"/>`);
-      s.push(`<path d="M11 15.2c3.4-1.6 14.6-1.6 18 0 .4 1.4-.3 2-1.2 1.8-4.8-1-10.8-1-15.6 0-.9.2-1.6-.4-1.2-1.8z" fill="${darker(f.under, 0.8)}" stroke="${INK}" stroke-width="0.9"/>`);
-    }
   } else {
     if (f.style === 'mono') s.push(`<circle cx="20" cy="6" r="3.8" fill="${f.hair}" ${hairStroke}/>`);
     if (f.style === 'flequillo') s.push(`<path d="M11.4 17.6C10.6 10 14.6 7.2 20 7.2s9.4 2.8 8.6 10.4c-.3-1.2-.7-2.2-1.2-3H12.6c-.5.8-.9 1.8-1.2 3z" fill="${f.hair}" ${hairStroke}/>`);
@@ -301,7 +225,7 @@ export function pinWithFace(c, { color = '#e2546a', badge = null } = {}) {
   const uid = `p${counter}`;
   const badges = {
     check: '<circle cx="35" cy="6.5" r="6" fill="#174431" stroke="#fff" stroke-width="1.6"/><path d="M32.2 6.6l2 2 3.6-4" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
-    '?': '<circle cx="35" cy="6.5" r="6" fill="#87929d" stroke="#fff" stroke-width="1.6"/><text x="35" y="10" text-anchor="middle" font-family="Atkinson, sans-serif" font-size="9" font-weight="700" fill="#fff">?</text>',
+    '?': '<circle cx="35" cy="6.5" r="6" fill="#87929d" stroke="#fff" stroke-width="1.6"/><text x="35" y="10" text-anchor="middle" font-family="Figtree, sans-serif" font-size="9" font-weight="700" fill="#fff">?</text>',
   };
   return `<svg viewBox="0 0 42 54" aria-hidden="true">`
     + `<path d="M21 2C11 2 3 10 3 20c0 12.6 18 31.6 18 31.6S39 32.6 39 20C39 10 31 2 21 2z" fill="${color}" stroke="#fff" stroke-width="2.2"/>`

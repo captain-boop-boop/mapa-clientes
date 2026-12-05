@@ -102,7 +102,7 @@ export default function clientView(ctx) {
     body.append(h('section', h('div.actions',
       c.telefono && !pc ? h('a.action', { href: telHref(c.telefono), ...phoneAttrs(c, c.telefono) }, icon('phone'), 'Llamar') : null,
       c.telefono && !pc && isMobileES(c.telefono) ? h('a.action', { href: whatsappHref(c.telefono), target: '_blank', rel: 'noopener', ...phoneAttrs(c, c.telefono) }, icon('message-circle'), 'WhatsApp') : null,
-      hasLocation(c) ? h('a.action', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
+      hasLocation(c) ? h(pc ? 'a.action' : 'a.action.primary', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
       h('button.action' + (routed ? '.on' : ''), {
         type: 'button',
         onclick: () => {
@@ -128,7 +128,7 @@ export default function clientView(ctx) {
 
     // En el móvil todo se cambia desde "Editar contacto"
     if (!pc) {
-      body.append(h('section', h('button.btn.btn-primary.btn-block', { style: { minHeight: '3.8rem' }, onclick: () => navigate(`#/cliente/${c.id}/editar`) }, icon('pencil'), 'Editar contacto')));
+      body.append(h('section', h('button.btn.btn-block.btn-edit', { style: { minHeight: '3.8rem' }, onclick: () => navigate(`#/cliente/${c.id}/editar`) }, icon('pencil'), 'Editar contacto')));
     }
 
     // Posición

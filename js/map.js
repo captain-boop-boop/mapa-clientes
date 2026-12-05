@@ -51,7 +51,7 @@ function pinHtml(color, inner) {
   return `<svg viewBox="0 0 34 44"><path d="${PIN_PATH}" fill="${color}" stroke="#fff" stroke-width="2.2"/>${inner}</svg>`;
 }
 const INNER_DOT = '<circle cx="17" cy="16.5" r="5.6" fill="#fff"/>';
-const INNER_Q = '<text x="17" y="22.5" text-anchor="middle" font-family="Atkinson, sans-serif" font-size="17" font-weight="700" fill="#fff">?</text>';
+const INNER_Q = '<text x="17" y="22.5" text-anchor="middle" font-family="Figtree, sans-serif" font-size="17" font-weight="700" fill="#fff">?</text>';
 const INNER_CHECK = '<path d="M11 17l4 4 8-8.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>';
 
 function clientIcon(c) {

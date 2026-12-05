@@ -139,14 +139,14 @@ export default function mapView(ctx) {
       h('div.sheet-grip'),
       h('div.sheet-head',
         avatarEl(c, 52, dotClass(c) || ''),
-        h('h2', c.nombre),
+        h('div.sheet-title', h('h2', c.nombre), c.contacto ? h('div.sheet-who', c.contacto) : null),
         h('button.btn.btn-icon.small.btn-ghost', { 'aria-label': 'Cerrar', onclick: () => select(null) }, icon('x'))),
-      addressLine(c) ? h('div.meta', addressLine(c)) : null,
-      h('div.meta', [Number.isFinite(d) ? `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche` : null, lv ? 'visitado ' + formatRelative(lv) : null].filter(Boolean).join('. ')),
+      addressLine(c) ? h('div.meta.addr', addressLine(c)) : null,
+      h('div.meta', [Number.isFinite(d) ? `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche` : null, lv ? 'Visitado ' + formatRelative(lv) : null].filter(Boolean).join('. ')),
       isApprox(c) ? h('div.warn', icon('triangle-alert'), 'Posición aproximada') : null,
       h('div.actions', { style: { marginTop: '0.9rem' } },
         c.telefono ? h('a.action', { href: telHref(c.telefono), ...phoneAttrs(c, c.telefono) }, icon('phone'), 'Llamar') : null,
-        hasLocation(c) ? h('a.action', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
+        hasLocation(c) ? h('a.action.primary', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
         h('button.action' + (routed ? '.on' : ''), {
           type: 'button',
           onclick: () => {

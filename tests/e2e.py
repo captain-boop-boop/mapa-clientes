@@ -94,6 +94,7 @@ def parse_coords(path):
 
 
 # GitHub falso compartido por todos los "aparatos" de una prueba
+FAILS = []
 GH = {'file': None, 'sha': None, 'n': 0, 'puts': 0, 'token': 'github_pat_PRUEBA123', 'private': True, 'down': False, 'history': []}
 GH_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag',
            'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match, Accept',
@@ -255,6 +256,10 @@ class App:
         self.page.wait_for_timeout(400)
 
     def shot(self, name):
+        bad = self.page.evaluate(r"() => (document.body.innerText.match(/\b(null|undefined|NaN)\b/) || [''])[0]")
+        if bad:
+            print('  ✗ se ve «%s» en la pantalla %s' % (bad, name))
+            FAILS.append('texto %s en %s' % (bad, name))
         self.page.wait_for_timeout(350)
         path = os.path.join(OUT, name + '.png')
         self.page.screenshot(path=path)
@@ -1184,5 +1189,6 @@ if __name__ == '__main__':
                     print('  ✗', n, ':', e)
     finally:
         server.terminate()
+    failed += FAILS
     print('FALLOS: ' + ', '.join(failed) if failed else 'TODO OK')
     sys.exit(1 if failed else 0)

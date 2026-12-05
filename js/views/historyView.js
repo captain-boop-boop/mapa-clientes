@@ -7,7 +7,7 @@ import { state } from '../store.js';
 import { navigate } from '../app.js';
 import { header } from './common.js';
 import * as sync from '../sync.js';
-import { diffVersions, restoreClients, deviceOf } from '../history.js';
+import { diffVersions, restoreClients, deviceText } from '../history.js';
 
 const PAGE = 20;
 const dayFmt = new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -148,11 +148,11 @@ export default function historyView() {
         list = h('ol.hist-list');
         body.append(list);
       }
-      const dev = deviceOf(v.mensaje);
+      const dev = deviceText(v.mensaje);
       list.append(h('li.hist-item' + (idx === 0 ? '.now' : ''),
         h('div.hist-head',
           h('span.hist-time', timeFmt.format(new Date(v.fecha))),
-          h('span.hist-dev', dev ? `desde el ${dev}` : ''),
+          h('span.hist-dev', dev),
           idx === 0 ? h('span.tag', 'Así está ahora') : null),
         changeList(v),
         idx === 0 || !v.data ? null : h('button.btn.btn-small', { type: 'button', onclick: () => restore(v) }, icon('rotate-ccw'), 'Volver a como estaba aquí')));

@@ -176,6 +176,15 @@ export function syncView(ctx) {
             type: 'button',
             onclick: () => { showQr = 'text'; render(); },
           }, icon('qr-code'), `Mostrar código para ${otro()}`)),
+      !isDesktop() ? null : h('section',
+        h('h2.section-title', 'Código de recuperación'),
+        h('p.hint', 'Para Samuel. Guárdalo en tu gestor de contraseñas. Con él se pueden recuperar los datos si se pierden los aparatos, y volver atrás si hace falta. No se lo des a nadie más.'),
+        h('button.btn.btn-block', {
+          type: 'button',
+          onclick: async () => {
+            try { await navigator.clipboard.writeText(text); toast('Código copiado. Guárdalo en un sitio seguro y no lo mandes a nadie.'); } catch (e) { toast('No se ha podido copiar.'); }
+          },
+        }, icon('key-round'), 'Copiar el código de recuperación')),
       h('section',
         h('details',
           h('summary', { style: { cursor: 'pointer', fontWeight: 700, minHeight: '3rem', display: 'flex', alignItems: 'center' } }, 'Más opciones'),

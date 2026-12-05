@@ -46,10 +46,10 @@ export default function listView(ctx) {
 
   function render() {
     clear(chips);
-    chips.append(
-      isDesktop() ? '' : sortChip('cerca', 'Más cerca'),
+    chips.append(...[
+      isDesktop() ? null : sortChip('cerca', 'Más cerca'),
       sortChip('nombre', 'De la A a la Z'),
-      anyVisits() ? sortChip('visita', 'Hace más que no voy') : null);
+      anyVisits() ? sortChip('visita', 'Hace más que no voy') : null].filter(Boolean));
     const nRev = isDesktop() && !onlyBad ? reviewClients().length : 0;
     if (nRev) {
       chips.append(h('button.chip.review', { type: 'button', onclick: () => navigate('#/revisar') }, icon('file-spreadsheet'), `Por revisar (${nRev})`));

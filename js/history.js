@@ -113,3 +113,9 @@ export function deviceOf(message) {
   const m = /\(([^)]+)\)\s*$/.exec(message || '');
   return m ? m[1] : '';
 }
+// Cómo se cuenta en pantalla: «desde el móvil», «desde el ordenador» o lo que diga el mensaje
+export function deviceText(message) {
+  const d = deviceOf(message);
+  if (!d) return '';
+  return /^(móvil|ordenador|aparato)$/.test(d) ? `desde el ${d}` : d;
+}

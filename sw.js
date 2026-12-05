@@ -1,6 +1,6 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-05-4b9400b1';
+const VERSION = '2026-12-05-879ca7be';
 const APP_FILES = [
   "./",
   "css/app.css",
@@ -54,10 +54,14 @@ const APP_FILES = [
   "js/views/syncView.js",
   "js/views/tableView.js",
   "manifest.webmanifest",
-  "vendor/fonts/atkinson-hyperlegible-latin-400-normal.woff2",
-  "vendor/fonts/atkinson-hyperlegible-latin-700-normal.woff2",
-  "vendor/fonts/atkinson-hyperlegible-latin-ext-400-normal.woff2",
-  "vendor/fonts/atkinson-hyperlegible-latin-ext-700-normal.woff2",
+  "vendor/fonts/figtree-latin-400-normal.woff2",
+  "vendor/fonts/figtree-latin-600-normal.woff2",
+  "vendor/fonts/figtree-latin-700-normal.woff2",
+  "vendor/fonts/figtree-latin-800-normal.woff2",
+  "vendor/fonts/figtree-latin-ext-400-normal.woff2",
+  "vendor/fonts/figtree-latin-ext-600-normal.woff2",
+  "vendor/fonts/figtree-latin-ext-700-normal.woff2",
+  "vendor/fonts/figtree-latin-ext-800-normal.woff2",
   "vendor/leaflet/images/layers-2x.png",
   "vendor/leaflet/images/layers.png",
   "vendor/leaflet/images/marker-icon-2x.png",

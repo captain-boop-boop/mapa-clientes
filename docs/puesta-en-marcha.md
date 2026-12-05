@@ -32,7 +32,8 @@ Aquí la app guardará un único archivo cifrado (`mis-clientes.datos`). Sin la 
 2. **Más → Sincronizar con el móvil**.
 3. Repositorio: `captain-boop-boop/mapa-clientes-datos`. Pega la llave. **Activar la sincronización**.
 4. La app comprueba que el repositorio es privado y que la llave sirve, y sube los datos cifrados.
-5. **Más → Cargar el Excel** cuando lo tengas.
+5. **Copia el código de recuperación** (en esa misma pantalla, abajo) y guárdalo en tu gestor de contraseñas. Es lo único que permite recuperar los datos si se pierden el móvil y el ordenador a la vez, porque la clave de cifrado solo vive en los aparatos. No lo compartas.
+6. **Más → Cargar el Excel** cuando lo tengas.
 
 ## 5. Instalar en el móvil de tu padre y enlazar
 
@@ -46,8 +47,25 @@ Si el móvil no puede escanear desde la app (móviles muy antiguos), en el orden
 
 Recomendado en el móvil: **Ajustes → Mi casa** (para empezar o acabar rutas en casa) y **Tamaño de la letra**.
 
+## Historial y volver atrás
+
+Cada vez que un aparato guarda cambios, GitHub guarda una versión completa (cifrada) en el repositorio privado. Hay dos formas de usarla:
+
+- **Desde la app**: Más (o Ajustes → Opciones avanzadas en el móvil) → **Historial de cambios**. Cada versión dice cuándo, desde qué aparato y qué cambió, y tiene «Volver a como estaba aquí».
+- **Sin la app, en una sesión con Claude**: con el código de recuperación y la herramienta `tools/datos.mjs`:
+
+  ```
+  export MISCLIENTES_CODIGO='MISCLIENTES1:...'
+  node tools/datos.mjs historial 20      # qué cambió en cada versión
+  node tools/datos.mjs clientes c3a1    # cómo estaba en una versión
+  node tools/datos.mjs volver c3a1      # dejarlo así (pide confirmar)
+  ```
+
+  Si la llave de GitHub ha caducado, crea otra y ponla en `MISCLIENTES_TOKEN`. Después de una sesión así, si quieres, crea una llave nueva y vuelve a activar (paso 4) para que la del código deje de valer.
+
 ## Si algo falla
 
 - **«No se está pasando al ordenador. Avisa a Samuel»**: la llave ha caducado o se ha borrado. Lo del móvil está a salvo. Crea otra llave (paso 3) y, en el ordenador, desenlaza y vuelve a activar; luego vuelve a enlazar el móvil (paso 5). Al enlazar, lo de cada aparato se junta sin perder nada.
 - **El móvil se ha perdido o cambiado**: instala en el nuevo y enlaza (paso 5). Los datos vuelven desde el ordenador.
+- **Se han perdido el móvil y el ordenador**: en el aparato nuevo abre `https://captain-boop-boop.github.io/mapa-clientes/#/enlazar?d=` seguido del código de recuperación sin el `MISCLIENTES1:` del principio, y toca «Sí, enlazar». Los datos bajan de GitHub. Si no te aclaras, pídeselo a Claude con el código.
 - **Quieres empezar de cero en GitHub**: al activar con un repositorio que ya tiene datos, la app pregunta si empezar de nuevo. Lo anterior queda en el historial de GitHub.
