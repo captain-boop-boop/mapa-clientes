@@ -59,7 +59,7 @@ function clientIcon(c) {
   let html;
   if (today) html = pinHtml('#6c5b7b', INNER_CHECK);
   else if (approx) html = pinHtml('#87929d', INNER_Q);
-  else html = pinHtml('#c06c84', INNER_DOT);
+  else html = pinHtml('#e2546a', INNER_DOT);
   return L.divIcon({ html, className: 'pin', iconSize: [34, 44], iconAnchor: [17, 43], tooltipAnchor: [14, -27] });
 }
 

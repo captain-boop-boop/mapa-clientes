@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Mis Clientes</title>
   <meta name="description" content="Clientes en el mapa, rutas de visitas y notas.">
-  <meta name="theme-color" content="#213A50">
+  <meta name="theme-color" content="#0F1A24">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png" sizes="192x192">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -18,12 +18,13 @@
   <link rel="preload" as="image" href="img/papa.webp">
 </head>
 <body class="layout-map">
-  <!-- Bienvenida: círculos que crecen y su cara saludando. Se salta tocando. -->
+  <!-- Bienvenida: círculos que crecen, su cara saludando y el iris de los dibujos. Se salta tocando. -->
   <div id="splash" role="img" aria-label="Mis Clientes">
     <div class="sp-rings" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
     <div class="sp-face" aria-hidden="true">
       <img class="sp-bust" src="img/papa.webp" alt="" width="400" height="470">
     </div>
+    <i class="sp-iris" aria-hidden="true"></i>
   </div>
   <script src="js/splash.js"></script>
   <div id="app">
