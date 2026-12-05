@@ -54,7 +54,7 @@ function pasteLinkBlock(onDone) {
     onclick: async () => {
       const raw = ta.value.trim();
       const m = raw.match(/[?&]d=([A-Za-z0-9_-]+)/);
-      const p = parsePairing(m ? m[1] : raw);
+      const p = parsePairing(m ? m[1] : raw.replace(sync.QR_PREFIX, ''));
       if (!p) { msg.hidden = false; msg.textContent = 'Ese enlace no es de Mis Clientes o está cortado.'; return; }
       btn.disabled = true;
       msg.hidden = true;
@@ -104,7 +104,7 @@ export function syncView(ctx) {
             await sync.setup({ repo: repo.value, token: token.value }, { overwrite: true });
           }
           token.value = '';
-          showQr = true;
+          showQr = 'text';
           toast('Sincronización activada');
           render();
         } catch (e) {
@@ -129,6 +129,7 @@ export function syncView(ctx) {
 
   function linkedBlock() {
     const url = sync.pairingUrl();
+    const text = sync.pairingText();
     return [
       h('section',
         h('button.btn.btn-block', {
@@ -145,16 +146,35 @@ export function syncView(ctx) {
         h('h2.section-title', 'Enlazar otro aparato'),
         showQr
           ? h('div.qr-box',
-            h('div.qr', { dataset: { url } }, qrSvg(url)),
-            h('ol.qr-steps',
-              h('li', `Abre la cámara ${delOtro()}.`),
-              h('li', 'Apunta a este código y toca el enlace que aparece.'),
-              h('li', 'En la app que se abre, toca «Sí, enlazar».')),
+            showQr === 'url'
+              ? h('div.qr', { dataset: { url } }, qrSvg(url))
+              : h('div.qr', { dataset: { text } }, qrSvg(text)),
+            showQr === 'url'
+              ? h('ol.qr-steps',
+                h('li', `Abre la cámara ${delOtro()}.`),
+                h('li', 'Apunta a este código y toca el enlace que aparece.'),
+                h('li', 'En la app que se abre, toca «Sí, enlazar».'))
+              : h('ol.qr-steps',
+                h('li', `En ${otro()}, abre Mis Clientes y entra en ${isDesktop() ? 'Ajustes (la rueda), Sincronizar con el ordenador' : 'Más, Sincronizar con el móvil'}.`),
+                h('li', 'Pulsa «Escanear el código» y apunta a este código.'),
+                h('li', 'Toca «Sí, enlazar».')),
             h('p.hint', 'Este código da acceso a los datos: no le hagas foto ni lo mandes a nadie.'),
+            showQr === 'url' ? null : h('button.btn.btn-ghost.btn-block', {
+              type: 'button',
+              onclick: async () => {
+                const ok = await confirmDialog({
+                  title: '¿Usar el código con enlace?',
+                  text: 'Solo si el otro aparato no puede escanear desde la app. Ese enlace queda guardado en el historial del navegador del otro aparato, que es menos seguro.',
+                  ok: 'Sí, mostrarlo',
+                  cancel: 'No',
+                });
+                if (ok) { showQr = 'url'; render(); }
+              },
+            }, 'El otro aparato no puede escanearlo'),
             h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: () => { showQr = false; render(); } }, 'Ocultar el código'))
           : h('button.btn.btn-primary.btn-block', {
             type: 'button',
-            onclick: () => { showQr = true; render(); },
+            onclick: () => { showQr = 'text'; render(); },
           }, icon('qr-code'), `Mostrar código para ${otro()}`)),
       h('section',
         h('details',
@@ -202,9 +222,10 @@ export function syncView(ctx) {
             : h('section',
               h('h2.section-title', 'Cómo enlazar este móvil'),
               h('ol.qr-steps',
-                h('li', 'En el ordenador, abre Mis Clientes y ve a Más, Sincronizar.'),
-                h('li', 'Con la cámara del móvil, apunta al código que sale y toca el enlace.'),
-                h('li', 'Toca «Sí, enlazar».'))),
+                h('li', 'En el ordenador, abre Mis Clientes y ve a Más, Sincronizar, «Mostrar código para el móvil».'),
+                h('li', 'Aquí, pulsa «Escanear el código» y apunta al código del ordenador.'),
+                h('li', 'Toca «Sí, enlazar».')),
+              h('button.btn.btn-primary.btn-block', { type: 'button', style: { marginTop: '1rem', minHeight: '3.6rem' }, onclick: () => navigate('#/escanear') }, icon('camera'), 'Escanear el código')),
           h('section', pasteLinkBlock(render)),
         ]));
   }
@@ -216,6 +237,7 @@ export function syncView(ctx) {
 
 // Se guarda aquí el código del enlace y se quita de la barra de direcciones
 let pendingPairing = null;
+function setPendingPairing(d) { pendingPairing = d; }
 
 export function pairView(ctx) {
   if (ctx.params.d) {
@@ -277,4 +299,78 @@ export function pairView(ctx) {
 
   ask();
   return { el, layout: 'panel' };
+}
+
+// Escanear el código QR desde dentro de la app (cámara + lector del propio móvil)
+export function scanView(ctx) {
+  const el = h('div.view');
+  const body = h('div.view-body');
+  const video = h('video.scan-video', { playsinline: true, muted: true, autoplay: true });
+  video.setAttribute('playsinline', '');
+  let stream = null;
+  let timer = null;
+  let stopped = false;
+
+  function stop() {
+    stopped = true;
+    clearInterval(timer);
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+  }
+
+  function fail(title, text) {
+    stop();
+    clear(body);
+    body.append(h('div.empty', icon('triangle-alert'), h('h2', title), h('p', text),
+      h('div.stack',
+        h('button.btn.btn-primary.btn-block', { type: 'button', onclick: () => navigate('#/sincronizar', { replace: true }) }, 'Volver'))));
+  }
+
+  async function startScan() {
+    if (!('BarcodeDetector' in window)) {
+      fail('Este móvil no puede leer el código desde la app', 'En el ordenador, pulsa «El otro aparato no puede escanearlo» y lee el código con la cámara normal del móvil.');
+      return;
+    }
+    let detector;
+    try {
+      const formats = await window.BarcodeDetector.getSupportedFormats();
+      if (!formats.includes('qr_code')) throw new Error('sin qr');
+      detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+    } catch (e) {
+      fail('Este móvil no puede leer el código desde la app', 'En el ordenador, pulsa «El otro aparato no puede escanearlo» y lee el código con la cámara normal del móvil.');
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    } catch (e) {
+      fail('No se puede usar la cámara', 'Hay que darle permiso a la app para usar la cámara. Vuelve a intentarlo y pulsa «Permitir».');
+      return;
+    }
+    if (stopped) { stop(); return; }
+    video.srcObject = stream;
+    try { await video.play(); } catch (e) { /* algunos móviles empiezan solos */ }
+    timer = setInterval(async () => {
+      if (stopped || video.readyState < 2) return;
+      try {
+        const found = await detector.detect(video);
+        for (const f of found) {
+          const raw = String(f.rawValue || '');
+          const d = raw.startsWith(sync.QR_PREFIX) ? raw.slice(sync.QR_PREFIX.length) : (raw.match(/[?&]d=([A-Za-z0-9_-]+)/) || [])[1];
+          if (d && parsePairing(d)) {
+            stop();
+            setPendingPairing(d);
+            navigate('#/enlazar', { replace: true });
+            return;
+          }
+        }
+      } catch (e) { /* se sigue intentando */ }
+    }, 300);
+  }
+
+  el.append(header('Escanear el código', { back: true, backTo: '#/sincronizar' }), body);
+  body.append(
+    h('div.scan-box', video, h('div.scan-frame', { 'aria-hidden': 'true' })),
+    h('p.hint', { style: { marginTop: '1rem', textAlign: 'center' } }, `Apunta al código que sale en la pantalla ${delOtro()}.`));
+  startScan();
+  return { el, layout: 'panel', cleanup: stop };
 }

@@ -16,7 +16,7 @@ import pickStopsView from './views/pickStopsView.js';
 import moreView from './views/moreView.js';
 import importView from './views/importView.js';
 import { trashView, unlocatedView, homeView, helpView, demoView } from './views/extraViews.js';
-import { syncView, pairView } from './views/syncView.js';
+import { syncView, pairView, scanView } from './views/syncView.js';
 import reviewView from './views/reviewView.js';
 import * as sync from './sync.js';
 
@@ -39,6 +39,7 @@ const ROUTES = [
   [/^sincronizar$/, syncView],
   [/^revisar$/, reviewView],
   [/^enlazar$/, pairView],
+  [/^escanear$/, scanView],
 ];
 
 // Móvil: Mapa, el + en el centro y Clientes. Ordenador: Clientes, Ruta y Más.
@@ -68,7 +69,7 @@ function tabFor(path) {
   if (path === 'nuevo') return wide ? 'clientes' : 'nuevo';
   if (path.startsWith('ruta')) return wide ? 'ruta' : 'mapa';
   if (path.startsWith('cliente') || path === 'clientes' || path === 'sin-ubicar' || path === 'revisar') return 'clientes';
-  if (['mas', 'importar', 'papelera', 'casa', 'ayuda', 'enlazar', 'sincronizar'].includes(path)) return wide ? 'mas' : null;
+  if (['mas', 'importar', 'papelera', 'casa', 'ayuda', 'enlazar', 'sincronizar', 'escanear'].includes(path)) return wide ? 'mas' : null;
   return wide ? 'clientes' : 'mapa';
 }
 

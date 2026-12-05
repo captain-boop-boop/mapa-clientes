@@ -195,6 +195,13 @@ export async function unlink() {
 }
 
 // Enlace que lleva el código QR. La parte tras # no sale nunca del aparato hacia la web.
+// Lo que lleva el código QR normal: solo texto, no un enlace. Se lee desde dentro
+// de la app, así la llave no pasa por el historial del navegador.
+export const QR_PREFIX = 'MISCLIENTES1:';
+export function pairingText() {
+  return cfg ? QR_PREFIX + pairingPayload(cfg) : null;
+}
+
 export function pairingUrl() {
   if (!cfg) return null;
   const base = location.origin + location.pathname;

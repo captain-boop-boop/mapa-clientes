@@ -764,21 +764,50 @@ def scenario_sync(pw):
     check(GH['file'] is not None and GH['puts'] >= 1, 'sube los datos a GitHub')
     check('Bar El Cruce' not in GH['file'] and 'Getafe' not in GH['file'], 'en GitHub no hay nada legible (cifrado)')
     pc.shot('61-sincronizar-qr')
-    url = pc.page.get_attribute('.qr', 'data-url')
-    check(url.startswith(BASE) and '#/enlazar?d=' in url, 'el código QR lleva el enlace de la app')
-    check(GH['token'] not in url, 'el enlace no lleva la llave a la vista')
+    qr_text = pc.page.get_attribute('.qr', 'data-text')
+    check(qr_text.startswith('MISCLIENTES1:') and 'http' not in qr_text, 'el código QR es solo texto (no un enlace que quede en el historial)')
+    check(GH['token'] not in qr_text, 'el código no lleva la llave a la vista')
 
-    # Móvil: tiene un cliente propio de antes, escanea el código
+    # Plan B: código con enlace para móviles que no pueden escanear desde la app
+    pc.click_text('El otro aparato no puede escanearlo')
+    pc.page.locator('.modal .btn-primary').click()
+    pc.page.wait_for_timeout(300)
+    url = pc.page.get_attribute('.qr', 'data-url')
+    check(url.startswith(BASE) and '#/enlazar?d=' in url, 'plan B: código con el enlace de la app')
+    viejo = App(pw)
+    viejo.open('#/mapa')
+    viejo.page.goto(url)
+    viejo.page.wait_for_timeout(500)
+    check('d=' not in viejo.page.url, 'plan B: quita el código de la barra de direcciones')
+    check(viejo.page.get_by_text('Sí, enlazar').count() == 1, 'plan B: pregunta antes de enlazar')
+    viejo.close()
+
+    # Móvil: tiene un cliente propio de antes y escanea el código desde la app
     movil = App(pw)
+    movil.page.add_init_script("""
+      window.__fakeQR = null;
+      window.BarcodeDetector = class { static async getSupportedFormats() { return ['qr_code']; }
+        async detect() { return window.__fakeQR ? [{ rawValue: window.__fakeQR }] : []; } };
+      navigator.mediaDevices.getUserMedia = async () => {
+        const c = document.createElement('canvas'); c.width = 320; c.height = 240;
+        const g = c.getContext('2d'); setInterval(() => { g.fillStyle = '#' + Math.floor(Math.random() * 4095).toString(16); g.fillRect(0, 0, 320, 240); }, 100);
+        return c.captureStream(10);
+      };
+    """)
     movil.open('#/mapa')
     movil.page.evaluate("() => window.__app.store.addClient({nombre: 'Cliente del móvil', poblacion: 'Parla'}, {lat: 40.237, lng: -3.767})")
-    movil.page.goto(url)
-    movil.page.wait_for_timeout(500)
-    movil.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
-    check('d=' not in movil.page.url, 'quita el código de la barra de direcciones')
+    movil.page.goto(BASE + '#/sincronizar')
+    movil.page.wait_for_timeout(400)
+    movil.shot('62a-movil-sin-enlazar')
+    movil.page.get_by_role('button', name='Escanear el código').click()
+    movil.page.wait_for_timeout(800)
+    movil.shot('62b-escanear')
+    movil.page.evaluate(f"() => {{ window.__fakeQR = {json.dumps(qr_text)}; }}")
+    movil.page.wait_for_selector('button:has-text("Sí, enlazar")', timeout=5000)
+    check('#/enlazar' in movil.page.url and 'd=' not in movil.page.url, 'al leer el código pasa a enlazar sin poner la llave en la dirección')
     movil.shot('62-enlazar-pregunta')
-    movil.click_text('Sí, enlazar')
-    movil.page.wait_for_selector('text=Listo', timeout=8000)
+    movil.page.get_by_role('button', name='Sí, enlazar').click()
+    movil.page.wait_for_selector('h2:has-text("Listo")', timeout=8000)
     movil.shot('63-enlazar-listo')
     st = movil.state()
     activos = [c for c in st['clients'].values() if not c.get('borrado')]

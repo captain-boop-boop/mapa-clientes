@@ -745,3 +745,8 @@ input[type='search']::-webkit-search-cancel-button, input[type='search']::-webki
   #toast-root { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 4.6rem); }
   html[data-tabs='off'] #toast-root { bottom: auto; }
 }
+
+/* Escanear el código */
+.scan-box { position: relative; width: min(22rem, 100%); aspect-ratio: 3 / 4; margin: 0 auto; border-radius: 1rem; overflow: hidden; background: #000; }
+.scan-video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scan-frame { position: absolute; inset: 18% 12%; border: 3px solid var(--peach); border-radius: 1rem; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); }
