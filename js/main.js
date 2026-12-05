@@ -81,6 +81,8 @@ function renderTabs(active) {
   const n = state.route.stops.length;
   const tabs = isWide() ? TABS_PC : TABS_MOVIL;
   nav.className = isWide() ? 'pc' : 'movil';
+  // El + solo sobresale en Mapa y Clientes; en las demás pantallas va más bajo para no tapar botones
+  nav.dataset.raised = active === 'mapa' || active === 'clientes' ? 'si' : 'no';
   for (const t of tabs) {
     if (t.central) {
       nav.appendChild(h('div.tab-central',

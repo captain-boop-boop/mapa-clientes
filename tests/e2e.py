@@ -732,6 +732,18 @@ def scenario_extra(pw):
     app.page.mouse.click(box['x'] + box['width'] * 0.5, box['y'] + box['height'] * 0.5, button='right')
     app.page.wait_for_timeout(700)
     check('#/nuevo' not in app.page.url, 'dejar el dedo pulsado en el mapa no crea clientes (solo el botón +)')
+    # La app abierta dos veces (instalada y en una pestaña): lo de una llega a la otra sin pisarse
+    p2 = app.ctx.new_page()
+    p2.goto(BASE + '#/clientes')
+    p2.wait_for_selector('#tabs .tab', state='attached')
+    p2.wait_for_timeout(500)
+    p2.evaluate("() => window.__app.store.addClient({nombre: 'Desde la otra ventana', poblacion: 'Getafe'}, {lat: 40.3, lng: -3.73})")
+    app.page.evaluate("() => window.__app.store.addClient({nombre: 'Desde esta ventana', poblacion: 'Parla'}, {lat: 40.24, lng: -3.77})")
+    app.page.wait_for_timeout(1500)
+    n1 = {c['nombre'] for c in app.state()['clients'].values()}
+    n2 = {c['nombre'] for c in p2.evaluate('() => JSON.parse(JSON.stringify(window.__app.state))')['clients'].values()}
+    check({'Desde la otra ventana', 'Desde esta ventana'} <= n1 and {'Desde la otra ventana', 'Desde esta ventana'} <= n2, 'dos ventanas abiertas a la vez se unen sin perder nada')
+    p2.close()
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 

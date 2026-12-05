@@ -773,3 +773,7 @@ table.grid-table tbody tr:hover td, table.grid-table tbody tr:focus td { backgro
 table.grid-table td.name { position: sticky; left: 0; background: var(--page); z-index: 1; font-weight: 700; box-shadow: 1px 0 0 var(--line); }
 table.grid-table tbody tr:nth-child(even) td.name { background: #304f6b; }
 table.grid-table thead th.name { position: sticky; left: 0; z-index: 3; background: var(--bar); }
+
+#tabs[data-raised='no'] .tab-add { margin-top: -0.9rem; width: 3.5rem; height: 3.5rem; border-width: 0.22rem; }
+.menu-item .tag { white-space: nowrap; flex: none; }
+html[data-font='muy-grande'] .menu-item .tag { font-size: 0.72rem; }
