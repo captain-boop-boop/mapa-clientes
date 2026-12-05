@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { join, relative } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
-const include = ['index.html', 'manifest.webmanifest', 'css', 'js', 'vendor', 'icons', 'img'];
+const include = ['index.html', 'geo-frame.html', 'manifest.webmanifest', 'css', 'js', 'vendor', 'icons', 'img'];
 const skip = (p) => /\.(map|md|txt)$/.test(p) || p.includes('LICENSE') || p.endsWith('.svg') && p.startsWith('icons');
 
 function walk(p, out) {

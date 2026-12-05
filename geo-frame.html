@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <!-- Caja aislada para el buscador de direcciones de CartoCiudad (IGN).
+       Se abre con sandbox sin acceso al origen de la app: el código que llega de
+       CartoCiudad no puede leer los clientes, la llave ni nada de la app. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.cartociudad.es">
+  <title>Buscador</title>
+</head>
+<body>
+  <script src="js/geo-frame.js"></script>
+</body>
+</html>

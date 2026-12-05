@@ -36,43 +36,52 @@ export function parseNominatim(list) {
 
 // ---------- Llamadas (solo navegador) ----------
 
-let jsonpBusy = Promise.resolve();
 
-function jsonpOnce(url, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const name = 'cc_cb_' + Math.random().toString(36).slice(2);
-    const script = document.createElement('script');
-    let done = false;
-    const prevCallback = window.callback;
-    const cleanup = () => {
-      done = true;
-      // Si la respuesta llega tarde, que no dé error
-      window[name] = () => {};
-      window.callback = prevCallback;
-      script.remove();
-      clearTimeout(timer);
+// CartoCiudad solo responde en JSONP (código que se ejecuta). Para que ese código
+// no pueda tocar los datos de la app, se pide desde una caja aislada (iframe con
+// sandbox, sin acceso al origen de la app) que devuelve solo datos.
+let frame = null;
+let frameReady = null;
+const pending = new Map();
+
+function geoFrame() {
+  if (frameReady) return frameReady;
+  frameReady = new Promise((resolve, reject) => {
+    frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.setAttribute('tabindex', '-1');
+    frame.title = 'Buscador de direcciones';
+    frame.style.cssText = 'position:absolute;width:0;height:0;border:0;visibility:hidden';
+    const t = setTimeout(() => { frameReady = null; frame.remove(); reject(new Error('network')); }, 10000);
+    const onMsg = (ev) => {
+      if (!frame || ev.source !== frame.contentWindow || !ev.data) return;
+      if (ev.data.type === 'geo-ready') { clearTimeout(t); resolve(frame); }
+      if (ev.data.type === 'geo-result' && pending.has(ev.data.id)) {
+        const p = pending.get(ev.data.id);
+        pending.delete(ev.data.id);
+        if (ev.data.error) p.reject(new Error(ev.data.error)); else p.resolve(ev.data.data);
+      }
     };
-    const handler = (data) => { if (!done) { cleanup(); resolve(data); } };
-    window[name] = handler;
-    // Por si el servidor ignora el parámetro y usa siempre "callback"
-    window.callback = handler;
-    const timer = setTimeout(() => { if (!done) { cleanup(); reject(new Error('timeout')); } }, timeoutMs);
-    script.onerror = () => { if (!done) { cleanup(); reject(new Error('network')); } };
-    script.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + name;
-    document.head.appendChild(script);
+    window.addEventListener('message', onMsg);
+    frame.src = 'geo-frame.html';
+    document.body.appendChild(frame);
+  });
+  return frameReady;
+}
+
+async function cartoRequest(query) {
+  const f = await geoFrame();
+  const id = Math.random().toString(36).slice(2);
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    setTimeout(() => { if (pending.has(id)) { pending.delete(id); reject(new Error('timeout')); } }, 12000);
+    f.contentWindow.postMessage({ type: 'geo', id, q: query }, '*');
   });
 }
 
-// Las peticiones JSONP van de una en una (comparten window.callback)
-function jsonp(url, timeoutMs = 8000) {
-  const p = jsonpBusy.then(() => jsonpOnce(url, timeoutMs));
-  jsonpBusy = p.catch(() => {});
-  return p;
-}
-
 export async function cartoCiudad(query) {
-  const url = 'https://www.cartociudad.es/geocoder/api/geocoder/findJsonp?q=' + encodeURIComponent(query);
-  const data = await jsonp(url);
+  const data = await cartoRequest(query);
   return parseCartoCiudad(data);
 }
 

@@ -359,6 +359,10 @@ def scenario_import(pw):
     geos = sorted(c['geo'] for c in st['clients'].values())
     print('   calidades:', geos)
     check(geos.count('exacta') == 6, '6 ubicados exactos')
+    check(any(c[0] == 'carto' for c in app.calls), 'busca en CartoCiudad')
+    gf = next((f for f in app.page.frames if f.url.endswith('geo-frame.html')), None)
+    blocked = gf.evaluate("() => { try { indexedDB.open('mis-clientes'); return 'abierto'; } catch (e) { return 'bloqueado'; } }") if gf else 'sin caja'
+    check(blocked == 'bloqueado', 'el código de CartoCiudad corre aislado: no puede abrir los datos de la app')
     check('pueblo' in geos and 'fallo' in geos, 'uno en el pueblo y uno no encontrado')
     app.shot('12-mapa-con-clientes')
     # Reimportar

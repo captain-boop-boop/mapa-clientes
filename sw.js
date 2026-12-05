@@ -1,9 +1,10 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-05-84d696a3';
+const VERSION = '2026-12-05-39912ea0';
 const APP_FILES = [
   "./",
   "css/app.css",
+  "geo-frame.html",
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",
   "icons/icon-512.png",
@@ -13,6 +14,7 @@ const APP_FILES = [
   "js/app.js",
   "js/demo.js",
   "js/excel.js",
+  "js/geo-frame.js",
   "js/geocode.js",
   "js/geoqueue.js",
   "js/icons-data.js",
