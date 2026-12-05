@@ -54,7 +54,7 @@ export default function mapView(ctx) {
   input.addEventListener('input', showResults);
   const search = h('div.map-search',
     h('div.search', icon('search'), input, clearBtn,
-      h('button.menu-btn', { type: 'button', 'aria-label': 'Ajustes', onclick: () => navigate('#/mas') }, icon('menu'))),
+      h('button.menu-btn', { type: 'button', 'aria-label': 'Ajustes', onclick: () => navigate('#/mas') }, icon('settings'))),
     results);
 
   // ----- Botones sobre el mapa: distancias y ruta -----

@@ -59,10 +59,9 @@ export function emptyClients() {
     return h('div.empty',
       logo(72),
       h('h2', 'Todavía no hay clientes'),
-      h('p', 'Los clientes del Excel se cargan desde el ordenador. Mientras, puedes añadir uno con el botón +.'),
+      h('p', 'Cuando este móvil esté enlazado con el ordenador, aquí saldrán los clientes del Excel. Mientras, puedes añadir uno con el botón +.'),
       h('div.stack',
-        h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir un cliente'),
-        h('button.btn.btn-ghost.btn-block', { onclick: () => navigate('#/ejemplo') }, 'Probar con clientes de ejemplo')));
+        h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir un cliente')));
   }
   return h('div.empty',
     logo(72),
@@ -71,7 +70,7 @@ export function emptyClients() {
     h('div.stack',
       h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar el Excel'),
       h('button.btn.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir un cliente'),
-      h('button.btn.btn-ghost.btn-block', { onclick: () => navigate('#/ejemplo') }, 'Probar con clientes de ejemplo')));
+      h('button.btn.btn-ghost.btn-block', { onclick: () => navigate('#/sincronizar') }, icon('link'), 'Enlazar con el móvil')));
 }
 
 // Enlace para llamar (solo en el móvil). Antes de llamar se pide confirmación.
@@ -82,7 +81,14 @@ export function phoneAttrs(c, phone) {
 // Notas y visitas de un cliente. Con editable, deja escribir, apuntar y borrar.
 const noteDrafts = new Map();
 
-export function notesSection(id, { editable = false, hintEmpty = '' } = {}) {
+export const noteDraft = {
+  get: (id) => noteDrafts.get(id) || '',
+  set: (id, v) => { if (v) noteDrafts.set(id, v); else noteDrafts.delete(id); },
+};
+
+// inForm: dentro de «Editar contacto», donde la nota nueva es un campo más del
+// formulario y se guarda con «Guardar cambios»; aquí solo se apuntan visitas y se borran.
+export function notesSection(id, { editable = false, hintEmpty = '', inForm = false } = {}) {
   const sec = h('section');
   function timeline(c) {
     const items = [
@@ -91,13 +97,33 @@ export function notesSection(id, { editable = false, hintEmpty = '' } = {}) {
     ];
     return items.sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
   }
+  function visitButton() {
+    return h('button.btn', {
+      type: 'button',
+      onclick: async () => {
+        const texto = await textDialog({
+          title: 'Apuntar visita de hoy',
+          text: '¿Quieres escribir algo de la visita? Es opcional.',
+          placeholder: 'Por ejemplo: pedido para el jueves',
+          ok: 'Guardar visita',
+          skip: 'Guardar sin nota',
+        });
+        if (texto === null) return;
+        const v = store.addVisit(id, texto);
+        toast('Visita apuntada', { action: 'Deshacer', onAction: () => { store.deleteVisit(id, v.id); render(); } });
+        render();
+      },
+    }, icon('flag'), 'Apuntar visita de hoy');
+  }
   function render() {
     const c = getClient(id);
     const hadFocus = !!(document.activeElement && sec.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA');
     clear(sec);
     if (!c) return;
     sec.append(h('h2.section-title', 'Notas y visitas'));
-    if (editable) {
+    if (editable && inForm) {
+      sec.append(visitButton());
+    } else if (editable) {
       // Lo que se está escribiendo se guarda aparte por si la pantalla se redibuja (p. ej. al sincronizar)
       const ta = h('textarea.input', { placeholder: 'Escribe aquí una nota', rows: 3, 'aria-label': 'Nueva nota', oninput: () => noteDrafts.set(id, ta.value) });
       ta.value = noteDrafts.get(id) || '';
@@ -114,22 +140,7 @@ export function notesSection(id, { editable = false, hintEmpty = '' } = {}) {
             render();
           },
         }, icon('sticky-note'), 'Guardar nota'),
-        h('button.btn', {
-          type: 'button',
-          onclick: async () => {
-            const texto = await textDialog({
-              title: 'Apuntar visita de hoy',
-              text: '¿Quieres escribir algo de la visita? Es opcional.',
-              placeholder: 'Por ejemplo: pedido para el jueves',
-              ok: 'Guardar visita',
-              skip: 'Guardar sin nota',
-            });
-            if (texto === null) return;
-            const v = store.addVisit(id, texto);
-            toast('Visita apuntada', { action: 'Deshacer', onAction: () => { store.deleteVisit(id, v.id); render(); } });
-            render();
-          },
-        }, icon('flag'), 'Apuntar visita')));
+        visitButton()));
     }
     const items = timeline(c);
     if (!items.length) {

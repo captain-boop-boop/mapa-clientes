@@ -497,13 +497,14 @@ body.layout-split .view-header { padding-top: 0.4rem; }
 .me::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; background: rgba(53, 92, 125, 0.25); animation: pulse 2s ease-out infinite; z-index: -1; }
 @keyframes pulse { from { transform: scale(0.6); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
 
-.marker-cluster { background: rgba(108, 91, 123, 0.25); border-radius: 50%; }
+.marker-cluster { background: transparent; }
 .marker-cluster div {
-  width: 36px; height: 36px; margin: 5px; border-radius: 50%;
-  background: var(--purple); color: #fff; border: 3px solid #fff;
-  display: grid; place-items: center; font: 700 15px/1 'Atkinson', system-ui, sans-serif;
+  height: 34px; border-radius: 17px; padding: 0 0.7rem;
+  background: var(--purple); color: #fff; border: 2.5px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.3);
+  display: flex; align-items: center; justify-content: center; gap: 0.25rem; white-space: nowrap;
+  font: 400 13px/1 'Atkinson', system-ui, sans-serif;
 }
-.marker-cluster span { line-height: 1; }
+.marker-cluster b { font-size: 15px; }
 .leaflet-container { font-family: 'Atkinson', system-ui, sans-serif; }
 .leaflet-control-attribution { font-size: 10px; }
 .leaflet-control-zoom a { width: 40px !important; height: 40px !important; line-height: 40px !important; font-size: 22px !important; }
@@ -676,7 +677,6 @@ a { color: var(--peach); }
 .me::after { background: rgba(248, 177, 149, 0.3); }
 .leaflet-tooltip.pin-label { color: #1f2933; text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff, 0 0 5px #fff; }
 .ring-label { color: #6c5b7b; text-shadow: 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff; }
-.marker-cluster { background: rgba(192, 108, 132, 0.25); }
 .leaflet-bar a, .leaflet-bar a:hover { background: var(--page); color: #ffffff; border-bottom-color: var(--line); }
 .leaflet-bar { border: 1px solid var(--line) !important; }
 .leaflet-control-attribution { background: rgba(33, 58, 80, 0.85) !important; color: var(--muted); }
@@ -733,3 +733,15 @@ a { color: var(--peach); }
 .review-table tbody tr:nth-child(odd) { background: rgba(255, 255, 255, 0.04); }
 .review-table td.new { color: var(--peach); font-weight: 700; }
 .review-table i { color: var(--muted); }
+
+/* Sin barra de abajo mientras se crea o edita un cliente (móvil) */
+html[data-tabs='off'] #tabs { display: none; }
+html[data-tabs='off'] #toast-root { bottom: calc(var(--safe-b) + 0.75rem); }
+/* Una sola X para borrar la búsqueda */
+input[type='search']::-webkit-search-cancel-button, input[type='search']::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.chips { flex-wrap: wrap; }
+/* En el móvil los avisos salen arriba, para no tapar los botones de abajo */
+@media (max-width: 899px) {
+  #toast-root { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 4.6rem); }
+  html[data-tabs='off'] #toast-root { bottom: auto; }
+}

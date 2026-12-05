@@ -83,7 +83,7 @@ export default function listView(ctx) {
       backTo: '#/clientes',
       actions: onlyBad ? [] : isDesktop()
         ? [h('button.btn.btn-primary', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Nuevo')]
-        : [h('button.btn.btn-icon.btn-ghost', { 'aria-label': 'Ajustes', onclick: () => navigate('#/mas') }, icon('menu'))],
+        : [h('button.btn.btn-icon.btn-ghost', { 'aria-label': 'Ajustes', onclick: () => navigate('#/mas') }, icon('settings'))],
     }),
     h('div.list-tools',
       onlyBad ? h('p.hint', { style: { margin: 0 } }, 'Estos clientes están en el centro del pueblo o no se han encontrado. Ábrelos y colócalos en su sitio.') : null,

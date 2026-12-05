@@ -55,9 +55,10 @@ export default function clientView(ctx) {
     const geoInfo = GEO_TEXT[c.geo] || null;
 
     const pc = isDesktop();
+    // En el móvil se edita con el botón grande «Editar contacto» de la ficha
     el.append(header(c.nombre, {
       backTo: '#/clientes',
-      actions: [h('button.btn', { onclick: () => navigate(`#/cliente/${c.id}/editar`) }, icon('pencil'), 'Editar')],
+      actions: pc ? [h('button.btn', { onclick: () => navigate(`#/cliente/${c.id}/editar`) }, icon('pencil'), 'Editar')] : [],
     }));
 
     const body = h('div.view-body');
@@ -153,7 +154,7 @@ export default function clientView(ctx) {
     body.append(locSec);
 
     // Notas (en el móvil solo se ven; se escriben en Editar contacto)
-    body.append(notesSection(c.id, { editable: pc, hintEmpty: pc ? '' : 'Sin notas. Se añaden en Editar contacto.' }));
+    body.append(notesSection(c.id, { editable: pc, hintEmpty: pc ? '' : 'Sin notas. Para escribir una, pulsa «Editar contacto».' }));
 
     // Datos
     const extra = Object.entries(c.extra || {});

@@ -93,6 +93,13 @@ function renderTabs(active) {
   }
 }
 
+// En el móvil se quita la barra de abajo al crear o editar un cliente (para no salir
+// sin querer) y durante la ruta guiada (para que se vea el botón «Ya lo he visitado»)
+function updateTabsVisibility(path) {
+  const off = !isWide() && (path === 'nuevo' || /\/editar$/.test(path) || (path === 'ruta' && state.route.started && state.route.stops.length > 0));
+  document.documentElement.dataset.tabs = off ? 'off' : 'on';
+}
+
 function setLayout(layout) {
   const prev = document.body.className;
   const next = 'layout-' + layout;
@@ -103,9 +110,23 @@ function setLayout(layout) {
   }
 }
 
+let leaving = false;
 function route(force = false) {
+  if (leaving) return; // esperando la respuesta a «¿Guardar los cambios?»
   const { path, params } = parseHash();
   if (!force && path === renderedPath && current) return;
+  // La pantalla que se deja puede pedir algo antes (p. ej. guardar cambios sin guardar)
+  if (current && current.beforeLeave && path !== renderedPath) {
+    const guard = current.beforeLeave;
+    current.beforeLeave = null;
+    leaving = true;
+    Promise.resolve().then(guard).catch((e) => console.error(e)).finally(() => {
+      leaving = false;
+      // Espera a que se cierre del todo el aviso (que usa el historial) antes de seguir
+      setTimeout(() => route(true), 0);
+    });
+    return;
+  }
   let view = null;
   let match = null;
   for (const [re, v] of ROUTES) {
@@ -132,7 +153,10 @@ function route(force = false) {
     cleanup: () => { ctx.subscriptions.forEach((off) => off()); res.cleanup && res.cleanup(); },
     onMarker: res.onMarker || null,
     onMapClick: res.onMapClick || null,
+    beforeLeave: res.beforeLeave || null,
   };
+  // En el móvil, al crear o editar un cliente se quita la barra de abajo para no salir sin querer
+  updateTabsVisibility(path);
   renderedPath = path;
   if (res.el) panel.appendChild(res.el);
   if (res.overlay) document.getElementById('map-overlay').appendChild(res.overlay);
@@ -175,6 +199,8 @@ function scheduleRoute() {
 async function start() {
   await store.load();
   await sync.init({ device: isWide() ? 'ordenador' : 'móvil' });
+  // Pide que el navegador no borre nunca los datos aunque falte espacio
+  store.askPersistence();
   document.documentElement.dataset.font = state.settings.font;
 
   mapMod.initMap(document.getElementById('map'), {
@@ -183,9 +209,10 @@ async function start() {
       else navigate('#/cliente/' + id);
     },
     onClick: (latlng) => { if (current && current.onMapClick) current.onMapClick(latlng); },
+    // Dejar el dedo pulsado solo sirve en pantallas que colocan un punto (no crea clientes:
+    // los clientes nuevos se añaden siempre con el botón +)
     onLongPress: (latlng) => {
-      if (current && current.onMapClick && current.path !== 'mapa' && current.path !== '') { current.onMapClick(latlng); return; }
-      navigate(`#/nuevo?lat=${latlng.lat.toFixed(6)}&lng=${latlng.lng.toFixed(6)}`);
+      if (current && current.onMapClick && current.path !== 'mapa' && current.path !== '') current.onMapClick(latlng);
     },
   });
 
@@ -193,7 +220,7 @@ async function start() {
     if (['clients', 'geo', 'geo-progress', 'route'].includes(reason)) refreshMarkers();
     if (['clients', 'route', 'settings', 'geo'].includes(reason)) scheduleRoute();
     if (reason === 'route-geo' || reason === 'route') drawRouteLayer();
-    if (reason === 'route' || reason === 'clients') renderTabs(tabFor(parseHash().path));
+    if (reason === 'route' || reason === 'clients') { renderTabs(tabFor(parseHash().path)); updateTabsVisibility(parseHash().path); }
     if (reason === 'settings') {
       document.documentElement.dataset.font = state.settings.font;
     }

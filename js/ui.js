@@ -109,7 +109,8 @@ export function openModal(build, { dismissable = true } = {}) {
   return close;
 }
 
-export function confirmDialog({ title, text, ok = 'Aceptar', cancel = 'Cancelar', danger = false }) {
+// dismiss: lo que vale cerrar tocando fuera o con «atrás» (por defecto, como cancelar)
+export function confirmDialog({ title, text, ok = 'Aceptar', cancel = 'Cancelar', danger = false, dismiss = false }) {
   return new Promise((resolve) => {
     let answered = false;
     const done = (v, close) => { answered = true; close(); resolve(v); };
@@ -124,7 +125,7 @@ export function confirmDialog({ title, text, ok = 'Aceptar', cancel = 'Cancelar'
     });
     // Si se cierra tocando fuera, cuenta como cancelar
     const obs = new MutationObserver(() => {
-      if (!document.querySelector('#modal-root .modal-back')) { obs.disconnect(); if (!answered) resolve(false); }
+      if (!document.querySelector('#modal-root .modal-back')) { obs.disconnect(); if (!answered) resolve(dismiss); }
     });
     obs.observe(document.getElementById('modal-root'), { childList: true });
   });

@@ -8,6 +8,8 @@ import { parsePairing, parseRepo } from '../syncCore.js';
 import qrcode from '../../vendor/qrcode.mjs';
 
 const otro = () => (isDesktop() ? 'el móvil' : 'el ordenador');
+const delOtro = () => (isDesktop() ? 'del móvil' : 'del ordenador');
+const alOtro = () => (isDesktop() ? 'al móvil' : 'al ordenador');
 
 // Código QR dibujado como SVG (oscuro sobre blanco, como piden las cámaras)
 export function qrSvg(text) {
@@ -35,7 +37,7 @@ function statusCard() {
   const ic = { ok: 'cloud-check', busy: 'refresh-cw', error: 'triangle-alert', offline: 'cloud-off', off: 'unlink' }[st.tone];
   return h(`div.sync-status.tone-${st.tone}`, { role: 'status' },
     icon(ic),
-    h('div', h('div.t', st.text), sync.linkedRepo() ? h('div.s', `Repositorio privado ${sync.linkedRepo()}`) : null));
+    h('div', h('div.t', st.text), sync.linkedRepo() && isDesktop() ? h('div.s', `Repositorio privado ${sync.linkedRepo()}`) : null));
 }
 
 function errorText(e) {
@@ -145,7 +147,7 @@ export function syncView(ctx) {
           ? h('div.qr-box',
             h('div.qr', { dataset: { url } }, qrSvg(url)),
             h('ol.qr-steps',
-              h('li', `Abre la cámara de ${otro()}.`),
+              h('li', `Abre la cámara ${delOtro()}.`),
               h('li', 'Apunta a este código y toca el enlace que aparece.'),
               h('li', 'En la app que se abre, toca «Sí, enlazar».')),
             h('p.hint', 'Este código da acceso a los datos: no le hagas foto ni lo mandes a nadie.'),
@@ -169,7 +171,7 @@ export function syncView(ctx) {
               onclick: async () => {
                 const ok = await confirmDialog({
                   title: '¿Desenlazar este aparato?',
-                  text: `Los clientes se quedan aquí, pero lo que cambies dejará de llegar a ${otro()} y al revés.`,
+                  text: `Los clientes se quedan aquí, pero lo que cambies dejará de llegar ${alOtro()} y al revés.`,
                   ok: 'Sí, desenlazar',
                   cancel: 'No, cancelar',
                   danger: true,
@@ -192,7 +194,7 @@ export function syncView(ctx) {
         h('section',
           statusCard(),
           h('p.hint', { style: { marginTop: '0.8rem' } }, linked
-            ? `Lo que cambies aquí llega solo a ${otro()} y al revés. Primero se guarda en este aparato, así que sin internet no se pierde nada: se sube en cuanto vuelve la conexión.`
+            ? `Lo que cambies aquí llega solo ${alOtro()} y al revés. Primero se guarda en este aparato, así que sin internet no se pierde nada: se sube en cuanto vuelve la conexión.`
             : 'Al enlazar el ordenador y el móvil, lo que cambies en uno aparece solo en el otro. Los datos se cifran antes de salir del aparato y en GitHub solo se guarda un archivo que no se puede leer sin la clave.')),
         linked ? linkedBlock() : [
           isDesktop()
@@ -243,7 +245,7 @@ export function pairView(ctx) {
       return;
     }
     shell(icon('link'), h('h2', `¿Enlazar con ${otro()}?`),
-      h('p', `Los clientes de ${otro()} aparecerán aquí y lo que apuntes aquí llegará allí, sin tener que hacer nada. Lo que ya haya en este aparato no se borra.`),
+      h('p', `Los clientes ${delOtro()} aparecerán aquí y lo que apuntes aquí llegará allí, sin tener que hacer nada. Lo que ya haya en este aparato no se borra.`),
       h('div.stack',
         h('button.btn.btn-primary.btn-block', { type: 'button', onclick: doLink }, icon('link'), 'Sí, enlazar'),
         h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: goMap }, 'Ahora no')));

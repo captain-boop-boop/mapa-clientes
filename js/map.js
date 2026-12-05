@@ -31,6 +31,7 @@ let highlight = null;
 let meMarker = null;
 let meCircle = null;
 let pickMarker = null;
+let pickConfirm = null;
 let pickHandler = null;
 const markers = new Map();
 const handlers = { select: () => {}, longpress: () => {}, click: () => {}, me: new Set() };
@@ -78,7 +79,12 @@ export function initMap(el, { onSelect, onLongPress, onClick }) {
     disableClusteringAtZoom: 15,
     showCoverageOnHover: false,
     spiderfyOnMaxZoom: true,
-    iconCreateFunction: (cl) => L.divIcon({ html: `<div><span>${cl.getChildCount()}</span></div>`, className: 'marker-cluster', iconSize: [46, 46] }),
+    // Los grupos llevan el texto «3 clientes» para no confundirlos con las paradas de la ruta (1, 2, 3…)
+    iconCreateFunction: (cl) => {
+      const n = cl.getChildCount();
+      const w = 70 + String(n).length * 9;
+      return L.divIcon({ html: `<div><b>${n}</b> clientes</div>`, className: 'marker-cluster', iconSize: [w, 36] });
+    },
   });
   map.addLayer(cluster);
   routeLayer = L.layerGroup().addTo(map);
@@ -86,7 +92,12 @@ export function initMap(el, { onSelect, onLongPress, onClick }) {
   updateNameLabels();
   map.on('contextmenu', (e) => { if (!pickMarker) handlers.longpress(e.latlng); });
   map.on('click', (e) => {
-    if (pickMarker) { pickMarker.setLatLng(e.latlng); pickHandler && pickHandler(e.latlng); }
+    if (pickMarker) {
+      const ll = e.latlng;
+      const move = () => { if (!pickMarker) return; pickMarker.setLatLng(ll); pickHandler && pickHandler(ll); };
+      if (pickConfirm) Promise.resolve(pickConfirm(ll)).then((ok) => { if (ok) move(); });
+      else move();
+    }
     else handlers.click(e.latlng);
   });
   return map;
@@ -305,8 +316,10 @@ export function getMyPosition(timeoutMs = 15000) {
 
 // ---------- Punto para colocar a mano ----------
 
-export function startPick(latlng, onChange) {
+// confirmTap: si se da, se pregunta antes de mover el punto con un toque en el mapa
+export function startPick(latlng, onChange, { confirmTap = null } = {}) {
   stopPick();
+  pickConfirm = confirmTap;
   const start = latlng || map.getCenter();
   pickMarker = L.marker(start, {
     draggable: true, autoPan: true, zIndexOffset: 3000,

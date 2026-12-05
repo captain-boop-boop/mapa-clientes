@@ -86,6 +86,19 @@ export default function moreView(ctx) {
     const backupAge = m.lastBackup ? formatRelative(m.lastBackup) : null;
     const backupOld = activeClients().length && (!m.lastBackup || (Date.now() - new Date(m.lastBackup)) > 30 * 86400000);
 
+    // Con la sincronización activa, la copia en archivo deja de ser necesaria:
+    // en el móvil pasa a Opciones avanzadas y ya no se recuerda cada mes.
+    const linked = sync.isLinked();
+    const backupInMain = !linked || isDesktop();
+    const backupSection = h('section',
+      h('h2.section-title', 'Copia de seguridad'),
+      h('p.hint', linked
+        ? 'Además de sincronizar, puedes guardar una copia en un archivo. Ojo: el archivo no va cifrado, guárdalo solo en sitios tuyos.'
+        : 'Los datos se guardan solo en este aparato. Envíate una copia de vez en cuando (por correo, a ti mismo) y así no se pierde nada. El archivo no va cifrado: no se lo mandes a nadie más.'),
+      h('ul.menu',
+        item('share-2', 'Enviar copia de seguridad', backupAge ? `Última copia ${backupAge}` : 'Todavía no has hecho ninguna', sendBackup, backupOld && !linked ? 'Toca hacerla' : null),
+        item('archive-restore', 'Recuperar o unir una copia', 'Junta una copia con lo que hay aquí sin borrar nada.', restoreBackup)));
+
     const seg = (key, options) => h('div.segmented', options.map(([v, label]) =>
       h('button', { type: 'button', 'aria-pressed': String(s[key] === v), onclick: () => { store.setSetting(key, v); render(); } }, label)));
 
@@ -108,14 +121,7 @@ export default function moreView(ctx) {
           h('ul.menu',
             item(sync.isLinked() ? 'refresh-cw' : 'link', isDesktop() ? 'Sincronizar con el móvil' : 'Sincronizar con el ordenador',
               sync.describeStatus().text, () => navigate('#/sincronizar'), sync.status.state === 'error' ? 'Revisar' : null))),
-        h('section',
-          h('h2.section-title', 'Copia de seguridad'),
-          h('p.hint', sync.isLinked()
-            ? 'Además de sincronizar, puedes enviarte una copia en un archivo de vez en cuando (por WhatsApp o correo).'
-            : 'Los datos se guardan solo en este aparato. Envía una copia de vez en cuando (por WhatsApp o correo) y así no se pierde nada.'),
-          h('ul.menu',
-            item('share-2', 'Enviar copia de seguridad', backupAge ? `Última copia ${backupAge}` : 'Todavía no has hecho ninguna', sendBackup, backupOld ? 'Toca hacerla' : null),
-            item('archive-restore', 'Recuperar o unir una copia', 'Junta una copia con lo que hay aquí sin borrar nada.', restoreBackup))),
+        backupInMain ? backupSection : null,
         h('section',
           h('h2.section-title', 'Ajustes'),
           h('ul.menu',
@@ -133,6 +139,7 @@ export default function moreView(ctx) {
           h('details',
             h('summary', { style: { cursor: 'pointer', fontWeight: 700, minHeight: '3rem', display: 'flex', alignItems: 'center' } }, 'Opciones avanzadas'),
             h('div.stack', { style: { marginTop: '0.5rem' } },
+              backupInMain ? null : backupSection,
               h('p.hint', `${activeClients().length} clientes guardados en este aparato.`),
               h('button.btn.btn-danger.btn-block', {
                 onclick: async () => {

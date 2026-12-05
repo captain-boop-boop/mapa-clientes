@@ -123,7 +123,7 @@ async function runOnce() {
     if (['token', 'clave', 'repo', 'publico', 'formato'].includes(kind)) {
       if (!warnedToken) {
         warnedToken = true;
-        toast('La sincronización con el ordenador ha dejado de funcionar. Lo guardado en este aparato está a salvo. Avisa a Samuel.');
+        toast(label === 'ordenador' ? `La sincronización con el móvil ha dejado de funcionar: ${e.message}` : 'No se está pasando al ordenador. Lo de este móvil está a salvo. Avisa a Samuel.');
       }
     } else {
       schedule(60000); // GitHub ocupado o choque: se reintenta en un minuto
@@ -197,7 +197,12 @@ export function pairingUrl() {
 export function describeStatus() {
   if (!cfg) return { text: 'Sin enlazar', tone: 'off' };
   if (status.state === 'syncing') return { text: 'Sincronizando…', tone: 'busy' };
-  if (status.state === 'error') return { text: status.error || 'Error al sincronizar', tone: 'error' };
+  if (status.state === 'error') {
+    // En el ordenador se ve el detalle; en el móvil, un mensaje sencillo
+    const wide = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(min-width: 900px)').matches;
+    if (wide) return { text: status.error || 'Error al sincronizar', tone: 'error' };
+    return { text: 'No se está pasando al ordenador. Lo de este móvil está a salvo. Avisa a Samuel.', tone: 'error' };
+  }
   const when = status.last ? haceCuanto(status.last) : null;
   if (status.state === 'offline' || !online()) {
     return { text: when ? `Sin internet. Lo nuevo se subirá solo al volver la conexión (última vez ${when}).` : 'Sin internet. Se subirá solo al volver la conexión.', tone: 'offline' };

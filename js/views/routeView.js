@@ -36,7 +36,7 @@ export default function routeView(ctx) {
     if (routeInfo.loading && !r) box.append(h('span', 'Calculando la ruta…'));
     if (r && r.distance) {
       box.append(h('span', h('b', formatDistance(r.distance))), h('span', h('b', formatDuration(r.duration)), ' en coche'));
-      if (r.source !== 'osrm') box.append(h('span.estimate', 'Cálculo aproximado en línea recta porque no hay conexión con el servidor de rutas.'));
+      if (r.source !== 'osrm') box.append(h('span.estimate', 'Sin internet: distancias y tiempos aproximados.'));
     }
     return box;
   }
@@ -111,10 +111,19 @@ export default function routeView(ctx) {
     const located = stops.filter(hasLocation);
     body.append(h('section.stack',
       isDesktop() ? null : h('button.btn.btn-primary.btn-block', { style: { minHeight: '4rem', fontSize: '1.15rem' }, disabled: !located.length, onclick: () => { store.startRoute(); } }, icon('play'), 'Empezar la ruta'),
-      located.length ? h('a.btn.btn-block', { href: googleRouteUrl(located.map((c) => [c.lat, c.lng]), routeInfo.start && routeInfo.start.kind === 'casa' ? [routeInfo.start.lat, routeInfo.start.lng] : null), target: '_blank', rel: 'noopener' },
+      located.length ? h('a.btn.btn-block', { href: googleFullRoute(located), target: '_blank', rel: 'noopener' },
         icon('navigation'), 'Abrir toda la ruta en Google Maps') : null,
       located.length > GOOGLE_MAX_WAYPOINTS + 1 ? h('p.hint', `Google Maps solo admite 10 paradas: se abrirán las 10 primeras. Con "Empezar la ruta" vas de una en una sin límite.`) : null,
       h('p.hint', 'Si el orden no te convence, cámbialo con las flechas: la ruta del mapa se actualiza sola.')));
+  }
+
+  // Toda la ruta en Google Maps, respetando la salida (casa) y la vuelta (casa o punto de salida)
+  function googleFullRoute(located) {
+    const pts = located.map((c) => [c.lat, c.lng]);
+    const end = routeInfo.end;
+    const origin = routeInfo.start && routeInfo.start.kind === 'casa' ? [routeInfo.start.lat, routeInfo.start.lng] : null;
+    if (end) return googleRouteUrl([...pts.slice(0, GOOGLE_MAX_WAYPOINTS), [end.lat, end.lng]], origin);
+    return googleRouteUrl(pts, origin);
   }
 
   function renderGuided(body) {
@@ -151,12 +160,19 @@ export default function routeView(ctx) {
         hasLocation(cur)
           ? h('a.btn.btn-go.btn-block', { href: googleNavigateUrl([cur.lat, cur.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame con Google Maps')
           : h('div.note-line', 'Este cliente no tiene posición en el mapa.'),
+        visitedButton(),
         h('div.row-2',
           cur.telefono ? h('a.btn.btn-line', { href: telHref(cur.telefono), ...phoneAttrs(cur, cur.telefono) }, icon('phone'), 'Llamar') : h('span'),
           h('button.btn.btn-line', { onclick: () => navigate('#/cliente/' + cur.id) }, icon('user'), 'Ver ficha')))));
 
     body.append(h('section.stack',
-      h('button.btn.btn-green.btn-block', {
+      h('button.btn.btn-block', {
+        onclick: () => { store.markRouteStop(cur.id, 'skipped'); toast('Saltado. Sigue con el siguiente.'); },
+      }, icon('skip-forward'), 'Saltar este')));
+
+    // El botón principal va justo debajo de «Llévame», para que siempre se vea
+    function visitedButton() {
+      return h('button.btn.btn-green.btn-block', {
         style: { minHeight: '4rem', fontSize: '1.15rem' },
         onclick: async () => {
           const texto = await textDialog({
@@ -171,10 +187,8 @@ export default function routeView(ctx) {
           store.markRouteStop(cur.id, 'visited');
           toast('Visita apuntada');
         },
-      }, icon('circle-check'), 'Ya lo he visitado'),
-      h('button.btn.btn-block', {
-        onclick: () => { store.markRouteStop(cur.id, 'skipped'); toast('Saltado. Sigue con el siguiente.'); },
-      }, icon('skip-forward'), 'Saltar este')));
+      }, icon('circle-check'), 'Ya lo he visitado');
+    }
 
     const rest = h('ol.stops');
     stops.forEach((c, i) => {
@@ -230,7 +244,7 @@ export default function routeView(ctx) {
         },
       }, 'Vaciar'));
     }
-    el.append(header('Ruta de hoy', { back: !isDesktop(), backTo: '#/mapa', actions }));
+    el.append(header('Mi ruta', { back: !isDesktop(), backTo: '#/mapa', actions }));
     const body = h('div.view-body');
     el.append(body);
     if (!stops.length) {

@@ -7,7 +7,7 @@ import * as mapMod from '../map.js';
 import { FIELDS, ADDRESS_KEYS, hasLocation, geocodeQuery, cleanCP, cleanText } from '../model.js';
 import { geocodeText } from '../geocode.js';
 import { runGeocoding } from '../geoqueue.js';
-import { header, notesSection } from './common.js';
+import { header, notesSection, noteDraft } from './common.js';
 
 export default function editView(ctx) {
   const editing = ctx.match && ctx.match[1] ? getClient(ctx.match[1]) : null;
@@ -31,14 +31,19 @@ export default function editView(ctx) {
     status.replaceChildren(text ? h('div.loc-status' + (kind ? '.' + kind : ''), icon(kind === 'bad' ? 'triangle-alert' : 'map-pin'), h('div', text)) : '');
   }
 
+  // En un cliente que ya está en el mapa, un toque sin querer no lo mueve: se pregunta antes
+  const confirmTap = editing && hasLocation(editing)
+    ? () => confirmDialog({ title: `¿Mover a ${editing.nombre} aquí?`, text: 'El punto del cliente pasará al sitio que has tocado. Se guarda al pulsar «Guardar cambios».', ok: 'Sí, moverlo aquí', cancel: 'No, dejarlo donde estaba' })
+    : null;
+
   function placePin(l, zoom = 17) {
     loc = l;
     mapMod.startPick({ lat: l.lat, lng: l.lng }, (ll) => {
       loc = { lat: ll.lat, lng: ll.lng, geo: 'manual' };
       locTouched = true;
       setStatus('', 'Posición elegida a mano. Puedes seguir moviendo el punto.');
-    });
-    mapMod.focusPoint(l.lat, l.lng, zoom);
+    }, { confirmTap });
+    if (zoom) mapMod.focusPoint(l.lat, l.lng, zoom);
   }
 
   const fieldEls = FIELDS.map((f) => {
@@ -85,6 +90,71 @@ export default function editView(ctx) {
     setStatus('', 'Puesto donde estás ahora. Puedes mover el punto si hace falta.');
   }
 
+  // Nota nueva: en «Editar contacto» es un campo más y se guarda con «Guardar cambios»
+  const noteInput = editing ? h('textarea', { id: 'f-nota', rows: 3, placeholder: 'Escribe aquí si quieres apuntar algo', oninput: () => noteDraft.set(editing.id, noteInput.value) }) : null;
+  if (noteInput) noteInput.value = noteDraft.get(editing.id);
+
+  const initial = {};
+  for (const f of FIELDS) initial[f.key] = inputs[f.key].value;
+  let done = false;
+  function dirty() {
+    if (done) return false;
+    if (FIELDS.some((f) => cleanText(inputs[f.key].value) !== cleanText(initial[f.key]))) return true;
+    if (noteInput && noteInput.value.trim()) return true;
+    return locTouched && !(isNew && ctx.params.lat);
+  }
+
+  // Guarda sin moverse de pantalla. Devuelve el id o null si falta el nombre.
+  function persist() {
+    const fields = {};
+    for (const f of FIELDS) fields[f.key] = cleanText(inputs[f.key].value);
+    fields.cp = fields.cp ? cleanCP(fields.cp) : '';
+    if (!fields.nombre) return null;
+    if (isNew) {
+      const hasAddr = fields.direccion || fields.poblacion || fields.cp;
+      const c = store.addClient(fields, loc && locTouched ? loc : null);
+      if (!(loc && locTouched)) {
+        store.updateClient(c.id, { geo: hasAddr ? 'pendiente' : 'fallo' });
+        if (hasAddr) runGeocoding();
+      }
+      done = true;
+      return c.id;
+    }
+    const patch = { ...fields };
+    if (locTouched && loc) { patch.lat = loc.lat; patch.lng = loc.lng; patch.geo = loc.geo || 'manual'; }
+    store.updateClient(editing.id, patch);
+    const nota = noteInput && noteInput.value.trim();
+    if (nota) store.addNote(editing.id, nota);
+    noteDraft.set(editing.id, '');
+    if (getClient(editing.id).geo === 'pendiente') runGeocoding();
+    done = true;
+    return editing.id;
+  }
+
+  // Si sale con cambios sin guardar (flecha, «atrás» de Android…), se pregunta.
+  // Cerrar el aviso sin elegir cuenta como guardar: así nunca se pierde nada.
+  async function beforeLeave() {
+    if (!dirty()) return;
+    const hasName = !!cleanText(inputs.nombre.value);
+    if (!hasName) {
+      if (isNew) return; // sin nombre no se puede guardar un cliente nuevo
+      inputs.nombre.value = initial.nombre;
+    }
+    const ok = await confirmDialog({
+      title: isNew ? '¿Guardar el cliente nuevo?' : '¿Guardar los cambios?',
+      text: isNew ? 'Has escrito un cliente nuevo y no lo has guardado.' : `Has cambiado datos de ${editing.nombre} y no los has guardado.`,
+      ok: isNew ? 'Guardar cliente' : 'Guardar cambios',
+      cancel: 'Salir sin guardar',
+      dismiss: true,
+    });
+    if (ok) {
+      persist();
+      toast(isNew ? 'Cliente guardado' : 'Cambios guardados');
+    } else if (noteInput) {
+      noteDraft.set(editing.id, '');
+    }
+  }
+
   function save() {
     const fields = {};
     for (const f of FIELDS) fields[f.key] = cleanText(inputs[f.key].value);
@@ -94,22 +164,16 @@ export default function editView(ctx) {
       toast('Falta el nombre del cliente');
       return;
     }
+    const hadLoc = !!(loc && locTouched);
+    const hasAddr = fields.direccion || fields.poblacion || fields.cp;
+    const nota = noteInput && noteInput.value.trim();
+    const id = persist();
     if (isNew) {
-      const hasAddr = fields.direccion || fields.poblacion || fields.cp;
-      const c = store.addClient(fields, loc && locTouched ? loc : null);
-      if (!(loc && locTouched)) {
-        store.updateClient(c.id, { geo: hasAddr ? 'pendiente' : 'fallo' });
-        if (hasAddr) runGeocoding();
-      }
-      toast(loc && locTouched ? 'Cliente guardado' : hasAddr ? 'Cliente guardado. Buscándolo en el mapa…' : 'Cliente guardado sin posición en el mapa');
-      navigate('#/cliente/' + c.id, { replace: true });
+      toast(hadLoc ? 'Cliente guardado' : hasAddr ? 'Cliente guardado. Buscándolo en el mapa…' : 'Cliente guardado sin posición en el mapa');
+      navigate('#/cliente/' + id, { replace: true });
     } else {
-      const patch = { ...fields };
-      if (locTouched && loc) { patch.lat = loc.lat; patch.lng = loc.lng; patch.geo = loc.geo || 'manual'; }
-      store.updateClient(editing.id, patch);
-      if (getClient(editing.id).geo === 'pendiente') runGeocoding();
-      toast('Cambios guardados');
-      goBack('#/cliente/' + editing.id);
+      toast(nota ? 'Cambios y nota guardados' : 'Cambios guardados');
+      goBack('#/cliente/' + id);
     }
   }
 
@@ -124,21 +188,24 @@ export default function editView(ctx) {
         h('button.btn', { type: 'button', onclick: findOnMap }, icon('search'), 'Buscar en el mapa'),
         h('button.btn', { type: 'button', onclick: useMyPosition }, icon('locate-fixed'), 'Estoy aquí')),
       status,
-      h('p.hint', { style: { marginTop: '0.6rem' } }, 'También puedes tocar en el mapa para colocarlo a mano.'),
+      h('p.hint', { style: { marginTop: '0.6rem' } }, isNew
+        ? 'No hace falta buscarlo: al guardar se coloca solo en el mapa. Si estás en la puerta del cliente, pulsa «Estoy aquí».'
+        : 'Si el punto no está bien, arrástralo en el mapa o toca donde está el cliente.'),
       h('h2.section-title', { style: { marginTop: '1.5rem' } }, 'Otros datos'),
       byKey.email, byKey.observaciones, byKey.codigo,
+      noteInput ? h('div.field', { style: { marginTop: '0.5rem' } }, h('label', { for: 'f-nota' }, 'Nota nueva'), noteInput) : null,
       h('div.stack', { style: { marginTop: '1.5rem' } },
         h('button.btn.btn-primary.btn-block', { type: 'submit' }, icon('check'), isNew ? 'Guardar cliente' : 'Guardar cambios'),
-        h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: () => goBack(isNew ? '#/mapa' : '#/cliente/' + editing.id) }, 'Cancelar')),
+        h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: () => { done = true; noteDraft.set(editing ? editing.id : '', ''); goBack(isNew ? '#/mapa' : '#/cliente/' + editing.id); } }, 'Cancelar')),
       isNew ? null : h('div', { style: { marginTop: '2rem' } },
-        notesSection(editing.id, { editable: true }),
-        h('p.hint', { style: { marginTop: '0.5rem' } }, 'Las notas y visitas se guardan al momento.')),
+        notesSection(editing.id, { editable: true, inForm: true })),
       isNew ? null : h('section', { style: { marginTop: '2rem' } },
         h('button.btn.btn-danger.btn-block', {
           type: 'button',
           onclick: async () => {
             const ok = await confirmDialog({ title: `¿Borrar a ${editing.nombre}?`, text: 'Irá a la papelera. Desde Ajustes puedes recuperarlo.', ok: 'Borrar cliente', danger: true });
             if (!ok) return;
+            done = true;
             store.deleteClient(editing.id);
             toast('Cliente borrado', { action: 'Deshacer', onAction: () => store.restoreClient(editing.id) });
             navigate('#/clientes', { replace: true });
@@ -157,11 +224,13 @@ export default function editView(ctx) {
       if (isNew) inputs.nombre.focus({ preventScroll: true });
     },
     onMapClick: (latlng) => {
+      // Sin punto todavía: el primer toque lo coloca (los siguientes los gestiona el mapa)
       locTouched = true;
       placePin({ lat: latlng.lat, lng: latlng.lng, geo: 'manual' }, null);
       setStatus('', 'Posición elegida a mano. Puedes seguir moviendo el punto.');
     },
     onMarker: () => {},
+    beforeLeave,
     cleanup: () => mapMod.stopPick(),
   };
 }

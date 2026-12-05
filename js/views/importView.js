@@ -1,5 +1,5 @@
 // Cargar el Excel: elegir archivo, comprobar columnas y revisar los cambios.
-import { h, icon, clear, toast, pickFile, loadXLSX } from '../ui.js';
+import { h, icon, clear, toast, confirmDialog, pickFile, loadXLSX } from '../ui.js';
 import * as store from '../store.js';
 import { state } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
@@ -69,6 +69,28 @@ export default function importView(ctx) {
     st.decisions = new Map(st.diff.cambiados.map((ch) => [ch.id, ch.conflicto ? 'luego' : 'excel']));
     st.remove = new Set();
     go('review');
+  }
+
+  async function confirmApply() {
+    const d = st.diff;
+    const first = !Object.keys(state.clients).length;
+    const nExcel = d.cambiados.filter((ch) => st.decisions.get(ch.id) === 'excel').length;
+    const nLater = d.cambiados.filter((ch) => st.decisions.get(ch.id) === 'luego').length;
+    const lines = [];
+    if (d.nuevos.length) lines.push(`${d.nuevos.length} ${d.nuevos.length === 1 ? 'cliente nuevo' : 'clientes nuevos'}`);
+    if (nExcel) lines.push(`${nExcel} ${nExcel === 1 ? 'cliente cambia' : 'clientes cambian'} con lo del Excel`);
+    if (nLater) lines.push(`${nLater} ${nLater === 1 ? 'queda' : 'quedan'} por revisar`);
+    if (st.remove.size) lines.push(`${st.remove.size} a la papelera`);
+    if (!first && lines.length) {
+      const ok = await confirmDialog({
+        title: '¿Aplicar los cambios del Excel?',
+        text: lines.join('. ') + '. Las notas y visitas no se tocan.',
+        ok: 'Sí, aplicar',
+        cancel: 'No, volver',
+      });
+      if (!ok) return;
+    }
+    apply();
   }
 
   function apply() {
@@ -218,7 +240,7 @@ export default function importView(ctx) {
 
     const nothing = !d.nuevos.length && !d.cambiados.length && !d.desaparecidos.length;
     body.append(h('div.stack', { style: { marginTop: '1rem' } },
-      h('button.btn.btn-primary.btn-block', { style: { minHeight: '4rem' }, onclick: apply }, icon('check'), nothing ? 'Hecho' : 'Aplicar los cambios'),
+      h('button.btn.btn-primary.btn-block', { style: { minHeight: '4rem' }, onclick: confirmApply }, icon('check'), nothing ? 'Hecho' : 'Aplicar los cambios'),
       h('button.btn.btn-ghost.btn-block', { onclick: () => go('mapping') }, 'Revisar las columnas')));
   }
 
