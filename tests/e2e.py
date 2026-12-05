@@ -375,18 +375,44 @@ def scenario_import(pw):
     check('cliente nuevo' in body, 'detecta 1 cliente nuevo')
     check('clientes con datos cambiados' in body, 'detecta clientes cambiados')
     check('ya no está en el Excel' in body, 'detecta 1 desaparecido')
+    check(app.page.locator('.diff-item.chg').count() == 2, 'dos clientes cambiados, cada uno con su elección')
     app.page.screenshot(path=os.path.join(OUT, '13b-reimportar-completo.png'), full_page=True)
+    # La Panadería (dirección nueva) se deja para más tarde; la Ferretería usa el Excel (por defecto)
+    pan = app.page.locator('.diff-item.chg', has_text='Panadería La Espiga')
+    pan.get_by_role('button', name='Decidir más tarde').click()
+    check(pan.get_by_role('button', name='Decidir más tarde').get_attribute('aria-pressed') == 'true', 'se puede elegir Decidir más tarde')
     app.click_text('Aplicar los cambios')
-    app.page.wait_for_timeout(2500)
+    app.page.wait_for_timeout(1500)
+    check('#/revisar' in app.page.url, 'tras cargar, abre Por revisar si quedó algo pendiente')
+    app.shot('14-por-revisar')
     st = app.state()
     c1 = [c for c in st['clients'].values() if c['codigo'] == 'C001'][0]
     check(c1['telefono'] == '600111222', 'respeta el teléfono corregido a mano')
     check(len(c1['notas']) == 1, 'mantiene la nota')
     c2 = [c for c in st['clients'].values() if c['codigo'] == 'C002'][0]
     check(c2['telefono'] == '916953299', 'aplica el teléfono cambiado en el Excel')
+    c3 = [c for c in st['clients'].values() if c['codigo'] == 'C003'][0]
+    check(c3['direccion'] == 'Calle Mayor 14' and c3.get('revisar'), 'el aplazado no cambia y queda por revisar')
     c4 = [c for c in st['clients'].values() if c['codigo'] == 'C004'][0]
     check(not c4.get('borrado'), 'el desaparecido se mantiene por defecto')
     check(any(c['codigo'] == 'C009' for c in st['clients'].values()), 'añade el nuevo')
+    # Decidir desde Por revisar, con confirmación y Deshacer
+    check(app.page.locator('.review-card').count() == 1, 'Por revisar muestra el cliente aplazado')
+    app.page.locator('.review-card').get_by_role('button', name='Usar lo del Excel').click()
+    app.page.wait_for_timeout(300)
+    check('¿Usar lo del Excel en Panadería La Espiga?' in app.page.inner_text('#modal-root'), 'pregunta antes de decidir')
+    app.page.locator('.modal .btn-primary').click()
+    app.page.wait_for_timeout(500)
+    c3 = [c for c in app.state()['clients'].values() if c['codigo'] == 'C003'][0]
+    check(c3['direccion'] == 'Calle Mayor 30' and not c3.get('revisar'), 'al elegir el Excel se aplica la dirección nueva')
+    app.page.locator('.toast button', has_text='Deshacer').click()
+    app.page.wait_for_timeout(400)
+    c3 = [c for c in app.state()['clients'].values() if c['codigo'] == 'C003'][0]
+    check(c3['direccion'] == 'Calle Mayor 14' and c3.get('revisar'), 'Deshacer lo devuelve a Por revisar')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(400)
+    check(app.page.get_by_text('Por revisar (1)').count() == 1, 'en Clientes se ve Por revisar con el número')
+    app.shot('15-clientes-por-revisar')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 

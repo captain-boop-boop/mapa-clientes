@@ -709,3 +709,27 @@ a { color: var(--peach); }
 .ico.spin { animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ico.spin, .sync-status.tone-busy > .ico { animation: none; } }
+
+/* ---------- Cambios del Excel y Por revisar ---------- */
+.chip.review { color: var(--peach); border-color: rgba(248, 177, 149, 0.55); }
+.diff-item.chg { display: grid; gap: 0.45rem; padding: 0.9rem 0; }
+.diff-item.chg .who { font-size: 1.05rem; }
+.diff-item.chg .who span { color: var(--muted); }
+.diff-item.chg .change { margin-left: 0; display: grid; grid-template-columns: 9rem 1fr; gap: 0.2rem 0.75rem; align-items: baseline; font-size: 0.95rem; }
+.diff-item.chg .change .k { color: var(--muted); }
+.diff-item.chg .change .v { color: var(--ink); word-break: break-word; }
+.diff-item.chg .change .why { grid-column: 2; color: var(--red); font-size: 0.85rem; font-weight: 700; }
+.diff-item.has-conflict { border-left: 3px solid var(--coral); padding-left: 0.8rem; }
+.segmented.choice button { font-size: 0.9rem; padding: 0.55rem 0.4rem; line-height: 1.2; }
+.bulk { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.4rem 0 0.2rem; color: var(--muted); }
+.btn.btn-small { min-height: 2.5rem; padding: 0.35rem 0.9rem; font-size: 0.92rem; }
+.review-card { background: var(--bg); border: 1px solid var(--line); border-radius: 1rem; padding: 1rem 1.1rem; margin-top: 1rem; display: grid; gap: 0.8rem; }
+.review-card header { display: grid; gap: 0.15rem; }
+.linkish { background: none; border: 0; padding: 0; color: var(--ink); font: inherit; font-size: 1.1rem; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.review-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.review-table th, .review-table td { text-align: left; padding: 0.45rem 0.5rem; vertical-align: top; word-break: break-word; }
+.review-table thead th { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+.review-table tbody th { color: var(--muted); font-weight: 400; width: 26%; }
+.review-table tbody tr:nth-child(odd) { background: rgba(255, 255, 255, 0.04); }
+.review-table td.new { color: var(--peach); font-weight: 700; }
+.review-table i { color: var(--muted); }

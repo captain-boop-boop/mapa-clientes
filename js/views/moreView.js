@@ -1,7 +1,7 @@
 // Pestaña Más: Excel, copias de seguridad, casa, tamaño de letra, papelera, ayuda.
 import { h, icon, clear, toast, confirmDialog, pickFile, shareOrDownload, loadXLSX, todayStamp } from '../ui.js';
 import * as store from '../store.js';
-import { state, activeClients, deletedClients } from '../store.js';
+import { state, activeClients, deletedClients, reviewClients } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
 import { exportWorkbook } from '../excel.js';
 import { mergeClients, validateBackup } from '../merge.js';
@@ -101,7 +101,8 @@ export default function moreView(ctx) {
           h('h2.section-title', 'Excel'),
           h('ul.menu',
             item('file-up', 'Cargar el Excel de clientes', m.lastImport ? `Última vez ${formatRelative(m.lastImport)}. Si lo vuelves a cargar, verás qué ha cambiado.` : 'Pon los clientes del Excel en el mapa.', () => navigate('#/importar')),
-            item('file-down', 'Sacar un Excel con todo', 'Con tus notas, visitas y posiciones.', exportExcel))),
+            item('file-down', 'Sacar un Excel con todo', 'Con tus notas, visitas y posiciones.', exportExcel),
+            item('list', 'Por revisar', reviewClients().length ? 'Cambios del Excel que dejaste para decidir más tarde.' : 'Nada pendiente.', () => navigate('#/revisar'), reviewClients().length ? String(reviewClients().length) : null))),
         h('section',
           h('h2.section-title', isDesktop() ? 'Móvil' : 'Ordenador'),
           h('ul.menu',

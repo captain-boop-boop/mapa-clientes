@@ -18,7 +18,7 @@ export default function importView(ctx) {
     return { el, layout: 'panel' };
   }
 
-  const st = { step: 'start', file: null, sheets: null, sheet: null, analysis: null, mapping: null, records: null, diff: null, skip: new Set(), remove: new Set(), error: null };
+  const st = { step: 'start', file: null, sheets: null, sheet: null, analysis: null, mapping: null, records: null, diff: null, decisions: new Map(), remove: new Set(), error: null };
 
   function go(step) { st.step = step; render(); document.getElementById('panel').scrollTop = 0; }
 
@@ -64,13 +64,15 @@ export default function importView(ctx) {
   function compute() {
     st.records = buildRecords(st.sheet, st.analysis, st.mapping);
     st.diff = diffImport(state.clients, st.records);
-    st.skip = new Set();
+    // Por defecto se usa lo del Excel, salvo si ese dato también se cambió
+    // en la app: entonces se deja para decidir más tarde.
+    st.decisions = new Map(st.diff.cambiados.map((ch) => [ch.id, ch.conflicto ? 'luego' : 'excel']));
     st.remove = new Set();
     go('review');
   }
 
   function apply() {
-    const res = applyImport(state.clients, st.diff, { skipChanges: st.skip, removeMissing: st.remove });
+    const res = applyImport(state.clients, st.diff, { decisions: st.decisions, removeMissing: st.remove });
     store.replaceClients(res.clients);
     store.setMeta('lastImport', new Date().toISOString());
     store.setMeta('importSig', headersSignature(st.analysis.headers));
@@ -79,11 +81,13 @@ export default function importView(ctx) {
     store.askPersistence();
     runGeocoding();
     const parts = [];
-    if (res.added.length) parts.push(`${res.added.length} nuevos`);
-    if (res.updated.length) parts.push(`${res.updated.length} actualizados`);
+    const pl = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+    if (res.added.length) parts.push(pl(res.added.length, 'nuevo', 'nuevos'));
+    if (res.updated.length) parts.push(pl(res.updated.length, 'actualizado', 'actualizados'));
     if (res.removed.length) parts.push(`${res.removed.length} a la papelera`);
+    if (res.deferred.length) parts.push(`${res.deferred.length} por revisar`);
     toast(parts.length ? 'Excel cargado: ' + parts.join(', ') : 'Excel cargado: no había cambios');
-    navigate('#/mapa', { replace: true });
+    navigate(res.deferred.length ? '#/revisar' : '#/mapa', { replace: true });
   }
 
   // ---------- Pasos ----------
@@ -146,7 +150,21 @@ export default function importView(ctx) {
   }
 
   function changeLine(x) {
-    return h('div.change', `${x.label}: `, x.antes ? h('del', x.antes) : h('i', '(vacío)'), ' ➜ ', x.despues ? h('ins', x.despues) : h('i', '(vacío)'));
+    return h('div.change' + (x.conflicto ? '.conflict' : ''),
+      h('span.k', x.label),
+      h('span.v', x.antes ? h('del', x.antes) : h('i', 'vacío'), ' ➜ ', x.despues ? h('ins', x.despues) : h('i', 'vacío')),
+      x.conflicto ? h('span.why', 'También lo cambiaste en la app') : null);
+  }
+
+  const CHOICES = [['excel', 'Usar lo del Excel'], ['mio', 'Quedarme con lo mío'], ['luego', 'Decidir más tarde']];
+  function choiceControl(id, onChange) {
+    const wrap = h('div.segmented.choice', { role: 'group', 'aria-label': 'Qué hacer con este cliente' });
+    const paint = () => wrap.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(st.decisions.get(id) === b.dataset.v)));
+    for (const [v, label] of CHOICES) {
+      wrap.append(h('button', { type: 'button', dataset: { v }, onclick: () => { st.decisions.set(id, v); paint(); onChange && onChange(); } }, label));
+    }
+    paint();
+    return wrap;
   }
 
   function renderReview() {
@@ -174,15 +192,19 @@ export default function importView(ctx) {
         d.nuevos.slice(0, 200).map((r) => h('div.diff-item', h('b', r.fields.nombre), r.fields.poblacion ? ', ' + r.fields.poblacion : ''))));
     }
     if (d.cambiados.length) {
+      const nConf = d.cambiados.filter((ch) => ch.conflicto).length;
+      const all = (v) => { for (const ch of d.cambiados) st.decisions.set(ch.id, v); render(); };
       body.append(group('g-chg', d.cambiados.length, d.cambiados.length === 1 ? 'cliente con datos cambiados' : 'clientes con datos cambiados',
-        [h('p.hint', 'Quita la marca de los que no quieras cambiar. Tus notas y visitas se mantienen.'),
-          ...d.cambiados.map((ch) => {
-            const cb = h('input', { type: 'checkbox', checked: !st.skip.has(ch.id), onchange: (e) => { if (e.target.checked) st.skip.delete(ch.id); else st.skip.add(ch.id); } });
-            return h('div.diff-item',
-              h('label.toggle', cb, h('span', ch.nombre)),
-              ...ch.changes.map(changeLine),
-              ch.coords ? h('div.change', 'Posición en el mapa: nueva') : null);
-          })], true));
+        [h('p.hint', `Elige qué hacer con cada uno. Lo que dejes para más tarde irá a «Por revisar» (en Clientes) y podrás decidirlo otro día. Las notas y visitas no se tocan nunca.${nConf ? ` Los marcados en rojo los cambiaste también en la app: se dejan para decidir más tarde.` : ''}`),
+          d.cambiados.length > 1 ? h('div.bulk',
+            h('span', 'A todos:'),
+            h('button.btn.btn-small', { type: 'button', onclick: () => all('excel') }, 'Usar lo del Excel'),
+            h('button.btn.btn-small', { type: 'button', onclick: () => all('luego') }, 'Decidir más tarde')) : null,
+          ...d.cambiados.map((ch) => h('div.diff-item.chg' + (ch.conflicto ? '.has-conflict' : ''),
+            h('div.who', h('b', ch.nombre), ch.poblacion ? h('span', ', ' + ch.poblacion) : null),
+            ...ch.changes.map(changeLine),
+            ch.coords ? h('div.change', h('span.k', 'Posición'), h('span.v', 'nueva en el mapa')) : null,
+            choiceControl(ch.id)))], true));
     }
     if (d.desaparecidos.length) {
       body.append(group('g-gone', d.desaparecidos.length, d.desaparecidos.length === 1 ? 'cliente ya no está en el Excel' : 'clientes ya no están en el Excel',

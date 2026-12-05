@@ -1,7 +1,7 @@
 // Compara un Excel nuevo con los clientes guardados y aplica los cambios.
 // Funciones puras: reciben y devuelven objetos, no tocan almacenamiento.
 
-import { FIELDS, FIELD_KEYS, ADDRESS_KEYS, norm, normAddress, newClient, haversine } from './model.js';
+import { FIELDS, FIELD_KEYS, ADDRESS_KEYS, norm, normAddress, newClient, haversine, touch } from './model.js';
 
 const LABELS = Object.fromEntries(FIELDS.map((f) => [f.key, f.label.replace(' (calle y número)', '')]));
 
@@ -86,9 +86,10 @@ export function diffImport(clients, records) {
       if (snap) {
         const old = (snap.fields && snap.fields[k]) || '';
         if (nv === old) continue; // el Excel no ha cambiado este dato
-        if (nv !== cur) changes.push({ field: k, label: LABELS[k], antes: cur, despues: nv });
+        // Conflicto: también se cambió en la app desde el último Excel
+        if (nv !== cur) changes.push({ field: k, label: LABELS[k], antes: cur, despues: nv, conflicto: cur !== old });
       } else if (nv && nv !== cur) {
-        changes.push({ field: k, label: LABELS[k], antes: cur, despues: nv });
+        changes.push({ field: k, label: LABELS[k], antes: cur, despues: nv, conflicto: !!cur });
       }
     }
     const oldExtra = (snap && snap.extra) || null;
@@ -99,9 +100,9 @@ export function diffImport(clients, records) {
       if (oldExtra) {
         const old = oldExtra[k] || '';
         if (nv === old) continue;
-        if (nv !== cur) changes.push({ field: 'extra:' + k, label: k, antes: cur, despues: nv });
+        if (nv !== cur) changes.push({ field: 'extra:' + k, label: k, antes: cur, despues: nv, conflicto: cur !== old });
       } else if (nv && nv !== cur) {
-        changes.push({ field: 'extra:' + k, label: k, antes: cur, despues: nv });
+        changes.push({ field: 'extra:' + k, label: k, antes: cur, despues: nv, conflicto: !!cur });
       }
     }
     let coords = false;
@@ -110,7 +111,7 @@ export function diffImport(clients, records) {
       if (!prev || coordsDiffer(prev, r)) coords = coordsDiffer(c, r);
     }
     if (changes.length || coords) {
-      result.cambiados.push({ id: c.id, nombre: c.nombre, record: r, changes, coords });
+      result.cambiados.push({ id: c.id, nombre: c.nombre, poblacion: c.poblacion, record: r, changes, coords, conflicto: changes.some((x) => x.conflicto) });
     } else {
       result.iguales.push({ id: c.id, record: r });
     }
@@ -137,17 +138,21 @@ function snapshot(r) {
 /**
  * Aplica el resultado de diffImport.
  * @param {object} opts
- *   skipChanges: Set de ids de "cambiados" que NO se quieren aplicar
+ *   decisions: Map id -> 'excel' | 'mio' | 'luego' para cada cliente cambiado
+ *     (por defecto 'excel'). 'luego' lo deja en "Por revisar" sin tocar sus datos.
+ *   skipChanges: Set de ids que NO se quieren aplicar (equivale a 'mio')
  *   removeMissing: Set de ids de "desaparecidos" que se mandan a la papelera
- * @returns {{clients, added: string[], updated: string[], removed: string[]}}
+ * @returns {{clients, added: string[], updated: string[], removed: string[], deferred: string[]}}
  */
 export function applyImport(clients, diff, opts = {}, now = new Date().toISOString()) {
   const skip = opts.skipChanges || new Set();
+  const decisions = opts.decisions || new Map();
   const remove = opts.removeMissing || new Set();
   const out = { ...clients };
   const added = [];
   const updated = [];
   const removed = [];
+  const deferred = [];
 
   for (const r of diff.nuevos) {
     const c = newClient(r.fields, now);
@@ -165,26 +170,19 @@ export function applyImport(clients, diff, opts = {}, now = new Date().toISOStri
     const prev = out[ch.id];
     if (!prev) continue;
     const c = { ...prev, extra: { ...(prev.extra || {}) }, excel: snapshot(ch.record) };
-    if (!skip.has(ch.id)) {
-      let addressChanged = false;
-      for (const x of ch.changes) {
-        if (x.field.startsWith('extra:')) {
-          const k = x.field.slice(6);
-          if (x.despues) c.extra[k] = x.despues; else delete c.extra[k];
-        } else {
-          c[x.field] = x.despues;
-          if (ADDRESS_KEYS.includes(x.field)) addressChanged = true;
-        }
-      }
-      if (ch.coords) {
-        c.lat = ch.record.lat; c.lng = ch.record.lng; c.geo = 'exacta';
-      } else if (addressChanged && c.geo !== 'manual') {
-        c.geo = 'pendiente';
-      }
-      c.modificado = now;
+    const touched = ['excel'];
+    const choice = skip.has(ch.id) ? 'mio' : (decisions.get(ch.id) || 'excel');
+    if (choice === 'excel') {
+      Object.assign(c, applyChanges(c, ch.changes, ch.coords ? { lat: ch.record.lat, lng: ch.record.lng } : null, touched));
+      if (c.revisar) { delete c.revisar; touched.push('revisar'); }
       updated.push(c.id);
+    } else if (choice === 'luego') {
+      c.revisar = pendingReview(c.revisar, ch, now);
+      touched.push('revisar');
+      deferred.push(c.id);
     }
     if (!c.origen) c.origen = 'excel';
+    touch(c, touched, now);
     out[c.id] = c;
   }
 
@@ -196,8 +194,54 @@ export function applyImport(clients, diff, opts = {}, now = new Date().toISOStri
 
   for (const m of diff.desaparecidos) {
     if (!remove.has(m.id) || !out[m.id]) continue;
-    out[m.id] = { ...out[m.id], borrado: now, modificado: now };
+    out[m.id] = touch({ ...out[m.id], borrado: now }, ['borrado'], now);
     removed.push(m.id);
   }
-  return { clients: out, added, updated, removed };
+  return { clients: out, added, updated, removed, deferred };
+}
+
+// Aplica una lista de cambios del Excel a una copia del cliente.
+// Devuelve los datos cambiados y apunta en `touched` qué se ha tocado.
+export function applyChanges(c, changes, coords, touched = []) {
+  const res = { extra: { ...(c.extra || {}) } };
+  let addressChanged = false;
+  for (const x of changes) {
+    if (x.field.startsWith('extra:')) {
+      const k = x.field.slice(6);
+      if (x.despues) res.extra[k] = x.despues; else delete res.extra[k];
+      touched.push('extra');
+    } else {
+      res[x.field] = x.despues;
+      touched.push(x.field);
+      if (ADDRESS_KEYS.includes(x.field)) addressChanged = true;
+    }
+  }
+  if (coords && Number.isFinite(coords.lat)) {
+    res.lat = coords.lat; res.lng = coords.lng; res.geo = 'exacta';
+    touched.push('loc');
+  } else if (addressChanged && c.geo !== 'manual') {
+    res.geo = 'pendiente';
+    touched.push('loc');
+  }
+  return res;
+}
+
+// Cambios aplazados ("Decidir más tarde"): se juntan con los que ya hubiera
+function pendingReview(prev, ch, now) {
+  const byField = new Map(((prev && prev.cambios) || []).map((x) => [x.field, x]));
+  for (const x of ch.changes) byField.set(x.field, { field: x.field, label: x.label, despues: x.despues });
+  const coords = ch.coords ? { lat: ch.record.lat, lng: ch.record.lng } : (prev && prev.coords) || null;
+  return { fecha: now, cambios: [...byField.values()], coords };
+}
+
+// Lo que queda por decidir de un cliente: quita lo que ya coincide con lo actual
+export function reviewItems(c) {
+  if (!c || !c.revisar) return [];
+  return (c.revisar.cambios || []).filter((x) => {
+    const cur = x.field.startsWith('extra:') ? ((c.extra || {})[x.field.slice(6)] || '') : (c[x.field] || '');
+    return cur !== (x.despues || '');
+  }).map((x) => ({
+    ...x,
+    ahora: x.field.startsWith('extra:') ? ((c.extra || {})[x.field.slice(6)] || '') : (c[x.field] || ''),
+  }));
 }

@@ -1,6 +1,6 @@
 // Pestaña Clientes: buscar, ordenar y abrir la ficha.
 import { h, icon, clear } from '../ui.js';
-import { activeClients } from '../store.js';
+import { activeClients, reviewClients } from '../store.js';
 import { navigate, isWide, isDesktop } from '../app.js';
 import { me, onMe } from '../map.js';
 import { norm, lastVisit, haversine } from '../model.js';
@@ -50,6 +50,10 @@ export default function listView(ctx) {
       isDesktop() ? '' : sortChip('cerca', 'Más cerca'),
       sortChip('nombre', 'De la A a la Z'),
       sortChip('visita', 'Hace más que no voy'));
+    const nRev = isDesktop() && !onlyBad ? reviewClients().length : 0;
+    if (nRev) {
+      chips.append(h('button.chip.review', { type: 'button', onclick: () => navigate('#/revisar') }, icon('file-spreadsheet'), `Por revisar (${nRev})`));
+    }
     const bad = activeClients().filter((c) => c.geo === 'fallo' || c.geo === 'pueblo').length;
     if (bad && !onlyBad) {
       chips.append(h('button.chip.alert', { type: 'button', onclick: () => navigate('#/sin-ubicar') }, icon('triangle-alert'), `Sin ubicar (${bad})`));

@@ -176,3 +176,70 @@ test('el resumen no depende del orden de las claves', async () => {
   assert.equal(stableStringify({ b: 1, a: [{ y: 2, x: 1 }] }), '{"a":[{"x":1,"y":2}],"b":1}');
   assert.equal(await hashOf({ a: 1, b: 2 }), await hashOf({ b: 2, a: 1 }));
 });
+
+// ---------- Unión dato a dato y cambios del Excel aplazados ----------
+import { mergeClients } from '../js/merge.js';
+import { diffImport, applyImport, reviewItems } from '../js/importer.js';
+import { newClient, touch } from '../js/model.js';
+
+test('cambios distintos en cada aparato sobre el mismo cliente: se quedan los dos', () => {
+  const base = newClient({ nombre: 'Bar Sol', telefono: '911', direccion: 'Calle A 1', poblacion: 'Getafe' }, '2026-01-01T00:00:00Z');
+  const pc = structuredClone(base);
+  pc.direccion = 'Calle B 2';
+  touch(pc, ['direccion'], '2026-02-01T10:00:00Z');
+  const movil = structuredClone(base);
+  movil.telefono = '600';
+  touch(movil, ['telefono'], '2026-02-01T09:00:00Z'); // antes que el ordenador
+  const a = mergeClients({ [base.id]: pc }, { [base.id]: movil }).clients[base.id];
+  const b = mergeClients({ [base.id]: movil }, { [base.id]: pc }).clients[base.id];
+  for (const m of [a, b]) {
+    assert.equal(m.direccion, 'Calle B 2');
+    assert.equal(m.telefono, '600');
+  }
+  assert.equal(a.modificado, '2026-02-01T10:00:00Z');
+});
+
+test('borrar en un aparato y editar en otro: queda borrado pero con el dato nuevo', () => {
+  const base = newClient({ nombre: 'Bar Sol', telefono: '911' }, '2026-01-01T00:00:00Z');
+  const pc = structuredClone(base);
+  pc.borrado = '2026-02-01T10:00:00Z';
+  touch(pc, ['borrado'], pc.borrado);
+  const movil = structuredClone(base);
+  movil.telefono = '600';
+  touch(movil, ['telefono'], '2026-02-01T11:00:00Z');
+  const m = mergeClients({ [base.id]: pc }, { [base.id]: movil }).clients[base.id];
+  assert.equal(m.borrado, '2026-02-01T10:00:00Z');
+  assert.equal(m.telefono, '600');
+  // Recuperar de la papelera más tarde gana al borrado
+  const back = structuredClone(m);
+  delete back.borrado;
+  touch(back, ['borrado'], '2026-02-02T00:00:00Z');
+  assert.equal(mergeClients({ [base.id]: m }, { [base.id]: back }).clients[base.id].borrado, undefined);
+});
+
+test('reimportar: usar el Excel, quedarme con lo mío o decidir más tarde', () => {
+  const rec = (codigo, nombre, telefono, direccion) => ({ fields: { codigo, nombre, telefono, direccion, poblacion: 'Getafe' }, extra: {} });
+  const d1 = diffImport({}, [rec('1', 'Uno', '911', 'Calle 1'), rec('2', 'Dos', '922', 'Calle 2'), rec('3', 'Tres', '933', 'Calle 3')]);
+  let clients = applyImport({}, d1, {}, '2026-01-01T00:00:00Z').clients;
+  const id = (code) => Object.values(clients).find((c) => c.codigo === code).id;
+  // En la app se cambia el teléfono de Tres (conflicto con el Excel)
+  clients[id('3')] = touch({ ...clients[id('3')], telefono: '600' }, ['telefono'], '2026-01-10T00:00:00Z');
+  const d2 = diffImport(clients, [rec('1', 'Uno', '911-B', 'Calle 1'), rec('2', 'Dos', '922-B', 'Calle 2'), rec('3', 'Tres', '933-B', 'Calle 3')]);
+  assert.equal(d2.cambiados.length, 3);
+  assert.equal(d2.cambiados.find((c) => c.id === id('3')).conflicto, true);
+  assert.equal(d2.cambiados.find((c) => c.id === id('1')).conflicto, false);
+  const decisions = new Map([[id('1'), 'excel'], [id('2'), 'mio'], [id('3'), 'luego']]);
+  const res = applyImport(clients, d2, { decisions }, '2026-02-01T00:00:00Z');
+  clients = res.clients;
+  assert.equal(clients[id('1')].telefono, '911-B');
+  assert.equal(clients[id('2')].telefono, '922');
+  assert.equal(clients[id('3')].telefono, '600');
+  assert.deepEqual(res.deferred, [id('3')]);
+  assert.deepEqual(reviewItems(clients[id('3')]).map((x) => [x.field, x.ahora, x.despues]), [['telefono', '600', '933-B']]);
+  // Volver a cargar el mismo Excel no vuelve a preguntar
+  const d3 = diffImport(clients, [rec('1', 'Uno', '911-B', 'Calle 1'), rec('2', 'Dos', '922-B', 'Calle 2'), rec('3', 'Tres', '933-B', 'Calle 3')]);
+  assert.equal(d3.cambiados.length, 0);
+  // Si se cambia a mano al mismo valor, ya no queda nada por decidir
+  const t = { ...clients[id('3')], telefono: '933-B' };
+  assert.equal(reviewItems(t).length, 0);
+});

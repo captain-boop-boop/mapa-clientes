@@ -1,6 +1,7 @@
 // Ubica en el mapa, uno a uno, los clientes que aún no tienen coordenadas.
 import { state, save, emit } from './store.js';
 import { geocodeClient } from './geocode.js';
+import { touch } from './model.js';
 
 export const geo = { running: false, total: 0, done: 0, found: 0, approx: 0, failed: 0, offline: false };
 
@@ -33,6 +34,7 @@ export async function runGeocoding() {
         geo.failed++;
       }
       cur.geoFecha = now;
+      touch(cur, ['loc'], now);
     } catch (e) {
       // Sin conexión: se deja pendiente y se reintenta más tarde
       geo.offline = true;

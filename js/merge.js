@@ -1,6 +1,7 @@
-// Une una copia de seguridad con los datos actuales sin perder nada.
-// Regla: para los datos de cada cliente gana la versión modificada más
-// recientemente; las notas y visitas se suman (y un borrado se respeta).
+// Une una copia de seguridad (o lo que llega de otro aparato) con los datos
+// actuales sin perder nada. Regla: de cada dato de un cliente gana el cambio
+// más reciente; las notas y visitas se suman (y un borrado se respeta).
+import { MERGE_GROUPS, groupKeys } from './model.js';
 
 function unionById(a = [], b = []) {
   const m = new Map();
@@ -20,6 +21,44 @@ function sameList(a = [], b = []) {
   return b.every((x) => s.has(key(x)));
 }
 
+// Momento en que se cambió un dato en una versión del cliente.
+// Sin `mod` (datos antiguos) cuenta la fecha de modificación del cliente.
+function stamp(c, g) {
+  if (c.mod) return c.mod[g] || c.creado || '';
+  return c.modificado || '';
+}
+
+const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+
+// Une dos versiones del mismo cliente dato a dato
+export function mergeOne(loc, inc) {
+  const base = (inc.modificado || '') > (loc.modificado || '') ? inc : loc;
+  const merged = { ...base };
+  const mod = {};
+  for (const g of MERGE_GROUPS) {
+    const tl = stamp(loc, g);
+    const ti = stamp(inc, g);
+    const win = ti > tl ? inc : loc;
+    for (const k of groupKeys(g)) {
+      if (win[k] === undefined) delete merged[k];
+      else merged[k] = win[k];
+    }
+    const t = ti > tl ? ti : tl;
+    if ((loc.mod && loc.mod[g]) || (inc.mod && inc.mod[g])) mod[g] = t;
+  }
+  if (loc.mod || inc.mod) merged.mod = mod;
+  else delete merged.mod;
+  merged.notas = unionById(loc.notas, inc.notas);
+  merged.visitas = unionById(loc.visitas, inc.visitas);
+  merged.modificado = (inc.modificado || '') > (loc.modificado || '') ? inc.modificado : loc.modificado;
+  return merged;
+}
+
+function differs(a, b) {
+  for (const g of MERGE_GROUPS) for (const k of groupKeys(g)) if (!same(a[k], b[k])) return true;
+  return !sameList(a.notas, b.notas) || !sameList(a.visitas, b.visitas);
+}
+
 export function mergeClients(local, incoming) {
   const out = { ...local };
   const stats = { nuevos: 0, actualizados: 0, notas: 0, visitas: 0 };
@@ -31,20 +70,15 @@ export function mergeClients(local, incoming) {
       stats.nuevos++;
       continue;
     }
-    const incNewer = (inc.modificado || '') > (loc.modificado || '');
-    const base = incNewer ? inc : loc;
-    const notas = unionById(loc.notas, inc.notas);
-    const visitas = unionById(loc.visitas, inc.visitas);
-    const merged = { ...base, notas, visitas };
-    const notasNuevas = notas.length - (loc.notas || []).length;
-    const visitasNuevas = visitas.length - (loc.visitas || []).length;
-    stats.notas += Math.max(0, notasNuevas);
-    stats.visitas += Math.max(0, visitasNuevas);
-    if (incNewer || !sameList(loc.notas, notas) || !sameList(loc.visitas, visitas)) {
+    const merged = mergeOne(loc, inc);
+    stats.notas += Math.max(0, merged.notas.length - (loc.notas || []).length);
+    stats.visitas += Math.max(0, merged.visitas.length - (loc.visitas || []).length);
+    if (differs(loc, merged)) {
       stats.actualizados++;
-      if (!incNewer) merged.modificado = loc.modificado;
+      out[inc.id] = merged;
+    } else if (!same(loc.mod, merged.mod) || loc.modificado !== merged.modificado) {
+      out[inc.id] = merged;
     }
-    out[inc.id] = merged;
   }
   return { clients: out, stats };
 }

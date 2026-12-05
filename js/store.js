@@ -1,5 +1,6 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
-import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS } from './model.js';
+import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, LOC_KEYS, touch } from './model.js';
+import { applyChanges, reviewItems } from './importer.js';
 
 const DB_NAME = 'mis-clientes';
 const STORE = 'kv';
@@ -140,8 +141,10 @@ export function updateClient(id, patch) {
   const c = state.clients[id];
   if (!c) return null;
   const addrChanged = ADDRESS_KEYS.some((k) => k in patch && (patch[k] || '') !== (c[k] || ''));
-  Object.assign(c, patch, { modificado: now() });
-  if (addrChanged && !('lat' in patch) && c.geo !== 'manual') c.geo = 'pendiente';
+  const changed = Object.keys(patch).filter((k) => JSON.stringify(patch[k]) !== JSON.stringify(c[k]));
+  Object.assign(c, patch);
+  if (addrChanged && !('lat' in patch) && c.geo !== 'manual') { c.geo = 'pendiente'; changed.push('geo'); }
+  touch(c, changed);
   save('clients');
   return c;
 }
@@ -154,7 +157,7 @@ export function deleteClient(id) {
   const c = state.clients[id];
   if (!c) return;
   c.borrado = now();
-  c.modificado = c.borrado;
+  touch(c, ['borrado'], c.borrado);
   removeFromRoute(id, false);
   save('clients');
 }
@@ -163,7 +166,7 @@ export function restoreClient(id) {
   const c = state.clients[id];
   if (!c) return;
   delete c.borrado;
-  c.modificado = now();
+  touch(c, ['borrado']);
   save('clients');
 }
 
@@ -227,6 +230,39 @@ export function replaceClients(clients) {
   // Un cliente que vuelve (por ejemplo, desde una copia) deja de estar vaciado
   for (const id of Object.keys(clients)) if (state.purgados && state.purgados[id]) delete state.purgados[id];
   state.route.stops = state.route.stops.filter((id) => clients[id] && !clients[id].borrado);
+  save('clients');
+}
+
+// ---------- Por revisar (cambios del Excel aplazados) ----------
+
+export function needsReview(c) {
+  return !!(c && !c.borrado && c.revisar && (reviewItems(c).length || c.revisar.coords));
+}
+export function reviewClients() {
+  return Object.values(state.clients).filter(needsReview);
+}
+
+// choice: 'excel' (usar lo del Excel) | 'mio' (quedarme con lo que tengo).
+// Devuelve una copia de antes para poder deshacer.
+export function resolveReview(id, choice) {
+  const c = state.clients[id];
+  if (!c || !c.revisar) return null;
+  const before = JSON.parse(JSON.stringify(c));
+  const touched = ['revisar'];
+  if (choice === 'excel') Object.assign(c, applyChanges(c, reviewItems(c), c.revisar.coords, touched));
+  delete c.revisar;
+  touch(c, touched);
+  save('clients');
+  return before;
+}
+
+export function undoReview(before) {
+  const c = before && state.clients[before.id];
+  if (!c) return;
+  for (const k of [...FIELD_KEYS, 'extra', ...LOC_KEYS, 'revisar']) {
+    if (before[k] === undefined) delete c[k]; else c[k] = before[k];
+  }
+  touch(c, [...FIELD_KEYS, 'extra', 'loc', 'revisar']);
   save('clients');
 }
 

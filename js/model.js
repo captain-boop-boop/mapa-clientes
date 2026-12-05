@@ -244,6 +244,33 @@ export function newClient(fields = {}, now = new Date().toISOString()) {
   return c;
 }
 
+// ---------- Cambios por dato (para unir aparatos sin perder nada) ----------
+// Cada cliente guarda en `mod` cuándo se cambió cada dato. Al unir dos
+// versiones, de cada dato gana la más reciente: si en el móvil se cambia el
+// teléfono y en el ordenador la dirección, se quedan los dos cambios.
+export const LOC_KEYS = ['lat', 'lng', 'geo', 'geoLabel', 'geoFecha'];
+export const MERGE_GROUPS = [...FIELD_KEYS, 'extra', 'loc', 'borrado', 'excel', 'revisar'];
+export function groupOf(key) {
+  if (LOC_KEYS.includes(key)) return 'loc';
+  if (key === 'origen') return 'excel';
+  return key;
+}
+export function groupKeys(g) {
+  if (g === 'loc') return LOC_KEYS;
+  if (g === 'excel') return ['excel', 'origen'];
+  return [g];
+}
+// Marca como cambiados ahora los datos indicados (claves o grupos)
+export function touch(c, keys, now = new Date().toISOString()) {
+  c.mod = { ...(c.mod || {}) };
+  for (const k of keys) {
+    const g = groupOf(k);
+    if (MERGE_GROUPS.includes(g)) c.mod[g] = now;
+  }
+  c.modificado = now;
+  return c;
+}
+
 // Ordena por nombre en español
 export function byName(a, b) {
   return (a.nombre || '').localeCompare(b.nombre || '', 'es', { sensitivity: 'base' });

@@ -56,7 +56,7 @@ export async function init({ device }) {
   } catch (e) { console.error('No se pudo leer la sincronización', e); }
 
   on((reason) => {
-    if (reason === 'clients' && cfg && !applying) schedule(DEBOUNCE);
+    if ((reason === 'clients' || reason === 'geo') && cfg && !applying) schedule(DEBOUNCE);
   });
   window.addEventListener('online', () => schedule(500));
   window.addEventListener('offline', () => { if (cfg) setStatus('offline'); });

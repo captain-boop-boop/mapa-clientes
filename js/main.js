@@ -16,6 +16,7 @@ import moreView from './views/moreView.js';
 import importView from './views/importView.js';
 import { trashView, unlocatedView, homeView, helpView, demoView } from './views/extraViews.js';
 import { syncView, pairView } from './views/syncView.js';
+import reviewView from './views/reviewView.js';
 import * as sync from './sync.js';
 
 const ROUTES = [
@@ -35,6 +36,7 @@ const ROUTES = [
   [/^ayuda$/, helpView],
   [/^ejemplo$/, demoView],
   [/^sincronizar$/, syncView],
+  [/^revisar$/, reviewView],
   [/^enlazar$/, pairView],
 ];
 
@@ -64,7 +66,7 @@ function tabFor(path) {
   const wide = isWide();
   if (path === 'nuevo') return wide ? 'clientes' : 'nuevo';
   if (path.startsWith('ruta')) return wide ? 'ruta' : 'mapa';
-  if (path.startsWith('cliente') || path === 'clientes' || path === 'sin-ubicar') return 'clientes';
+  if (path.startsWith('cliente') || path === 'clientes' || path === 'sin-ubicar' || path === 'revisar') return 'clientes';
   if (['mas', 'importar', 'papelera', 'casa', 'ayuda', 'enlazar', 'sincronizar'].includes(path)) return wide ? 'mas' : null;
   return wide ? 'clientes' : 'mapa';
 }
