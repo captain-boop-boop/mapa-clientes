@@ -1,7 +1,8 @@
 // Arranque: carga los datos, monta el mapa y gestiona las pantallas.
 import * as store from './store.js';
 import { state, on, activeClients } from './store.js';
-import { h, icon, clear, confirmDialog } from './ui.js';
+import { h, icon, clear, confirmDialog, toast } from './ui.js';
+import { mergeSync, stableStringify, payloadOf } from './syncCore.js';
 import * as mapMod from './map.js';
 import { navigate, recomputeRoute, routeInfo, routeStops, routeEnds, isWide } from './app.js';
 import { runGeocoding, pendingCount } from './geoqueue.js';
@@ -199,6 +200,15 @@ function scheduleRoute() {
 async function start() {
   await store.load();
   await sync.init({ device: isWide() ? 'ordenador' : 'móvil' });
+  if (store.saveProblem.readFailed) {
+    setTimeout(() => toast('No se han podido leer los datos guardados. Cierra la app del todo y vuelve a abrirla. Mientras, no se guardará nada para no estropearlos.'), 1500);
+  }
+  // La app abierta dos veces (instalada y en una pestaña): se unen los datos
+  store.onOtherWindowSaved((saved) => {
+    const current = { clients: state.clients, purgados: state.purgados || {} };
+    const m = mergeSync(current, { clients: saved.clients || {}, purgados: saved.purgados || {} });
+    if (stableStringify(payloadOf(m)) !== stableStringify(payloadOf(current))) store.applySynced(m.clients, m.purgados);
+  });
   // Pide que el navegador no borre nunca los datos aunque falte espacio
   store.askPersistence();
   document.documentElement.dataset.font = state.settings.font;
@@ -221,6 +231,8 @@ async function start() {
     if (['clients', 'route', 'settings', 'geo'].includes(reason)) scheduleRoute();
     if (reason === 'route-geo' || reason === 'route') drawRouteLayer();
     if (reason === 'route' || reason === 'clients') { renderTabs(tabFor(parseHash().path)); updateTabsVisibility(parseHash().path); }
+    if (reason === 'save-error') toast('No se ha podido guardar en este aparato (puede que falte espacio). Se vuelve a intentar solo; no cierres la app todavía.');
+    if (reason === 'save-ok') toast('Guardado de nuevo correctamente.');
     if (reason === 'settings') {
       document.documentElement.dataset.font = state.settings.font;
     }

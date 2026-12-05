@@ -7,7 +7,7 @@ import { state, on, kvGet, kvSet } from './store.js';
 import { toast } from './ui.js';
 import {
   githubClient, syncOnce, mergeSync, hashOf, payloadOf, newKey, pairingPayload, parsePairing, encryptJSON,
-  parseRepo, SyncError, DEFAULT_PATH,
+  parseRepo, SyncError, DEFAULT_PATH, stableStringify,
 } from './syncCore.js';
 
 const KV = 'sync';
@@ -35,6 +35,7 @@ function setStatus(s, extra = {}) {
 
 export const isLinked = () => !!cfg;
 export const linkedRepo = () => (cfg ? cfg.repo : null);
+export const linkedKey = () => (cfg ? cfg.key : null);
 
 const online = () => typeof navigator === 'undefined' || navigator.onLine !== false;
 const client = () => githubClient({ token: cfg.token, repo: cfg.repo, path: cfg.path || DEFAULT_PATH });
@@ -101,15 +102,16 @@ async function runOnce() {
     if (!cfg) return null; // se desenlazó mientras tanto
     cache = res.cache;
     if (res.merged) {
-      // Une con lo que haya ahora (por si se tocó algo mientras se subía)
+      // Une con lo que haya ahora mismo (por si se tocó algo mientras se subía) y
+      // se aplica sin esperas de por medio, para que nada guardado entretanto se pierda
       const current = { clients: state.clients, purgados: state.purgados || {} };
       const final = mergeSync(current, res.merged);
-      const [finalHash, curHash] = await Promise.all([hashOf(payloadOf(final)), hashOf(payloadOf(current))]);
-      if (finalHash !== curHash) {
+      const finalPayload = payloadOf(final);
+      if (stableStringify(finalPayload) !== stableStringify(payloadOf(current))) {
         applying = true;
         try { store.applySynced(final.clients, final.purgados); } finally { applying = false; }
       }
-      if (finalHash !== cache.hash) again = true;
+      if ((await hashOf(finalPayload)) !== cache.hash) again = true;
     }
     warnedToken = false;
     setStatus('idle', { last: new Date().toISOString(), error: null, kind: null });
@@ -162,6 +164,11 @@ export async function setup({ repo, token }, { overwrite = false } = {}) {
 export async function link(pairing) {
   const p = typeof pairing === 'string' ? parsePairing(pairing) : pairing;
   if (!p) throw new SyncError('formato', 'Ese código no es de Mis Clientes o está incompleto.');
+  // Un enlace nunca cambia el sitio con el que ya se sincroniza este aparato
+  // (así nadie puede llevarse los datos mandando un enlace suyo)
+  if (cfg && cfg.repo !== p.repo) {
+    throw new SyncError('otro', 'Este aparato ya está enlazado con otro sitio. Para cambiarlo, primero desenlázalo en Ajustes, Sincronizar.');
+  }
   const c = githubClient({ token: p.token, repo: p.repo, path: p.path });
   await c.checkRepo();
   cfg = { ...p, enlazado: new Date().toISOString() };

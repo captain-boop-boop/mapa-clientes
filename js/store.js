@@ -1,5 +1,5 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
-import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, LOC_KEYS, touch } from './model.js';
+import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys } from './model.js';
 import { applyChanges, reviewItems } from './importer.js';
 
 const DB_NAME = 'mis-clientes';
@@ -64,8 +64,14 @@ async function idbSet(key, value) {
     tx.objectStore(STORE).put(value, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    // Sin espacio u otro fallo al confirmar: la transacción se aborta (no siempre llega onerror)
+    tx.onabort = () => reject(tx.error || new Error('Guardado cancelado'));
   });
 }
+
+// Si no se pudieron leer los datos, no se guarda nada encima (se perderían)
+let loadFailed = false;
+export const saveProblem = { failed: false, error: null, readFailed: false };
 
 export async function load() {
   try {
@@ -81,6 +87,8 @@ export async function load() {
     }
   } catch (e) {
     console.error('No se pudieron leer los datos', e);
+    loadFailed = true;
+    saveProblem.readFailed = true;
   }
   // Limpia de la ruta clientes que ya no existan
   state.route.stops = state.route.stops.filter((id) => state.clients[id] && !state.clients[id].borrado);
@@ -96,9 +104,43 @@ export function save(reason = 'change') {
 export function flush() {
   clearTimeout(saveTimer);
   saveTimer = null;
+  if (loadFailed) return saving;
   const snapshot = JSON.parse(JSON.stringify(state));
-  saving = saving.then(() => idbSet(KEY, snapshot)).catch((e) => console.error('No se pudo guardar', e));
+  // Cada guardado espera al anterior, pero un fallo no bloquea los siguientes
+  saving = saving.catch(() => {}).then(() => idbSet(KEY, snapshot)).then(() => {
+    if (saveProblem.failed) { saveProblem.failed = false; saveProblem.error = null; emit('save-ok'); }
+    notifyOthers();
+  }, (e) => {
+    console.error('No se pudo guardar', e);
+    saveProblem.failed = true;
+    saveProblem.error = e;
+    emit('save-error');
+    // Se reintenta un poco más tarde por si se ha liberado espacio
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => flush(), 15000);
+  });
   return saving;
+}
+let retryTimer = null;
+
+// ---------- Varias ventanas a la vez ----------
+// Si la app está abierta dos veces (la app instalada y una pestaña de Chrome),
+// cada una avisa a la otra al guardar y la otra une los datos en vez de pisarlos.
+const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('mis-clientes') : null;
+const instanceId = Math.random().toString(36).slice(2);
+function notifyOthers() {
+  try { if (channel) channel.postMessage({ type: 'saved', from: instanceId }); } catch (e) { /* nada */ }
+}
+let otherMerge = null;
+export function onOtherWindowSaved(fn) { otherMerge = fn; }
+if (channel) {
+  channel.onmessage = async (ev) => {
+    if (!ev.data || ev.data.type !== 'saved' || ev.data.from === instanceId || loadFailed) return;
+    try {
+      const saved = await idbGet(KEY);
+      if (saved && otherMerge) otherMerge(saved);
+    } catch (e) { console.error(e); }
+  };
 }
 if (typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) flush(); });
@@ -200,7 +242,7 @@ export function undeleteNote(id, noteId) {
   c.notas = (c.notas || []).map((n) => {
     if (n.id !== noteId) return n;
     const { borrada, ...rest } = n;
-    return rest;
+    return { ...rest, restaurada: now() };
   });
   c.modificado = now();
   save('clients');
@@ -227,8 +269,14 @@ export function deleteVisit(id, visitId) {
 
 export function replaceClients(clients) {
   state.clients = clients;
-  // Un cliente que vuelve (por ejemplo, desde una copia) deja de estar vaciado
-  for (const id of Object.keys(clients)) if (state.purgados && state.purgados[id]) delete state.purgados[id];
+  // Un cliente que vuelve (por ejemplo, desde una copia) deja de estar vaciado,
+  // y se marca como cambiado ahora para que tampoco lo borre el otro aparato
+  for (const id of Object.keys(clients)) {
+    if (state.purgados && state.purgados[id]) {
+      delete state.purgados[id];
+      clients[id] = touch({ ...clients[id] }, ['borrado']);
+    }
+  }
   state.route.stops = state.route.stops.filter((id) => clients[id] && !clients[id].borrado);
   save('clients');
 }
@@ -253,16 +301,19 @@ export function resolveReview(id, choice) {
   delete c.revisar;
   touch(c, touched);
   save('clients');
-  return before;
+  return { before, touched: [...new Set(touched)] };
 }
 
-export function undoReview(before) {
-  const c = before && state.clients[before.id];
+// Deshace solo lo que tocó resolveReview (no pisa otros datos)
+export function undoReview(undo) {
+  const c = undo && state.clients[undo.before.id];
   if (!c) return;
-  for (const k of [...FIELD_KEYS, 'extra', ...LOC_KEYS, 'revisar']) {
-    if (before[k] === undefined) delete c[k]; else c[k] = before[k];
+  for (const g of undo.touched) {
+    for (const k of groupKeys(groupOf(g))) {
+      if (undo.before[k] === undefined) delete c[k]; else c[k] = undo.before[k];
+    }
   }
-  touch(c, [...FIELD_KEYS, 'extra', 'loc', 'revisar']);
+  touch(c, undo.touched);
   save('clients');
 }
 

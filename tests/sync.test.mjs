@@ -243,3 +243,59 @@ test('reimportar: usar el Excel, quedarme con lo mío o decidir más tarde', () 
   const t = { ...clients[id('3')], telefono: '933-B' };
   assert.equal(reviewItems(t).length, 0);
 });
+
+// ---------- Casos de la revisión de seguridad ----------
+import { after, lastChange } from '../js/model.js';
+
+test('vaciar de la papelera no borra notas que llegaron después del otro aparato', () => {
+  const c = newClient({ nombre: 'Bar' }, '2026-01-01T00:00:00Z');
+  const movil = structuredClone(c);
+  movil.notas = [{ id: 'n1', fecha: '2026-03-02T00:00:00Z', texto: 'nota nueva' }];
+  movil.modificado = '2026-03-02T00:00:00Z';
+  const pc = { clients: {}, purgados: { [c.id]: '2026-03-01T00:00:00Z' } };
+  const m = mergeSync(pc, { clients: { [c.id]: movil }, purgados: {} });
+  assert.ok(m.clients[c.id], 'el cliente sigue porque tiene una nota posterior');
+  assert.equal(m.purgados[c.id], undefined);
+  // Pero si la lápida es posterior a todo, se borra
+  const m2 = mergeSync({ clients: {}, purgados: { [c.id]: '2026-04-01T00:00:00Z' } }, { clients: { [c.id]: movil }, purgados: {} });
+  assert.equal(m2.clients[c.id], undefined);
+});
+
+test('reloj adelantado en el otro aparato: un cambio posterior aquí sigue ganando', () => {
+  const c = newClient({ nombre: 'Bar', telefono: '1' }, '2026-01-01T00:00:00Z');
+  // (las fechas reales siempre llevan milisegundos, como toISOString)
+  touch(c, ['telefono'], '2026-06-01T00:00:00.000Z'); // vino del aparato con la hora adelantada
+  const local = structuredClone(c);
+  local.telefono = '2';
+  touch(local, ['telefono'], '2026-02-01T00:00:00.000Z'); // aquí el reloj va "atrasado"
+  assert.equal(local.mod.telefono, after('2026-06-01T00:00:00.000Z'));
+  assert.equal(mergeClients({ [c.id]: c }, { [c.id]: local }).clients[c.id].telefono, '2');
+});
+
+test('empate exacto con datos distintos: los dos aparatos eligen lo mismo', () => {
+  const c = newClient({ nombre: 'Bar' }, '2026-01-01T00:00:00Z');
+  const a = touch({ ...structuredClone(c), email: 'a@x.es' }, ['email'], '2026-02-01T00:00:00Z');
+  const b = touch({ ...structuredClone(c), email: 'b@x.es' }, ['email'], '2026-02-01T00:00:00Z');
+  const ab = mergeClients({ [c.id]: a }, { [c.id]: b }).clients[c.id].email;
+  const ba = mergeClients({ [c.id]: b }, { [c.id]: a }).clients[c.id].email;
+  assert.equal(ab, ba);
+});
+
+test('recuperar una nota borrada gana si se hizo después', () => {
+  const base = newClient({ nombre: 'Bar' }, '2026-01-01T00:00:00Z');
+  const borrada = { ...structuredClone(base), notas: [{ id: 'n', fecha: '2026-01-02', texto: 'x', borrada: '2026-01-03T00:00:00Z' }] };
+  const recuperada = { ...structuredClone(base), notas: [{ id: 'n', fecha: '2026-01-02', texto: 'x', restaurada: '2026-01-03T00:00:05Z' }] };
+  for (const [l, r] of [[borrada, recuperada], [recuperada, borrada]]) {
+    const n = mergeClients({ [base.id]: l }, { [base.id]: r }).clients[base.id].notas[0];
+    assert.equal(n.borrada, undefined);
+  }
+});
+
+test('primer sello: los datos sin tocar conservan la fecha antigua', () => {
+  const c = newClient({ nombre: 'Bar', telefono: '1' }, '2026-01-01T00:00:00Z');
+  c.modificado = '2026-01-05T00:00:00Z';
+  touch(c, ['email'], '2026-02-01T00:00:00Z');
+  assert.equal(c.mod.telefono, '2026-01-05T00:00:00Z');
+  assert.equal(c.mod.email, '2026-02-01T00:00:00Z');
+  assert.equal(lastChange(c), '2026-02-01T00:00:00Z');
+});

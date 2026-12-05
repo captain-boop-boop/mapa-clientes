@@ -260,15 +260,43 @@ export function groupKeys(g) {
   if (g === 'excel') return ['excel', 'origen'];
   return [g];
 }
+// Un instante después de `iso` (para que un cambio nuevo siempre gane al anterior,
+// aunque el reloj de este aparato vaya atrasado respecto al del otro)
+export function after(iso) {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? new Date(t + 1).toISOString() : '';
+}
+
 // Marca como cambiados ahora los datos indicados (claves o grupos)
 export function touch(c, keys, now = new Date().toISOString()) {
-  c.mod = { ...(c.mod || {}) };
+  if (!c.mod) {
+    // Primera vez: todos los datos cuentan como cambiados cuando se cambió el cliente
+    const base = c.modificado || c.creado || '';
+    c.mod = Object.fromEntries(MERGE_GROUPS.map((g) => [g, base]));
+  } else {
+    c.mod = { ...c.mod };
+  }
+  let last = c.modificado || '';
   for (const k of keys) {
     const g = groupOf(k);
-    if (MERGE_GROUPS.includes(g)) c.mod[g] = now;
+    if (!MERGE_GROUPS.includes(g)) continue;
+    const prev = c.mod[g] || '';
+    const t = prev && prev >= now ? after(prev) : now;
+    c.mod[g] = t;
+    if (t > last) last = t;
   }
-  c.modificado = now;
+  c.modificado = now > last ? now : last;
   return c;
+}
+
+// Último momento en que se cambió algo del cliente (datos, notas o visitas)
+export function lastChange(c) {
+  let t = c.modificado || c.creado || '';
+  for (const v of Object.values(c.mod || {})) if (v > t) t = v;
+  for (const x of [...(c.notas || []), ...(c.visitas || [])]) {
+    for (const f of [x.fecha, x.borrada, x.restaurada]) if (f && f > t) t = f;
+  }
+  return t;
 }
 
 // Ordena por nombre en español

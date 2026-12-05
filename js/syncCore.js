@@ -11,6 +11,7 @@
 //   más reciente de cada cliente y las notas y visitas se suman.
 
 import { mergeClients } from './merge.js';
+import { lastChange } from './model.js';
 
 export const FILE_FORMAT = 'mis-clientes-cifrado';
 export const DEFAULT_PATH = 'mis-clientes.datos';
@@ -126,7 +127,14 @@ export function mergeSync(local, remote) {
     if (!purgados[id] || f > purgados[id]) purgados[id] = f;
   }
   const { clients: merged, stats } = mergeClients(local.clients || {}, (remote && remote.clients) || {});
-  for (const id of Object.keys(purgados)) delete merged[id];
+  for (const [id, f] of Object.entries(purgados)) {
+    const c = merged[id];
+    if (!c) continue;
+    // Se vació de la papelera después del último cambio: fuera. Si alguien lo
+    // cambió después (una nota nueva, recuperarlo de una copia…), se queda.
+    if (f >= lastChange(c)) delete merged[id];
+    else delete purgados[id];
+  }
   return { clients: merged, purgados, stats };
 }
 

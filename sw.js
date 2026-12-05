@@ -1,6 +1,6 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-05-a0647328';
+const VERSION = '2026-12-05-905d1d59';
 const APP_FILES = [
   "./",
   "css/app.css",
@@ -23,6 +23,7 @@ const APP_FILES = [
   "js/merge.js",
   "js/model.js",
   "js/routing.js",
+  "js/splash.js",
   "js/store.js",
   "js/sync.js",
   "js/syncCore.js",
@@ -101,7 +102,8 @@ async function tileCacheFirst(request) {
   const hit = await cache.match(request);
   if (hit) return hit;
   const res = await fetch(request);
-  if (res && (res.ok || res.type === 'opaque')) {
+  // Solo respuestas normales: las opacas ocupan muchísimo en la caché del navegador
+  if (res && res.ok && res.type !== 'opaque') {
     cache.put(request, res.clone());
     if (++tileCount % 200 === 0) trimTiles(cache);
   }

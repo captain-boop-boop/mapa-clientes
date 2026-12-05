@@ -238,7 +238,13 @@ export function pairView(ctx) {
         h('div.stack', h('button.btn.btn-primary.btn-block', { type: 'button', onclick: goMap }, 'Ir al mapa')));
       return;
     }
-    if (sync.isLinked() && sync.linkedRepo() === p.repo) {
+    if (sync.isLinked() && sync.linkedRepo() !== p.repo) {
+      shell(icon('triangle-alert'), h('h2', 'Ya está enlazado con otro sitio'),
+        h('p', 'Este aparato ya se sincroniza con otro repositorio. Por seguridad, un enlace no puede cambiarlo. Si de verdad quieres cambiarlo, desenlázalo primero en Ajustes, Sincronizar.'),
+        h('div.stack', h('button.btn.btn-primary.btn-block', { type: 'button', onclick: goMap }, 'Entendido')));
+      return;
+    }
+    if (sync.isLinked() && sync.linkedRepo() === p.repo && sync.linkedKey() === p.key) {
       shell(icon('cloud-check'), h('h2', 'Ya está enlazado'),
         h('p', `Este aparato ya se sincroniza con ${otro()}.`),
         h('div.stack', h('button.btn.btn-primary.btn-block', { type: 'button', onclick: goMap }, 'Seguir')));

@@ -3,20 +3,23 @@
 // más reciente; las notas y visitas se suman (y un borrado se respeta).
 import { MERGE_GROUPS, groupKeys } from './model.js';
 
+// Última vez que se borró o se recuperó una nota o visita
+const lastFlip = (x) => ((x.borrada || '') > (x.restaurada || '') ? x.borrada : (x.restaurada || ''));
+
 function unionById(a = [], b = []) {
   const m = new Map();
   for (const x of a) m.set(x.id, { ...x });
   for (const x of b) {
     const prev = m.get(x.id);
-    if (!prev) m.set(x.id, { ...x });
-    else if (x.borrada && !prev.borrada) m.set(x.id, { ...prev, borrada: x.borrada });
+    // Gana lo último que se hizo: borrarla o recuperarla
+    if (!prev || lastFlip(x) > lastFlip(prev)) m.set(x.id, { ...x });
   }
   return [...m.values()].sort((p, q) => (p.fecha < q.fecha ? -1 : 1));
 }
 
 function sameList(a = [], b = []) {
   if (a.length !== b.length) return false;
-  const key = (x) => x.id + (x.borrada ? '!' : '');
+  const key = (x) => x.id + '|' + lastFlip(x) + (x.borrada ? '!' : '');
   const s = new Set(a.map(key));
   return b.every((x) => s.has(key(x)));
 }
@@ -35,10 +38,12 @@ export function mergeOne(loc, inc) {
   const base = (inc.modificado || '') > (loc.modificado || '') ? inc : loc;
   const merged = { ...base };
   const mod = {};
+  const vals = (c, g) => JSON.stringify(groupKeys(g).map((k) => (c[k] === undefined ? null : c[k])));
   for (const g of MERGE_GROUPS) {
     const tl = stamp(loc, g);
     const ti = stamp(inc, g);
-    const win = ti > tl ? inc : loc;
+    // Empate con datos distintos: se decide por el contenido, igual en los dos aparatos
+    const win = ti > tl ? inc : ti < tl ? loc : (vals(inc, g) > vals(loc, g) ? inc : loc);
     for (const k of groupKeys(g)) {
       if (win[k] === undefined) delete merged[k];
       else merged[k] = win[k];

@@ -120,9 +120,14 @@ export default function editView(ctx) {
       done = true;
       return c.id;
     }
-    const patch = { ...fields };
+    // Solo lo que se ha cambiado en esta pantalla: así no se pisan datos que hayan
+    // llegado del otro aparato mientras el formulario estaba abierto
+    const patch = {};
+    for (const f of FIELDS) {
+      if (cleanText(inputs[f.key].value) !== cleanText(initial[f.key])) patch[f.key] = fields[f.key];
+    }
     if (locTouched && loc) { patch.lat = loc.lat; patch.lng = loc.lng; patch.geo = loc.geo || 'manual'; }
-    store.updateClient(editing.id, patch);
+    if (Object.keys(patch).length) store.updateClient(editing.id, patch);
     const nota = noteInput && noteInput.value.trim();
     if (nota) store.addNote(editing.id, nota);
     noteDraft.set(editing.id, '');

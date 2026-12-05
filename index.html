@@ -2,6 +2,8 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
+  <!-- Seguridad: la app solo puede cargar código propio y hablar con estos servicios -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.cartociudad.es; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.basemaps.cartocdn.com; font-src 'self'; connect-src 'self' https://api.github.com https://tiles.openfreemap.org https://nominatim.openstreetmap.org https://router.project-osrm.org https://routing.openstreetmap.de https://*.basemaps.cartocdn.com; worker-src 'self' blob:; child-src blob:; manifest-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Mis Clientes</title>
   <meta name="description" content="Clientes en el mapa, rutas de visitas y notas.">
@@ -23,15 +25,7 @@
       <img class="sp-bust" src="img/papa.webp" alt="" width="400" height="470">
     </div>
   </div>
-  <script>
-    (function () {
-      var s = document.getElementById('splash');
-      function quitar() { if (s) { s.remove(); s = null; } }
-      s.addEventListener('click', function () { s.classList.add('fuera'); setTimeout(quitar, 260); });
-      s.addEventListener('animationend', function (e) { if (e.animationName === 'sp-out') quitar(); });
-      setTimeout(quitar, 7000);
-    })();
-  </script>
+  <script src="js/splash.js"></script>
   <div id="app">
     <main id="stage">
       <div id="map-wrap">

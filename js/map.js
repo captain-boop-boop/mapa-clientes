@@ -9,7 +9,7 @@ const L = window.L;
 const RASTER = {
   url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
   options: {
-    subdomains: 'abcd', maxZoom: 20,
+    subdomains: 'abcd', maxZoom: 20, crossOrigin: true,
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
   },
 };
@@ -30,6 +30,13 @@ let routeLayer = null;
 let highlight = null;
 let meMarker = null;
 let meCircle = null;
+// Texto seguro para Leaflet: un elemento con textContent, nunca una cadena (que Leaflet trata como HTML)
+function textNode(t) {
+  const span = document.createElement('span');
+  span.textContent = t || '';
+  return span;
+}
+
 let pickMarker = null;
 let pickConfirm = null;
 let pickHandler = null;
@@ -166,7 +173,8 @@ export function renderClients(clients, hiddenIds = new Set()) {
   for (const c of clients) {
     if (!hasLocation(c) || hiddenIds.has(c.id)) continue;
     const m = L.marker([c.lat, c.lng], { icon: clientIcon(c), title: c.nombre, keyboard: true, riseOnHover: true });
-    m.bindTooltip(c.nombre, { permanent: true, direction: 'right', offset: [2, 0], className: 'pin-label', interactive: false });
+    // Siempre como texto (nunca HTML): un nombre raro en el Excel no puede ejecutar nada
+    m.bindTooltip(textNode(c.nombre), { permanent: true, direction: 'right', offset: [2, 0], className: 'pin-label', interactive: false });
     m.on('click', () => handlers.select(c.id));
     markers.set(c.id, m);
     list.push(m);
@@ -205,7 +213,7 @@ export function zoomToCluster(id) {
 // ---------- Ruta ----------
 
 function stopIcon(n, cls) {
-  return L.divIcon({ html: `<div class="pin-num ${cls}">${n}</div>`, className: '', iconSize: [34, 34], iconAnchor: [17, 17] });
+  return L.divIcon({ html: `<div class="pin-num ${cls}">${Number(n) || ''}</div>`, className: '', iconSize: [34, 34], iconAnchor: [17, 17] });
 }
 function endIcon(iconName) {
   return L.divIcon({ html: `<div class="pin-end"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${ICONS[iconName]}</svg></div>`, className: '', iconSize: [30, 30], iconAnchor: [15, 15] });
@@ -234,7 +242,7 @@ export function drawRoute(route, stops, ends = {}) {
     if (!Number.isFinite(s.lat)) return;
     const cls = s.visited ? 'visited' : s.current ? 'current' : '';
     const m = L.marker([s.lat, s.lng], { icon: stopIcon(i + 1, cls), zIndexOffset: 1000 + (s.current ? 500 : 0), title: s.nombre });
-    m.bindTooltip(s.nombre, { permanent: true, direction: 'right', offset: [16, 0], className: 'pin-label', interactive: false });
+    m.bindTooltip(textNode(s.nombre), { permanent: true, direction: 'right', offset: [16, 0], className: 'pin-label', interactive: false });
     m.on('click', () => handlers.select(s.id));
     m.addTo(routeLayer);
   });

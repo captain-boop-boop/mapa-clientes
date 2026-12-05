@@ -43,7 +43,8 @@ async function tileCacheFirst(request) {
   const hit = await cache.match(request);
   if (hit) return hit;
   const res = await fetch(request);
-  if (res && (res.ok || res.type === 'opaque')) {
+  // Solo respuestas normales: las opacas ocupan muchísimo en la caché del navegador
+  if (res && res.ok && res.type !== 'opaque') {
     cache.put(request, res.clone());
     if (++tileCount % 200 === 0) trimTiles(cache);
   }
