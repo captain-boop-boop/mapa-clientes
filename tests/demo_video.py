@@ -77,6 +77,7 @@ class Rec:
     def type(self, sel, text, delay=55):
         loc = self.page.locator(sel).first
         self.tap(loc, wait=200, pause=200)
+        loc.fill('')
         loc.press_sequentially(text, delay=delay)
 
     def wait(self, ms):
@@ -245,6 +246,138 @@ def movil(pw):
     app.close()
 
 
+EXCEL_DEMO = [
+    ['Cód.', 'Cliente', 'Persona de contacto', 'Teléfono', 'Dirección', 'C.P.', 'Población', 'Máquina', 'Zona'],
+    ['C001', 'Gestoría Ruiz', 'Luis', '916821140', 'Calle Madrid 20', 28901, 'Getafe', 'Xerox VersaLink C405', 'Sur'],
+    ['C002', 'Asesoría Gil Hermanos', 'Rosa', '916953210', 'Av. Juan Carlos I 8', 28912, 'Leganés', 'HP LaserJet M507', 'Sur'],
+    ['C003', 'Clínica Dental Alcorcón', 'Carmen', '916112233', 'Calle Mayor 14', 28921, 'Alcorcón', 'HP Color M480', 'Oeste'],
+    ['C004', 'Constructora Móstoles Sur', 'Andrés', '916470122', 'Calle Simón Hernández 31', 28936, 'Móstoles', 'Xerox AltaLink B8145', 'Oeste'],
+    ['C005', 'Seguros Lozano', 'Pilar', '916904405', 'Calle de Leganés 18', 28945, 'Fuenlabrada', 'Xerox B415', 'Sur'],
+    ['C006', 'Notaría Plaza Mayor', 'Elena', '918892011', 'Plaza de Cervantes 4', 28801, 'Alcalá de Henares', 'HP LaserJet M611', 'Este'],
+    ['C007', 'Autoescuela Parla Centro', 'Antonio', '916992200', 'Calle Real 40', 28981, 'Parla', 'HP OfficeJet 9020', 'Sur'],
+    ['C008', 'Logística Pinto', 'Isabel', '916913340', 'Calle Maestra María del Rosario 9', 28320, 'Pinto', 'Xerox C8170', 'Sur'],
+    ['C009', 'Hotel Real Torrejón', 'Javier', '916756030', 'Calle Hospital 7', 28850, 'Torrejón de Ardoz', 'HP Color E87650', 'Este'],
+    ['C010', 'Abogados Los Arcos', 'Fernando', '916372281', 'Calle Real 26', 28231, 'Las Rozas de Madrid', 'Xerox VersaLink B7125', 'Oeste'],
+    ['C011', 'Arquitectos Pozuelo', 'Marta', '913520719', 'Calle Hospital 3', 28224, 'Pozuelo de Alarcón', 'HP DesignJet T850', 'Oeste'],
+    ['C012', 'Despacho Carabanchel', 'Manuel', '914610877', 'Calle General Ricardos 95', 28019, 'Madrid', 'Xerox B305', 'Centro'],
+]
+
+
+def pc(pw):
+    e2e.GH.update({'file': None, 'sha': None, 'n': 0, 'puts': 0, 'private': True, 'down': False, 'history': []})
+    x1 = '/tmp/demo_clientes.xlsx'
+    x2 = '/tmp/demo_clientes_v2.xlsx'
+    e2e.make_excel(x1, [['CLIENTES - CARTERA FERNANDO'], []] + EXCEL_DEMO)
+    v2 = [r[:] for r in EXCEL_DEMO]
+    v2[2][3] = '916953299'                   # Asesoría: teléfono nuevo
+    v2[3][4] = 'Calle Mayor 30'               # Clínica: dirección nueva
+    v2.append(['C013', 'Colegio Gran Vía', 'Sergio', '916345012', 'Gran Vía 15', 28220, 'Majadahonda', 'Xerox VersaLink C7120', 'Oeste'])
+    e2e.make_excel(x2, v2)
+    app = e2e.App(pw, width=1366, height=820, mobile=False, dpr=1.4)
+    pg = app.page
+    app.open('#/mas')
+    pg.evaluate("() => window.__app.store.setSetting('saludo', 'Fernandito')")
+    rec = Rec(pg, 'pc', (1912, 1148))
+    rec.start()
+    rec.cap('En el ordenador, lo primero: cargar el Excel de clientes')
+    rec.wait(1800)
+    rec.tap(pg.get_by_text('Cargar el Excel de clientes'), wait=1200)
+    with pg.expect_file_chooser() as fc:
+        rec.tap(pg.get_by_text('Elegir el archivo Excel'), wait=200)
+    fc.value.set_files(x1)
+    rec.wait(1500)
+    rec.cap('Reconoce las columnas él solo. Si alguna no cuadra, se cambia aquí')
+    rec.wait(3500)
+    rec.tap(pg.get_by_role('button', name='Continuar'), wait=1500)
+    rec.cap('Y busca cada dirección para colocarla en el mapa')
+    rec.tap(pg.get_by_role('button', name='Añadir los clientes'), wait=1000)
+    for _ in range(40):
+        if not pg.evaluate("() => Object.values(window.__app.state.clients).some((c) => c.geo === 'pendiente')"):
+            break
+        pg.wait_for_timeout(400)
+    rec.wait(2500)
+
+    rec.cap('La tabla: el Excel definitivo, con lo apuntado en la app')
+    rec.tap(pg.locator('.tab', has_text='Clientes'), wait=1000)
+    rec.tap(pg.get_by_role('button', name='Tabla'), wait=3500)
+
+    rec.cap('Si el Excel cambia, al cargarlo otra vez enseña qué ha cambiado')
+    rec.tap(pg.locator('.tab', has_text='Más'), wait=900)
+    rec.tap(pg.get_by_text('Cargar el Excel de clientes'), wait=1000)
+    with pg.expect_file_chooser() as fc:
+        rec.tap(pg.get_by_text('Elegir el archivo Excel'), wait=200)
+    fc.value.set_files(x2)
+    rec.wait(2600)
+    rec.cap('Para cada cambio elige: lo del Excel, lo de la app o decidir más tarde')
+    item = pg.locator('.diff-item.chg', has_text='Clínica Dental Alcorcón')
+    item.scroll_into_view_if_needed()
+    rec.wait(1200)
+    rec.tap(item.get_by_role('button', name='Decidir más tarde'), wait=1200)
+    rec.tap(pg.get_by_role('button', name='Aplicar los cambios'), wait=1500)
+    rec.tap(pg.locator('.modal .btn-primary'), wait=1800)
+    rec.cap('Lo que deja para más tarde le espera en «Por revisar»')
+    rec.wait(3200)
+
+    rec.cap('La ruta se puede preparar en el ordenador e imprimir para llevarla en papel')
+    rec.tap(pg.locator('.tab', has_text='Ruta'), wait=1000)
+    rec.tap(pg.get_by_role('button', name='Elegir clientes'), wait=1000)
+    for name in ['Gestoría Ruiz', 'Asesoría Gil Hermanos', 'Seguros Lozano', 'Autoescuela Parla Centro', 'Logística Pinto']:
+        rec.tap(pg.locator('.client-row', has_text=name), wait=250, pause=150)
+    rec.tap(pg.get_by_role('button', name='Listo'), wait=1600)
+    rec.tap(pg.get_by_role('button', name='Ordenar por el camino más corto'), wait=2200)
+    pg.evaluate("() => { window.print = () => {}; }")
+    rec.tap(pg.get_by_role('button', name='Imprimir la ruta'), wait=400)
+    # Vista previa en pantalla de la hoja que sale por la impresora
+    pg.evaluate(r"""() => {
+      const rules = [];
+      for (const sh of document.styleSheets) {
+        let list; try { list = sh.cssRules; } catch (e) { continue; }
+        for (const r of list) if (r instanceof CSSMediaRule && r.media.mediaText.includes('print')) {
+          for (const x of r.cssRules) { const t = x.cssText; if (/^(html|body|@page)/.test(t)) continue; rules.push(t); }
+        }
+      }
+      const st = document.createElement('style');
+      st.id = 'demo-print';
+      st.textContent = rules.join('\n') + '#print-sheet{display:block!important;position:fixed;top:24px;left:50%;transform:translateX(-50%);width:760px;height:calc(100vh - 48px);overflow:hidden;background:#fff;z-index:99999;padding:40px 46px;border-radius:6px;box-shadow:0 0 0 100vmax rgba(6,12,18,.72),0 20px 60px rgba(0,0,0,.5)}';
+      document.head.append(st);
+    }""")
+    rec.wait(4600)
+    pg.evaluate("() => { document.getElementById('demo-print')?.remove(); window.dispatchEvent(new Event('afterprint')); }")
+    rec.wait(600)
+
+    rec.cap('Sincronizar con el móvil: los datos van cifrados y pasan solos')
+    rec.tap(pg.locator('.tab', has_text='Más'), wait=900)
+    rec.tap(pg.get_by_text('Sincronizar con el móvil'), wait=1200)
+    rec.type('#sync-repo', 'captain-boop-boop/mapa-clientes-datos', delay=25)
+    rec.type('#sync-token', e2e.GH['token'], delay=25)
+    rec.tap(pg.get_by_role('button', name='Activar la sincronización'), wait=1200)
+    pg.wait_for_selector('.qr svg', timeout=10000)
+    rec.wait(1800)
+    rec.cap('El móvil se enlaza escaneando el código, y Samuel guarda el código de recuperación')
+    pg.locator('#panel').evaluate('el => el.scrollTo({top: 99999, behavior: "smooth"})')
+    rec.wait(3200)
+
+    rec.cap('Historial: cada cambio queda guardado, con lo que cambió, y se puede volver atrás')
+    pg.evaluate("""() => {
+      const s = window.__app.store;
+      const c = Object.values(s.state.clients).find((x) => x.nombre === 'Seguros Lozano');
+      s.updateClient(c.id, { telefono: '916 90 44 99' });
+    }""")
+    e2e.wait_sync(app)
+    pg.evaluate("""() => {
+      const s = window.__app.store;
+      const c = Object.values(s.state.clients).find((x) => x.nombre === 'Gestoría Ruiz');
+      s.addNote(c.id, 'Quiere cambiar la Xerox por una a color');
+    }""")
+    e2e.wait_sync(app)
+    rec.tap(pg.locator('.tab', has_text='Más'), wait=900)
+    rec.tap(pg.get_by_text('Historial de cambios'), wait=2600)
+    rec.tap(pg.locator('.hist-item').nth(1).get_by_text('Volver a como estaba aquí'), wait=2600)
+    rec.tap(pg.locator('.modal button', has_text='No, dejarlo como está'), wait=1500)
+    rec.stop()
+    app.close()
+
+
 if __name__ == '__main__':
     which = sys.argv[1] if len(sys.argv) > 1 else 'movil'
     srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(e2e.PORT), '--bind', '127.0.0.1'], cwd=e2e.ROOT,
@@ -252,7 +385,7 @@ if __name__ == '__main__':
     time.sleep(0.8)
     try:
         with sync_playwright() as pw:
-            {'movil': movil}[which](pw)
+            {'movil': movil, 'pc': pc}[which](pw)
     finally:
         srv.terminate()
     print('grabado', which)

@@ -18,7 +18,8 @@ LOGO = '/home/claude/mapa-clientes/img/papa.webp'
 
 LAYOUTS = {
     # lienzo, tamaño del móvil en el vídeo, posición, zona del rótulo
-    'movil': {'W': 1080, 'H': 1920, 'src': (824, 1760), 'phone_h': 1500, 'phone_y': 360, 'cap_box': (70, 70, 1010, 320), 'cap_size': 54},
+    'movil': {'W': 1080, 'H': 1920, 'src': (824, 1760), 'phone_h': 1500, 'phone_y': 360, 'cap_box': (70, 70, 1010, 320), 'cap_size': 54, 'dpr': 2, 'radius': 48, 'cap_top': True},
+    'pc': {'W': 1920, 'H': 1080, 'src': (1912, 1148), 'phone_h': 930, 'phone_y': 26, 'cap_box': (80, 972, 1840, 1068), 'cap_size': 44, 'dpr': 1.4, 'radius': 18, 'cap_top': False},
 }
 
 
@@ -63,7 +64,7 @@ def main():
     pw = round(sw * scale)
     px = (W - pw) // 2
     py = L['phone_y']
-    radius = 48
+    radius = L['radius']
     f_cap = ImageFont.truetype(F800, L['cap_size'])
 
     # Fondo con el marco del móvil y su sombra (fijo)
@@ -79,7 +80,7 @@ def main():
     def caption_layer(i):
         if i in cap_cache:
             return cap_cache[i]
-        layer = Image.new('RGBA', (W, py - 10), (0, 0, 0, 0))
+        layer = Image.new('RGBA', (W, H), (0, 0, 0, 0))
         if i >= 0:
             dr = ImageDraw.Draw(layer)
             x0, y0, x1, y1 = L['cap_box']
@@ -118,13 +119,14 @@ def main():
         cx = W // 2
         circ = Image.new('RGBA', (420, 420), (0, 0, 0, 0))
         ImageDraw.Draw(circ).ellipse((0, 0, 419, 419), fill=PEACH + (255,))
-        im.paste(circ, (cx - 210, 520), circ)
-        im.paste(logo, (cx - lw // 2, 520 + 420 - logo.height), logo)
+        top = (H - 820) // 2
+        im.paste(circ, (cx - 210, top), circ)
+        im.paste(logo, (cx - lw // 2, top + 420 - logo.height), logo)
         dr = ImageDraw.Draw(im)
         t = 'Mis Clientes'
-        dr.text((cx - dr.textlength(t, font=f_title) / 2, 1040), t, font=f_title, fill=INK)
+        dr.text((cx - dr.textlength(t, font=f_title) / 2, top + 520), t, font=f_title, fill=INK)
         t2 = 'Hecha para Fernandito'
-        dr.text((cx - dr.textlength(t2, font=f_sub) / 2, 1170), t2, font=f_sub, fill=MUTED)
+        dr.text((cx - dr.textlength(t2, font=f_sub) / 2, top + 650), t2, font=f_sub, fill=MUTED)
         if alpha < 1:
             im = Image.blend(Image.new('RGB', (W, H), BG), im, alpha)
         return im
@@ -163,8 +165,8 @@ def main():
                 if ov is None:
                     ov = Image.new('RGBA', (W, H), (0, 0, 0, 0))
                 dr = ImageDraw.Draw(ov)
-                cx = px + x * 2 * scale
-                cy = py + y * 2 * scale
+                cx = px + x * L['dpr'] * scale
+                cy = py + y * L['dpr'] * scale
                 r = 20 + 30 * (dt / 0.6)
                 a = int(200 * (1 - dt / 0.6))
                 dr.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(255, 255, 255, a // 3), outline=(255, 255, 255, a), width=5)

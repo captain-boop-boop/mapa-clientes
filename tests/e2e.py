@@ -107,7 +107,7 @@ GH_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 
 def github_handle(route, calls):
     import base64
     req = route.request
-    u = urlparse(req.url)
+    u = urlparse(req.url.replace('/repos/captain-boop-boop/', '/repos/papa/'))
     if req.method == 'OPTIONS':
         return route.fulfill(status=204, headers=GH_CORS)
     if GH['down']:
@@ -237,10 +237,10 @@ def install_mocks(page, calls, offline=False):
 
 
 class App:
-    def __init__(self, pw, width=412, height=880, mobile=True, geo=(40.3290, -3.7650), offline=False):
+    def __init__(self, pw, width=412, height=880, mobile=True, geo=(40.3290, -3.7650), offline=False, dpr=None):
         self.browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
         self.ctx = self.browser.new_context(
-            viewport={'width': width, 'height': height}, device_scale_factor=2 if mobile else 1,
+            viewport={'width': width, 'height': height}, device_scale_factor=dpr or (2 if mobile else 1),
             is_mobile=mobile, has_touch=mobile, locale='es-ES', timezone_id='Europe/Madrid',
             geolocation={'latitude': geo[0], 'longitude': geo[1], 'accuracy': 25}, permissions=['geolocation'],
             accept_downloads=True)
