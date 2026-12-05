@@ -1,8 +1,9 @@
 // Piezas que se repiten entre pantallas.
+import { avatarEl } from '../avatar.js';
 import { h, icon, clear, toast, confirmDialog, textDialog } from '../ui.js';
 import { goBack, navigate, isDesktop } from '../app.js';
 import { me } from '../map.js';
-import { haversine, hasLocation, formatDistance, formatRelative, formatDateLong, lastVisit, daysAgo, activeNotes } from '../model.js';
+import { haversine, hasLocation, formatDistance, formatDriveTime, formatRelative, formatDateLong, lastVisit, daysAgo, activeNotes } from '../model.js';
 import * as store from '../store.js';
 import { inRoute, getClient } from '../store.js';
 
@@ -37,16 +38,16 @@ export function visitText(c) {
 export function clientRow(c, { onClick, extraSide = null, checkbox = null } = {}) {
   const d = distanceTo(c);
   const sub = [c.poblacion || c.direccion || ''];
-  if (Number.isFinite(d)) sub.push('a ' + formatDistance(d));
+  if (Number.isFinite(d)) sub.push(`a ${formatDistance(d)} (${formatDriveTime(d)})`);
   if (c.geo === 'fallo') sub.push('sin ubicar');
   else if (c.geo === 'pendiente') sub.push('buscando en el mapa');
   return h('li', h('button.client-row', { onclick: onClick, type: 'button' },
     checkbox,
-    checkbox ? null : h('span.dot.' + (dotClass(c) || 'normal')),
+    checkbox ? null : avatarEl(c, 46, dotClass(c) || ''),
     h('span.main',
       h('div.name', c.nombre || 'Sin nombre'),
       h('div.sub', sub.filter(Boolean).join(', ')),
-      h('div.sub.visit', extraSide !== null ? extraSide : visitText(c))),
+      extraSide !== null ? h('div.sub.visit', extraSide) : (store.anyVisits() ? h('div.sub.visit', visitText(c)) : null)),
     checkbox ? null : icon('chevron-right', 'chev')));
 }
 
@@ -120,7 +121,7 @@ export function notesSection(id, { editable = false, hintEmpty = '', inForm = fa
     const hadFocus = !!(document.activeElement && sec.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA');
     clear(sec);
     if (!c) return;
-    sec.append(h('h2.section-title', 'Notas y visitas'));
+    sec.append(h('h2.section-title', store.anyVisits() || editable ? 'Notas y visitas' : 'Notas'));
     if (editable && inForm) {
       sec.append(visitButton());
     } else if (editable) {

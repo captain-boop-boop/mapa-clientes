@@ -1,4 +1,5 @@
 // El mapa (Leaflet): clientes, ruta, mi posición y el punto que se puede mover.
+import { pinWithFace } from './avatar.js';
 import { MADRID_CENTER, hasLocation, daysAgo, lastVisit } from './model.js';
 import { ICONS } from './icons-data.js';
 import { buildStyle, shieldImage } from './mapstyle.js';
@@ -56,11 +57,9 @@ const INNER_CHECK = '<path d="M11 17l4 4 8-8.5" fill="none" stroke="#fff" stroke
 function clientIcon(c) {
   const approx = c.geo === 'pueblo' || c.geo === 'fallo' || c.geo === 'pendiente';
   const today = daysAgo(lastVisit(c)) === 0;
-  let html;
-  if (today) html = pinHtml('#6c5b7b', INNER_CHECK);
-  else if (approx) html = pinHtml('#87929d', INNER_Q);
-  else html = pinHtml('#e2546a', INNER_DOT);
-  return L.divIcon({ html, className: 'pin', iconSize: [34, 44], iconAnchor: [17, 43], tooltipAnchor: [14, -27] });
+  // Pin con la cara del cliente; gris con «?» si la posición es aproximada; ✓ si se visitó hoy
+  const html = pinWithFace(c, { color: approx ? '#87929d' : '#e2546a', badge: today ? 'check' : approx ? '?' : null });
+  return L.divIcon({ html, className: 'pin pin-face', iconSize: [42, 54], iconAnchor: [21, 53], tooltipAnchor: [16, -32] });
 }
 
 export function initMap(el, { onSelect, onLongPress, onClick }) {
@@ -196,7 +195,12 @@ export function focusPoint(lat, lng, zoom = null, bottomPx = 0) {
   const size = map.getSize();
   const offsetY = bottomPx && size.y > 300 ? Math.min(bottomPx / 2, size.y / 3) : 0;
   const p = map.project([lat, lng], z).add([0, offsetY]);
-  map.setView(map.unproject(p, z), z, { animate: true });
+  const target = map.unproject(p, z);
+  const far = map.getCenter().distanceTo(target) > 1500 || Math.abs(map.getZoom() - z) > 1.5;
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Lejos: el mapa se aleja un poco y vuela hasta el cliente; cerca: se desliza
+  if (far && !reduced) map.flyTo(target, z, { duration: 0.9, easeLinearity: 0.2 });
+  else map.setView(target, z, { animate: !reduced });
 }
 
 export function fitPoints(points, padding = 40) {

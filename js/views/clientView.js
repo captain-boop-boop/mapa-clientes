@@ -1,4 +1,5 @@
 // Ficha de un cliente: acciones, notas, visitas, datos y posición en el mapa.
+import { avatarEl } from '../avatar.js';
 import { h, icon, clear, toast, confirmDialog, textDialog } from '../ui.js';
 import * as store from '../store.js';
 import { getClient, inRoute, addToRoute, removeFromRoute } from '../store.js';
@@ -6,10 +7,10 @@ import { navigate, goBack, isDesktop } from '../app.js';
 import * as mapMod from '../map.js';
 import {
   addressLine, hasLocation, telHref, whatsappHref, isMobileES, formatDateLong, formatRelative,
-  lastVisit, daysAgo, activeNotes, formatDistance,
+  lastVisit, daysAgo, activeNotes, formatDistance, formatDriveTime,
 } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
-import { header, distanceTo, phoneAttrs, notesSection } from './common.js';
+import { header, distanceTo, phoneAttrs, notesSection, dotClass } from './common.js';
 import { runGeocoding } from '../geoqueue.js';
 
 const GEO_TEXT = {
@@ -93,6 +94,10 @@ export default function clientView(ctx) {
       return;
     }
 
+    // Cara y persona de contacto
+    body.append(h('section.who-line', avatarEl(c, 64, dotClass(c) || ''),
+      h('div', c.contacto ? h('div.who-name', c.contacto) : null, h('div.who-sub', [c.poblacion, c.direccion && !c.poblacion ? c.direccion : null].filter(Boolean).join(', ')))));
+
     // Acciones
     body.append(h('section', h('div.actions',
       c.telefono && !pc ? h('a.action', { href: telHref(c.telefono), ...phoneAttrs(c, c.telefono) }, icon('phone'), 'Llamar') : null,
@@ -150,7 +155,7 @@ export default function clientView(ctx) {
           },
         }, icon('locate-fixed'), 'Estoy aquí')));
     }
-    if (Number.isFinite(d)) locSec.append(h('p.hint', { style: { marginTop: '0.6rem' } }, `A ${formatDistance(d)} de ti en línea recta.`));
+    if (Number.isFinite(d)) locSec.append(h('p.hint', { style: { marginTop: '0.6rem' } }, `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche.`));
     body.append(locSec);
 
     // Notas (en el móvil solo se ven; se escriben en Editar contacto)

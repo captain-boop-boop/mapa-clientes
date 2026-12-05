@@ -1,6 +1,6 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-05-20c15aea';
+const VERSION = '2026-12-05-963b9fd5';
 const APP_FILES = [
   "./",
   "css/app.css",
@@ -12,8 +12,10 @@ const APP_FILES = [
   "img/papa.webp",
   "index.html",
   "js/app.js",
+  "js/avatar.js",
   "js/demo.js",
   "js/excel.js",
+  "js/genero.js",
   "js/geo-frame.js",
   "js/geocode.js",
   "js/geoqueue.js",

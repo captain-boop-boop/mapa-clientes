@@ -1,5 +1,5 @@
 // Pestaña Más: Excel, copias de seguridad, casa, tamaño de letra, papelera, ayuda.
-import { h, icon, clear, toast, confirmDialog, pickFile, shareOrDownload, loadXLSX, todayStamp } from '../ui.js';
+import { h, icon, clear, toast, textDialog, confirmDialog, pickFile, shareOrDownload, loadXLSX, todayStamp } from '../ui.js';
 import * as store from '../store.js';
 import { state, activeClients, deletedClients, reviewClients } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
@@ -128,6 +128,12 @@ export default function moreView(ctx) {
           h('h2.section-title', 'Ajustes'),
           h('ul.menu',
             isDesktop() ? null : item('file-spreadsheet', 'Ver la tabla de clientes', 'Todos los clientes en una tabla, como el Excel. Solo para mirar.', () => navigate('#/tabla')),
+            item('smile', 'Saludo al abrir', s.saludo ? `«Buenos días, ${s.saludo}»` : 'Sin nombre', async () => {
+              const v = await textDialog({ title: '¿Cómo te saludo al abrir la app?', text: 'Por ejemplo: Fernandito. Déjalo vacío para un saludo sin nombre.', value: s.saludo || '', ok: 'Guardar' });
+              if (v === null) return;
+              store.setSetting('saludo', v.slice(0, 30));
+              toast(v ? `Te saludaré: «Buenos días, ${v.slice(0, 30)}»` : 'Saludo sin nombre');
+            }),
             item('house', 'Mi casa', s.casa ? (s.casa.label || 'Indicada en el mapa') : 'Para empezar o acabar las rutas en casa', () => navigate('#/casa')),
             bad ? item('triangle-alert', 'Clientes sin ubicar', 'Revisa los que no se han podido colocar en el mapa.', () => navigate('#/sin-ubicar'), String(bad)) : null,
             item('trash-2', 'Papelera', nDeleted ? `${nDeleted} ${nDeleted === 1 ? 'cliente borrado' : 'clientes borrados'}` : 'Vacía', () => navigate('#/papelera'))),

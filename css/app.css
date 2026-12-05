@@ -538,11 +538,13 @@ body.layout-split .view-header { padding-top: 0.4rem; }
   position: absolute; border-radius: 50%; transform: scale(0);
   animation: sp-grow var(--d) cubic-bezier(0.22, 0.61, 0.36, 1) forwards;
 }
-.sp-rings i:nth-child(1) { width: 260vmax; height: 260vmax; background: #355c7d; --d: 0.9s; }
-.sp-rings i:nth-child(2) { width: 132vmin; height: 132vmin; background: #6c5b7b; --d: 0.7s; }
-.sp-rings i:nth-child(3) { width: 104vmin; height: 104vmin; background: #c06c84; --d: 0.55s; }
-.sp-rings i:nth-child(4) { width: 80vmin; height: 80vmin; background: #f67280; --d: 0.45s; }
-.sp-rings i:nth-child(5) { width: 60vmin; height: 60vmin; background: #f8b195; --d: 0.35s; }
+/* Fondo casi negro de la app («Más contraste») y encima los cinco colores de la paleta */
+.sp-rings i:nth-child(1) { width: 260vmax; height: 260vmax; background: #0f1a24; --d: 0.9s; }
+.sp-rings i:nth-child(2) { width: 150vmin; height: 150vmin; background: #355c7d; --d: 0.78s; }
+.sp-rings i:nth-child(3) { width: 124vmin; height: 124vmin; background: #6c5b7b; --d: 0.64s; }
+.sp-rings i:nth-child(4) { width: 100vmin; height: 100vmin; background: #c06c84; --d: 0.52s; }
+.sp-rings i:nth-child(5) { width: 80vmin; height: 80vmin; background: #f67280; --d: 0.43s; }
+.sp-rings i:nth-child(6) { width: 60vmin; height: 60vmin; background: #f8b195; --d: 0.35s; }
 .sp-face {
   position: relative; width: var(--cara); aspect-ratio: 400 / 470;
   transform: scale(0);
@@ -556,7 +558,7 @@ body.layout-split .view-header { padding-top: 0.4rem; }
 .sp-iris {
   position: absolute; left: 50%; top: 50%; border-radius: 50%;
   width: 300vmax; height: 300vmax; transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 300vmax #0b1117; pointer-events: none;
+  box-shadow: 0 0 0 300vmax #070c11; pointer-events: none;
   animation: sp-iris 1.5s cubic-bezier(0.65, 0, 0.35, 1) 2s both;
 }
 @keyframes sp-grow { to { transform: scale(1); } }
@@ -848,3 +850,35 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 
 /* Interruptores y opciones: el cambio de estado se ve suave */
 .segmented button { transition: background-color 0.16s ease, color 0.16s ease, transform 0.1s ease; }
+
+/* ---------- Caras de los clientes ---------- */
+.pin.pin-face { width: 42px; height: 54px; }
+.av { position: relative; display: inline-block; flex: none; border-radius: 50%; }
+.av svg { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.av.route::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--coral); }
+.av.today::after { content: '✓'; position: absolute; right: -3px; bottom: -3px; width: 1.15rem; height: 1.15rem; border-radius: 50%;
+  background: var(--purple); color: #fff; font-size: 0.75rem; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--bg); }
+.av.approx svg { filter: grayscale(0.6); opacity: 0.85; }
+.client-row { gap: 0.85rem; }
+.sheet-head { align-items: center; gap: 0.75rem; }
+.sheet-head h2 { flex: 1; }
+.who-line { display: flex; align-items: center; gap: 1rem; }
+.who-name { font-weight: 700; font-size: 1.1rem; }
+.who-sub { color: var(--muted); }
+
+/* Saludo al abrir */
+.greeting {
+  position: fixed; z-index: 3000; left: 50%; top: calc(var(--safe-t) + 4.6rem); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 0.7rem; padding: 0.45rem 1.2rem 0.45rem 0.5rem; border-radius: 2rem;
+  background: var(--bar); color: #fff; font-size: 1.2rem; font-weight: 700; white-space: nowrap; pointer-events: none;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45); border: 2px solid var(--peach);
+  animation: greet 4.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.greeting img { width: 2.6rem; height: 2.6rem; border-radius: 50%; object-fit: cover; object-position: 50% 15%; background: var(--peach); }
+@media (min-width: 900px) { .greeting { top: 1.2rem; } }
+@keyframes greet {
+  0% { opacity: 0; transform: translate(-50%, -0.8rem) scale(0.96); }
+  8% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  85% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -0.5rem) scale(0.98); }
+}

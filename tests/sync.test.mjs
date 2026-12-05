@@ -299,3 +299,26 @@ test('primer sello: los datos sin tocar conservan la fecha antigua', () => {
   assert.equal(c.mod.email, '2026-02-01T00:00:00Z');
   assert.equal(lastChange(c), '2026-02-01T00:00:00Z');
 });
+
+// ---------- Caras ----------
+import { sexFromName, inferSex } from '../js/genero.js';
+import { faceFor } from '../js/avatar.js';
+
+test('el sexo de la cara se deduce del nombre (y se puede fijar a mano)', () => {
+  assert.equal(sexFromName('Luis'), 'h');
+  assert.equal(sexFromName('María José'), 'm');
+  assert.equal(sexFromName('José María'), 'h');
+  assert.equal(sexFromName('Puri'), 'm');
+  assert.equal(sexFromName('Fernandito'), 'h');
+  assert.equal(inferSex({ nombre: 'Peluquería Marisa' }), 'm');
+  assert.equal(inferSex({ nombre: 'Bar Paco' }), 'h');
+  assert.equal(inferSex({ nombre: 'Ferretería Hermanos Gil' }), null);
+  assert.equal(inferSex({ nombre: 'Bar Paco', contacto: 'Ana' }), 'm');
+  assert.equal(inferSex({ nombre: 'Bar Paco', cara: 'm' }), 'm');
+});
+
+test('cada cliente tiene siempre la misma cara', () => {
+  const c = { id: 'abc-123', nombre: 'Bar Sol', contacto: 'Carmen' };
+  assert.deepEqual(faceFor(c), faceFor({ ...c }));
+  assert.equal(faceFor(c).sex, 'm');
+});

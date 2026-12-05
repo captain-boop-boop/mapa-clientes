@@ -13,6 +13,7 @@ function defaults() {
     purgados: {}, // id -> fecha: clientes vaciados de la papelera (para que no vuelvan al sincronizar)
     settings: {
       font: 'normal',
+      saludo: 'Fernandito', // cómo le saluda la app al abrirla
       mapStyle: 'claro',
       casa: null, // {lat, lng, label}
       routeStart: 'ubicacion', // 'ubicacion' | 'casa'
@@ -290,6 +291,11 @@ export function replaceClients(clients) {
 export function needsReview(c) {
   return !!(c && !c.borrado && c.revisar && (reviewItems(c).length || c.revisar.coords));
 }
+// ¿Se ha apuntado alguna visita? Si no, la app no habla de visitas
+export function anyVisits() {
+  return Object.values(state.clients).some((c) => !c.borrado && (c.visitas || []).some((v) => !v.borrada));
+}
+
 export function reviewClients() {
   return Object.values(state.clients).filter(needsReview);
 }

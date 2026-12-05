@@ -323,6 +323,8 @@ async function start() {
 
   if (pendingCount() && navigator.onLine !== false) runGeocoding();
 
+  greetWhenReady();
+
   // Cambios a medio escribir de la última vez (la app se cerró sin guardar)
   store.kvGet('borrador').then((d) => {
     if (!d || !d.key || Date.now() - Date.parse(d.fecha) > 14 * 86400000) return;
@@ -343,3 +345,22 @@ start();
 
 // Para pruebas desde la consola
 window.__app = { store, state, navigate, routeEnds, sync };
+
+
+// Saludo al abrir la app, cuando termina la bienvenida: «Buenos días, Fernandito»
+function greetWhenReady() {
+  const started = Date.now();
+  const wait = () => {
+    if (document.getElementById('splash') && Date.now() - started < 9000) { setTimeout(wait, 150); return; }
+    const name = String(state.settings.saludo ?? '').trim();
+    const hour = new Date().getHours();
+    const hello = hour >= 6 && hour < 14 ? 'Buenos días' : hour >= 14 && hour < 21 ? 'Buenas tardes' : 'Buenas noches';
+    const el = h('div.greeting', { role: 'status' },
+      h('img', { src: 'img/papa.webp', alt: '', width: 40, height: 47 }),
+      h('span', name ? `${hello}, ${name}` : hello));
+    el.addEventListener('click', () => el.remove());
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 4600);
+  };
+  wait();
+}

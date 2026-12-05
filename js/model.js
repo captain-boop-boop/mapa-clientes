@@ -172,6 +172,25 @@ export function formatDistance(m) {
   return (km < 10 ? km.toFixed(1) : Math.round(km).toString()).replace('.', ',') + ' km';
 }
 
+// Tiempo aproximado en coche a partir de la distancia en línea recta (sin internet,
+// sin tráfico): se alarga un 35 % por las curvas y la velocidad media depende del trayecto
+export function driveMinutes(m) {
+  if (!Number.isFinite(m)) return null;
+  const km = (m * 1.35) / 1000;
+  const speed = km < 3 ? 20 : km < 10 ? 30 : km < 30 ? 45 : 65;
+  return (km / speed) * 60;
+}
+export function formatDriveTime(m) {
+  const min = driveMinutes(m);
+  if (min === null) return '';
+  if (min < 10) return `${Math.max(2, Math.round(min))} min`;
+  if (min < 60) return `${Math.round(min / 5) * 5} min`;
+  const total = Math.round(min / 5) * 5;
+  const hh = Math.floor(total / 60);
+  const mm = total % 60;
+  return mm ? `${hh} h ${mm} min` : `${hh} h`;
+}
+
 export function formatDuration(s) {
   if (!Number.isFinite(s)) return '';
   const min = Math.max(1, Math.round(s / 60));
@@ -249,7 +268,7 @@ export function newClient(fields = {}, now = new Date().toISOString()) {
 // versiones, de cada dato gana la más reciente: si en el móvil se cambia el
 // teléfono y en el ordenador la dirección, se quedan los dos cambios.
 export const LOC_KEYS = ['lat', 'lng', 'geo', 'geoLabel', 'geoFecha'];
-export const MERGE_GROUPS = [...FIELD_KEYS, 'extra', 'loc', 'borrado', 'excel', 'revisar'];
+export const MERGE_GROUPS = [...FIELD_KEYS, 'extra', 'loc', 'borrado', 'excel', 'revisar', 'cara'];
 export function groupOf(key) {
   if (LOC_KEYS.includes(key)) return 'loc';
   if (key === 'origen') return 'excel';

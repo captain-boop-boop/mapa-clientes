@@ -1,13 +1,14 @@
 // Pestaña Mapa (móvil): buscador, botones flotantes y tarjeta del cliente.
+import { avatarEl } from '../avatar.js';
 import { h, icon, clear, toast } from '../ui.js';
 import { state, activeClients, getClient, inRoute, addToRoute, removeFromRoute, setSetting } from '../store.js';
 import { navigate } from '../app.js';
 import * as mapMod from '../map.js';
 import { me } from '../map.js';
 import { geo } from '../geoqueue.js';
-import { norm, addressLine, hasLocation, telHref, formatDistance, lastVisit, formatRelative } from '../model.js';
+import { norm, addressLine, hasLocation, telHref, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
-import { distanceTo, emptyClients, isApprox, phoneAttrs } from './common.js';
+import { distanceTo, emptyClients, isApprox, phoneAttrs, dotClass } from './common.js';
 
 let fittedOnce = false;
 
@@ -137,10 +138,11 @@ export default function mapView(ctx) {
     const sheet = h('div.sheet', { role: 'dialog', 'aria-label': c.nombre },
       h('div.sheet-grip'),
       h('div.sheet-head',
+        avatarEl(c, 52, dotClass(c) || ''),
         h('h2', c.nombre),
         h('button.btn.btn-icon.small.btn-ghost', { 'aria-label': 'Cerrar', onclick: () => select(null) }, icon('x'))),
       addressLine(c) ? h('div.meta', addressLine(c)) : null,
-      h('div.meta', [Number.isFinite(d) ? 'A ' + formatDistance(d) + ' de ti' : null, lv ? 'visitado ' + formatRelative(lv) : 'sin visitas'].filter(Boolean).join(', ')),
+      h('div.meta', [Number.isFinite(d) ? `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche` : null, lv ? 'visitado ' + formatRelative(lv) : null].filter(Boolean).join('. ')),
       isApprox(c) ? h('div.warn', icon('triangle-alert'), 'Posición aproximada') : null,
       h('div.actions', { style: { marginTop: '0.9rem' } },
         c.telefono ? h('a.action', { href: telHref(c.telefono), ...phoneAttrs(c, c.telefono) }, icon('phone'), 'Llamar') : null,

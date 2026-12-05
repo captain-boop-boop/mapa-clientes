@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { state } from '../store.js';
 import { navigate, routeInfo, routeStops, routeEnds, recomputeRoute, legTo, bestOrder, isDesktop } from '../app.js';
 import * as mapMod from '../map.js';
-import { hasLocation, formatDistance, formatDuration, addressLine, telHref, activeNotes, haversine } from '../model.js';
+import { hasLocation, formatDistance, formatDuration, formatDriveTime, addressLine, telHref, activeNotes, haversine } from '../model.js';
 import { googleNavigateUrl, googleRouteUrl, GOOGLE_MAX_WAYPOINTS } from '../routing.js';
 import { header, phoneAttrs } from './common.js';
 
@@ -146,7 +146,7 @@ export default function routeView(ctx) {
     const leg = legTo(r.current);
     let far = null;
     if (mapMod.me.pos && hasLocation(cur)) {
-      far = 'A ' + formatDistance(haversine(mapMod.me.pos, [cur.lat, cur.lng])) + ' en línea recta';
+      { const dm = haversine(mapMod.me.pos, [cur.lat, cur.lng]); far = `A ${formatDistance(dm)}, unos ${formatDriveTime(dm)} en coche`; }
     } else if (leg) {
       far = `${formatDuration(leg.duration)}, ${formatDistance(leg.distance)}`;
     }

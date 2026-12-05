@@ -8,6 +8,7 @@ import { FIELDS, ADDRESS_KEYS, hasLocation, geocodeQuery, cleanCP, cleanText } f
 import { geocodeText } from '../geocode.js';
 import { runGeocoding } from '../geoqueue.js';
 import { header, notesSection, noteDraft } from './common.js';
+import { avatarSvgFor } from '../avatar.js';
 
 export default function editView(ctx) {
   const editing = ctx.match && ctx.match[1] ? getClient(ctx.match[1]) : null;
@@ -94,6 +95,27 @@ export default function editView(ctx) {
   const noteInput = editing ? h('textarea', { id: 'f-nota', rows: 3, placeholder: 'Escribe aquí si quieres apuntar algo', oninput: () => noteDraft.set(editing.id, noteInput.value) }) : null;
   if (noteInput) noteInput.value = noteDraft.get(editing.id);
 
+  // Cara del cliente: automática (por el nombre) o elegida a mano
+  const initialCara = (editing && editing.cara) || '';
+  let cara = initialCara;
+  const caraPreview = h('span.av', { style: { width: '56px', height: '56px' } });
+  const caraButtons = h('div.segmented', { role: 'group', 'aria-label': 'Cara' });
+  function paintCara() {
+    const sample = { id: editing ? editing.id : 'nuevo-cliente', nombre: cleanText(inputs.nombre.value), contacto: cleanText(inputs.contacto.value), cara };
+    caraPreview.innerHTML = avatarSvgFor(sample, 56);
+    caraButtons.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === cara)));
+  }
+  for (const [v, label] of [['', 'Automática'], ['h', 'Hombre'], ['m', 'Mujer']]) {
+    caraButtons.append(h('button', { type: 'button', dataset: { v }, onclick: () => { cara = v; paintCara(); saveDraft(); } }, label));
+  }
+  const caraField = h('div.field',
+    h('label', 'Cara en el mapa'),
+    h('div', { style: { display: 'flex', gap: '0.8rem', alignItems: 'center' } }, caraPreview, h('div', { style: { flex: 1 } }, caraButtons)),
+    h('div.sample', 'Automática: se elige por el nombre de la persona de contacto.'));
+  inputs.nombre.addEventListener('input', paintCara);
+  inputs.contacto.addEventListener('input', paintCara);
+  paintCara();
+
   const initial = {};
   for (const f of FIELDS) initial[f.key] = inputs[f.key].value;
   let done = false;
@@ -130,6 +152,7 @@ export default function editView(ctx) {
     if (done) return false;
     if (FIELDS.some((f) => cleanText(inputs[f.key].value) !== cleanText(initial[f.key]))) return true;
     if (noteInput && noteInput.value.trim()) return true;
+    if (cara !== initialCara) return true;
     return locTouched && !(isNew && ctx.params.lat);
   }
 
@@ -142,6 +165,7 @@ export default function editView(ctx) {
     if (isNew) {
       const hasAddr = fields.direccion || fields.poblacion || fields.cp;
       const c = store.addClient(fields, loc && locTouched ? loc : null);
+      if (cara) store.updateClient(c.id, { cara });
       if (!(loc && locTouched)) {
         store.updateClient(c.id, { geo: hasAddr ? 'pendiente' : 'fallo' });
         if (hasAddr) runGeocoding();
@@ -157,6 +181,7 @@ export default function editView(ctx) {
       if (cleanText(inputs[f.key].value) !== cleanText(initial[f.key])) patch[f.key] = fields[f.key];
     }
     if (locTouched && loc) { patch.lat = loc.lat; patch.lng = loc.lng; patch.geo = loc.geo || 'manual'; }
+    if (cara !== initialCara) patch.cara = cara || undefined;
     if (Object.keys(patch).length) store.updateClient(editing.id, patch);
     const nota = noteInput && noteInput.value.trim();
     if (nota) store.addNote(editing.id, nota);
@@ -238,7 +263,7 @@ export default function editView(ctx) {
         ? 'No hace falta buscarlo: al guardar se coloca solo en el mapa. Si estás en la puerta del cliente, pulsa «Estoy aquí».'
         : 'Si el punto no está bien, arrástralo en el mapa o toca donde está el cliente.'),
       h('h2.section-title', { style: { marginTop: '1.5rem' } }, 'Otros datos'),
-      byKey.email, byKey.observaciones, byKey.codigo,
+      byKey.email, byKey.observaciones, byKey.codigo, caraField,
       noteInput ? h('div.field', { style: { marginTop: '0.5rem' } }, h('label', { for: 'f-nota' }, 'Nota nueva'), noteInput) : null,
       h('div.stack', { style: { marginTop: '1.5rem' } },
         h('button.btn.btn-primary.btn-block', { type: 'submit' }, icon('check'), isNew ? 'Guardar cliente' : 'Guardar cambios'),
