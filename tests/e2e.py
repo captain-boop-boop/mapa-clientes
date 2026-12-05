@@ -30,7 +30,10 @@ _tile_cache = {}
 def vector_tile(z, x, y):
     key = (z, x, y)
     if key not in _tile_cache:
-        from fake_tiles import make_tile
+        if os.environ.get('DEMO_TILES'):
+            from demo_tiles import make_tile
+        else:
+            from fake_tiles import make_tile
         _tile_cache[key] = make_tile(z, x, y)
     return _tile_cache[key]
 
@@ -298,11 +301,11 @@ EXCEL_V1 = [
     ['LISTADO DE CLIENTES'],
     [],
     ['Cód.', 'Cliente', 'Persona de contacto', 'Teléfono', 'Dirección', 'C.P.', 'Población', 'Observaciones', 'Zona'],
-    ['C001', 'Bar El Cruce', 'Luis', '916821140', 'Calle Madrid 20', 28901, 'Getafe', 'Abre a las 7', 'Sur'],
-    ['C002', 'Ferretería Hermanos Gil', 'Rosa', '916953210', 'Av. Juan Carlos I 8', 28912, 'Leganés', '', 'Sur'],
-    ['C003', 'Panadería La Espiga', 'Carmen', '612334556', 'Calle Mayor 14', 28921, 'Alcorcón', '', 'Oeste'],
-    ['C004', 'Talleres Móstoles Sur', 'Andrés', '916470122', 'Calle Simón Hernández 31', 28936, 'Móstoles', '', 'Oeste'],
-    ['C005', 'Supermercado Lozano', 'Pilar', '916904405', 'Calle de Leganés 18', 28945, 'Fuenlabrada', '', 'Sur'],
+    ['C001', 'Gestoría Ruiz', 'Luis', '916821140', 'Calle Madrid 20', 28901, 'Getafe', 'Abre a las 7', 'Sur'],
+    ['C002', 'Asesoría Gil Hermanos', 'Rosa', '916953210', 'Av. Juan Carlos I 8', 28912, 'Leganés', '', 'Sur'],
+    ['C003', 'Clínica Dental Alcorcón', 'Carmen', '612334556', 'Calle Mayor 14', 28921, 'Alcorcón', '', 'Oeste'],
+    ['C004', 'Constructora Móstoles Sur', 'Andrés', '916470122', 'Calle Simón Hernández 31', 28936, 'Móstoles', '', 'Oeste'],
+    ['C005', 'Seguros Lozano', 'Pilar', '916904405', 'Calle de Leganés 18', 28945, 'Fuenlabrada', '', 'Sur'],
     ['C006', 'Farmacia Plaza', 'Elena', '918892011', 'Plaza de Cervantes 4', 28801, 'Alcalá de Henares', '', 'Este'],
     ['C007', 'Kiosco Sin Número', 'Pepe', '', 'Calle Larga', '', 'Parla', '', 'Sur'],
     ['C008', 'Almacén Perdido', 'Ana', '', 'Calle Noexiste 99', '', 'Pinto', '', 'Sur'],
@@ -310,14 +313,14 @@ EXCEL_V1 = [
 
 EXCEL_V2 = [
     ['Cód.', 'Cliente', 'Persona de contacto', 'Teléfono', 'Dirección', 'C.P.', 'Población', 'Observaciones', 'Zona'],
-    ['C001', 'Bar El Cruce', 'Luis', '916821140', 'Calle Madrid 20', 28901, 'Getafe', 'Abre a las 7', 'Sur'],
-    ['C002', 'Ferretería Hermanos Gil', 'Rosa', '916953299', 'Av. Juan Carlos I 8', 28912, 'Leganés', '', 'Sur'],
-    ['C003', 'Panadería La Espiga', 'Carmen', '612334556', 'Calle Mayor 30', 28921, 'Alcorcón', '', 'Oeste'],
-    ['C005', 'Supermercado Lozano', 'Pilar', '916904405', 'Calle de Leganés 18', 28945, 'Fuenlabrada', '', 'Sur'],
+    ['C001', 'Gestoría Ruiz', 'Luis', '916821140', 'Calle Madrid 20', 28901, 'Getafe', 'Abre a las 7', 'Sur'],
+    ['C002', 'Asesoría Gil Hermanos', 'Rosa', '916953299', 'Av. Juan Carlos I 8', 28912, 'Leganés', '', 'Sur'],
+    ['C003', 'Clínica Dental Alcorcón', 'Carmen', '612334556', 'Calle Mayor 30', 28921, 'Alcorcón', '', 'Oeste'],
+    ['C005', 'Seguros Lozano', 'Pilar', '916904405', 'Calle de Leganés 18', 28945, 'Fuenlabrada', '', 'Sur'],
     ['C006', 'Farmacia Plaza', 'Elena', '918892011', 'Plaza de Cervantes 4', 28801, 'Alcalá de Henares', '', 'Este'],
     ['C007', 'Kiosco Sin Número', 'Pepe', '', 'Calle Larga', '', 'Parla', '', 'Sur'],
     ['C008', 'Almacén Perdido', 'Ana', '', 'Calle Noexiste 99', '', 'Pinto', '', 'Sur'],
-    ['C009', 'Bodega Valdemoro', 'Raúl', '918951026', 'Plaza de la Constitución 2', 28340, 'Valdemoro', '', 'Sur'],
+    ['C009', 'Distribuciones Valdemoro', 'Raúl', '918951026', 'Plaza de la Constitución 2', 28340, 'Valdemoro', '', 'Sur'],
 ]
 
 
@@ -406,7 +409,7 @@ def scenario_import(pw):
     check(app.page.locator('.diff-item.chg').count() == 2, 'dos clientes cambiados, cada uno con su elección')
     app.page.screenshot(path=os.path.join(OUT, '13b-reimportar-completo.png'), full_page=True)
     # La Panadería (dirección nueva) se deja para más tarde; la Ferretería usa el Excel (por defecto)
-    pan = app.page.locator('.diff-item.chg', has_text='Panadería La Espiga')
+    pan = app.page.locator('.diff-item.chg', has_text='Clínica Dental Alcorcón')
     pan.get_by_role('button', name='Decidir más tarde').click()
     check(pan.get_by_role('button', name='Decidir más tarde').get_attribute('aria-pressed') == 'true', 'se puede elegir Decidir más tarde')
     app.click_text('Aplicar los cambios')
@@ -432,7 +435,7 @@ def scenario_import(pw):
     check(app.page.locator('.review-card').count() == 1, 'Por revisar muestra el cliente aplazado')
     app.page.locator('.review-card').get_by_role('button', name='Usar lo del Excel').click()
     app.page.wait_for_timeout(300)
-    check('¿Usar lo del Excel en Panadería La Espiga?' in app.page.inner_text('#modal-root'), 'pregunta antes de decidir')
+    check('¿Usar lo del Excel en Clínica Dental Alcorcón?' in app.page.inner_text('#modal-root'), 'pregunta antes de decidir')
     app.page.locator('.modal .btn-primary').click()
     app.page.wait_for_timeout(500)
     c3 = [c for c in app.state()['clients'].values() if c['codigo'] == 'C003'][0]
@@ -474,16 +477,16 @@ def scenario_map_and_client(pw):
     app.shot('20-mapa-ejemplo')
     # Zoom para ver pines sueltos y tocar uno
     app.page.evaluate("() => { const m = document.querySelector('#map'); }")
-    app.page.fill('.map-search input', 'cruce')
+    app.page.fill('.map-search input', 'ruiz')
     app.page.wait_for_timeout(300)
     app.shot('21-buscar')
     app.page.locator('.search-results button').first.click()
     app.page.wait_for_timeout(700)
     app.shot('22-tarjeta')
-    check(app.page.locator('.sheet h2').inner_text() == 'Bar El Cruce', 'abre la tarjeta del cliente')
+    check(app.page.locator('.sheet h2').inner_text() == 'Gestoría Ruiz', 'abre la tarjeta del cliente')
     app.page.locator('.sheet a.action', has_text='Llamar').click()
     app.page.wait_for_timeout(300)
-    check('¿Llamar a Bar El Cruce?' in app.page.inner_text('#modal-root'), 'pregunta antes de llamar')
+    check('¿Llamar a Gestoría Ruiz?' in app.page.inner_text('#modal-root'), 'pregunta antes de llamar')
     app.shot('22b-confirmar-llamada')
     app.page.locator('.modal button', has_text='No, cancelar').click()
     app.page.wait_for_timeout(300)
@@ -514,7 +517,7 @@ def scenario_map_and_client(pw):
     app.page.locator('.modal .btn-primary').click()
     app.page.wait_for_timeout(800)
     st = app.state()
-    c = next(x for x in st['clients'].values() if x['nombre'] == 'Bar El Cruce')
+    c = next(x for x in st['clients'].values() if x['nombre'] == 'Gestoría Ruiz')
     check(c['telefono2'] == '600123123' and any(n['texto'] == 'Quiere el catálogo nuevo' for n in c['notas']), 'guarda los datos y la nota escrita')
     check('/editar' not in app.page.url, 'y sale de Editar contacto')
     app.page.screenshot(path=os.path.join(OUT, '24-ficha-notas.png'), full_page=False)
@@ -559,7 +562,7 @@ def scenario_route(pw):
     app.click_text('Elegir clientes')
     app.page.wait_for_timeout(400)
     app.shot('30-elegir')
-    for name in ['Supermercado Lozano', 'Bar El Cruce', 'Talleres Móstoles Sur', 'Panadería La Espiga', 'Frutería Parla Centro']:
+    for name in ['Seguros Lozano', 'Gestoría Ruiz', 'Constructora Móstoles Sur', 'Clínica Dental Alcorcón', 'Autoescuela Parla Centro']:
         app.page.locator('.client-row', has_text=name).click()
         app.page.wait_for_timeout(120)
     check(len(app.state()['route']['stops']) == 5, '5 clientes en la ruta')
@@ -852,7 +855,7 @@ def scenario_sync(pw):
     pc.page.wait_for_selector('.qr svg', timeout=8000)
     wait_sync(pc)
     check(GH['file'] is not None and GH['puts'] >= 1, 'sube los datos a GitHub')
-    check('Bar El Cruce' not in GH['file'] and 'Getafe' not in GH['file'], 'en GitHub no hay nada legible (cifrado)')
+    check('Gestoría Ruiz' not in GH['file'] and 'Getafe' not in GH['file'], 'en GitHub no hay nada legible (cifrado)')
     pc.shot('61-sincronizar-qr')
     qr_text = pc.page.get_attribute('.qr', 'data-text')
     check(qr_text.startswith('MISCLIENTES1:') and 'http' not in qr_text, 'el código QR es solo texto (no un enlace que quede en el historial)')
@@ -910,7 +913,7 @@ def scenario_sync(pw):
     check(any(c['nombre'] == 'Cliente del móvil' for c in st['clients'].values()), 'el ordenador recibe el cliente del móvil')
 
     # Nota en el móvil sin internet: se guarda y se sube al volver
-    cid = next(c['id'] for c in st['clients'].values() if c['nombre'] == 'Bar El Cruce')
+    cid = next(c['id'] for c in st['clients'].values() if c['nombre'] == 'Gestoría Ruiz')
     movil.ctx.set_offline(True)
     movil.page.evaluate("() => window.dispatchEvent(new Event('offline'))")
     movil.page.evaluate(f"() => window.__app.store.addNote('{cid}', 'Nota sin cobertura')")
@@ -993,7 +996,7 @@ def scenario_print(pw):
     app = App(pw, width=1366, height=820, mobile=False)
     app.open()
     load_demo(app)
-    names = ['Supermercado Lozano', 'Bar El Cruce', 'Talleres Móstoles Sur', 'Panadería La Espiga', 'Frutería Parla Centro', 'Droguería Pinto']
+    names = ['Seguros Lozano', 'Gestoría Ruiz', 'Constructora Móstoles Sur', 'Clínica Dental Alcorcón', 'Autoescuela Parla Centro', 'Logística Pinto']
     app.page.evaluate("""(names) => {
       const s = window.__app.store;
       const all = Object.values(s.state.clients);
@@ -1043,7 +1046,7 @@ def scenario_yesterday(pw):
     load_demo(app)
     green = app.page.evaluate("""async () => {
       const s = window.__app.store;
-      const c = Object.values(s.state.clients).find((x) => x.nombre === 'Farmacia Plaza Mayor');
+      const c = Object.values(s.state.clients).find((x) => x.nombre === 'Notaría Plaza Mayor');
       s.addVisit(c.id);
       const m = await import('./js/map.js');
       m.focusPoint(c.lat, c.lng, 16);
@@ -1052,7 +1055,7 @@ def scenario_yesterday(pw):
     }""")
     check('#2ba376' in green, 'el visitado hoy tiene la gota verde')
     app.shot('79-gota-verde')
-    names = ['Supermercado Lozano', 'Bar El Cruce', 'Talleres Móstoles Sur', 'Panadería La Espiga']
+    names = ['Seguros Lozano', 'Gestoría Ruiz', 'Constructora Móstoles Sur', 'Clínica Dental Alcorcón']
     ids = app.page.evaluate("""(names) => {
       const s = window.__app.store;
       const all = Object.values(s.state.clients);
@@ -1111,10 +1114,32 @@ def scenario_history(pw):
     pc.click_text('Activar la sincronización')
     pc.page.wait_for_selector('.qr svg', timeout=8000)
     wait_sync(pc)
+    # Código de recuperación: recordatorio hasta que se guarde, copiar e imprimir
+    check(pc.page.get_by_text('Falta guardar el código').count() == 1, 'recuerda que falta guardar el código de recuperación')
+    pc.page.evaluate("() => { window.__printed = 0; window.print = () => { window.__printed++; }; }")
+    pc.click_text('Imprimir una hoja con el código')
+    pc.page.wait_for_timeout(300)
+    check(pc.page.locator('#print-sheet.print-code svg').count() == 1 and pc.page.evaluate('() => window.__printed') == 1, 'imprime una hoja con el código y su QR')
+    pc.page.locator('.modal button', has_text='Todavía no').click()
+    pc.page.wait_for_timeout(300)
+    pc.page.evaluate("() => window.dispatchEvent(new Event('afterprint'))")
+    pc.page.goto(BASE + '#/mas')
+    pc.page.wait_for_timeout(400)
+    check(pc.page.get_by_text('Guardar el código de recuperación').count() == 1, 'en Más aparece pendiente guardar el código')
+    pc.ctx.grant_permissions(['clipboard-read', 'clipboard-write'])
+    pc.page.goto(BASE + '#/sincronizar')
+    pc.page.wait_for_timeout(400)
+    pc.click_text('Copiar el código')
+    pc.page.wait_for_selector('.modal', timeout=3000)
+    pc.page.locator('.modal button', has_text='Sí, ya está guardado').click()
+    pc.page.wait_for_timeout(400)
+    check(pc.page.get_by_text('Falta guardar el código').count() == 0, 'al guardarlo deja de recordarlo')
+    copied = pc.page.evaluate('() => navigator.clipboard.readText()')
+    check(copied.startswith('MISCLIENTES1:'), 'copia el código de recuperación')
     # Dos cambios, cada uno guardado en GitHub
     pc.page.evaluate("""async () => {
       const s = window.__app.store;
-      const bar = Object.values(s.state.clients).find((c) => c.nombre === 'Bar El Cruce');
+      const bar = Object.values(s.state.clients).find((c) => c.nombre === 'Gestoría Ruiz');
       s.updateClient ? s.updateClient(bar.id, { telefono: '699 000 111' }) : null;
     }""")
     has_update = pc.page.evaluate("() => typeof window.__app.store.updateClient === 'function'")
@@ -1122,7 +1147,7 @@ def scenario_history(pw):
     wait_sync(pc)
     pc.page.evaluate("""() => {
       const s = window.__app.store;
-      const bar = Object.values(s.state.clients).find((c) => c.nombre === 'Bar El Cruce');
+      const bar = Object.values(s.state.clients).find((c) => c.nombre === 'Gestoría Ruiz');
       s.addNote(bar.id, 'Nota puesta sin querer');
       s.addClient({ nombre: 'Cliente de prueba', poblacion: 'Getafe' }, { lat: 40.3, lng: -3.73 });
     }""")
@@ -1138,7 +1163,7 @@ def scenario_history(pw):
     pc.shot('90-historial')
     txt = pc.page.inner_text('#panel')
     check('Así está ahora' in txt, 'marca la versión actual')
-    check('Bar El Cruce' in txt and 'nota nueva' in txt and 'Cliente de prueba' in txt and 'cliente nuevo' in txt, 'dice qué cambió en cada versión')
+    check('Gestoría Ruiz' in txt and 'nota nueva' in txt and 'Cliente de prueba' in txt and 'cliente nuevo' in txt, 'dice qué cambió en cada versión')
     check('cambió teléfono' in txt, 'dice que cambió el teléfono')
     check('desde el ordenador' in txt, 'dice desde qué aparato')
     # Volver a la versión de antes de la nota y el cliente nuevo
@@ -1149,7 +1174,7 @@ def scenario_history(pw):
     pc.page.wait_for_timeout(2500)
     wait_sync(pc)
     st = pc.state()
-    bar = next(c for c in st['clients'].values() if c['nombre'] == 'Bar El Cruce')
+    bar = next(c for c in st['clients'].values() if c['nombre'] == 'Gestoría Ruiz')
     nuevo = next(c for c in st['clients'].values() if c['nombre'] == 'Cliente de prueba')
     check(bar['telefono'] == '699 000 111', 'se queda el cambio de teléfono, que era de antes')
     check(all(n.get('borrada') for n in bar.get('notas', []) if n['texto'] == 'Nota puesta sin querer'), 'la nota puesta después se quita')

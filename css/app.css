@@ -1104,3 +1104,17 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 .hist-changes { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.25rem; font-size: 0.95rem; }
 .hist-item .btn-small { justify-self: start; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--peach); font: inherit; font-weight: 700; cursor: pointer; text-decoration: underline; }
+
+/* Código de recuperación pendiente */
+.recovery-todo { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.9rem 1rem; margin-bottom: 0.8rem; border-radius: var(--radius-md); background: var(--peach-soft); box-shadow: inset 0 0 0 1.5px rgba(248, 177, 149, 0.5); }
+.recovery-todo > .ico { color: var(--peach); width: 1.6rem; height: 1.6rem; margin-top: 0.1rem; }
+.recovery-todo b { display: block; margin-bottom: 0.15rem; }
+.recovery-todo div div { color: var(--muted); font-size: 0.92rem; }
+@media print {
+  .print-code { font-family: 'Figtree', system-ui, sans-serif; color: #000; }
+  .print-code h1 { font-size: 20pt; margin: 0 0 4mm; }
+  .print-code p { font-size: 11pt; line-height: 1.4; margin: 0 0 3mm; }
+  .print-code .pc-qr { width: 70mm; margin: 8mm 0 6mm; }
+  .print-code .pc-qr svg { width: 100%; height: auto; display: block; }
+  .print-code .pc-text { font: 10.5pt/1.5 ui-monospace, 'Courier New', monospace; white-space: pre-wrap; word-break: break-all; border: 0.6pt solid #999; padding: 4mm; border-radius: 2mm; }
+}

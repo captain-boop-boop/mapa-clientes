@@ -1,6 +1,7 @@
 // Sincronizar (Ajustes → Sincronizar) y Enlazar (al escanear el código QR).
 import { h, icon, clear, toast, confirmDialog } from '../ui.js';
-import { activeClients } from '../store.js';
+import * as store from '../store.js';
+import { activeClients, state } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
 import { header } from './common.js';
 import * as sync from '../sync.js';
@@ -12,6 +13,28 @@ const delOtro = () => (isDesktop() ? 'del móvil' : 'del ordenador');
 const alOtro = () => (isDesktop() ? 'al móvil' : 'al ordenador');
 
 // Código QR dibujado como SVG (oscuro sobre blanco, como piden las cámaras)
+async function askSaved(text) {
+  const ok = await confirmDialog({ title: '¿Lo has guardado?', text, ok: 'Sí, ya está guardado', cancel: 'Todavía no' });
+  if (ok) { store.setMeta('codigoGuardado', new Date().toISOString()); toast('Hecho. Puedes guardarlo también en otro sitio.'); }
+  return ok;
+}
+
+// Hoja para imprimir con el código de recuperación (texto y código QR)
+function printRecovery(text) {
+  document.getElementById('print-sheet')?.remove();
+  const chunks = text.match(/.{1,48}/g) || [text];
+  const sheet = h('div#print-sheet.print-code',
+    h('h1', 'Código de recuperación de Mis Clientes'),
+    h('p', `Impreso el ${new Date().toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' })}. Guárdalo en un sitio seguro y no se lo enseñes a nadie.`),
+    h('p', 'Sirve para recuperar los clientes si se pierden el móvil y el ordenador a la vez, o para volver atrás con ayuda de Claude. Si alguien lo consigue, puede ver los datos: en ese caso, crea una llave nueva de GitHub y vuelve a activar la sincronización.'),
+    h('div.pc-qr', qrSvg(text)),
+    h('pre.pc-text', chunks.join('\n')));
+  document.body.append(sheet);
+  const done = () => { sheet.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  requestAnimationFrame(() => setTimeout(() => window.print(), 30));
+}
+
 export function qrSvg(text) {
   const qr = qrcode(0, 'L');
   qr.addData(text, 'Byte');
@@ -178,13 +201,22 @@ export function syncView(ctx) {
           }, icon('qr-code'), `Mostrar código para ${otro()}`)),
       !isDesktop() ? null : h('section',
         h('h2.section-title', 'Código de recuperación'),
-        h('p.hint', 'Para Samuel. Guárdalo en tu gestor de contraseñas. Con él se pueden recuperar los datos si se pierden los aparatos, y volver atrás si hace falta. No se lo des a nadie más.'),
-        h('button.btn.btn-block', {
-          type: 'button',
-          onclick: async () => {
-            try { await navigator.clipboard.writeText(text); toast('Código copiado. Guárdalo en un sitio seguro y no lo mandes a nadie.'); } catch (e) { toast('No se ha podido copiar.'); }
-          },
-        }, icon('key-round'), 'Copiar el código de recuperación')),
+        state.meta.codigoGuardado
+          ? h('p.hint', `Guardado el ${new Date(state.meta.codigoGuardado).toLocaleDateString('es-ES')}. Si quieres, guárdalo también en otro sitio.`)
+          : h('div.recovery-todo', icon('key-round'), h('div', h('b', 'Falta guardar el código'), h('div', 'Para Samuel. Es lo único que permite recuperar los datos si se pierden el móvil y el ordenador a la vez.'))),
+        h('p.hint', 'Guárdalo en dos sitios: tu gestor de contraseñas y una hoja impresa en casa. No se lo des a nadie más.'),
+        h('div.stack',
+          h('button.btn.btn-block', {
+            type: 'button',
+            onclick: async () => {
+              try { await navigator.clipboard.writeText(text); } catch (e) { toast('No se ha podido copiar.'); return; }
+              if (await askSaved('Código copiado. Pégalo en tu gestor de contraseñas.')) render();
+            },
+          }, icon('copy'), 'Copiar el código'),
+          h('button.btn.btn-block', {
+            type: 'button',
+            onclick: async () => { printRecovery(text); if (await askSaved('Guarda la hoja en un sitio seguro de casa.')) render(); },
+          }, icon('printer'), 'Imprimir una hoja con el código'))),
       h('section',
         h('details',
           h('summary', { style: { cursor: 'pointer', fontWeight: 700, minHeight: '3rem', display: 'flex', alignItems: 'center' } }, 'Más opciones'),
