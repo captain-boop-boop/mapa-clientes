@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { state } from '../store.js';
 import { navigate, routeInfo, routeStops, routeEnds, recomputeRoute, legTo, bestOrder, isDesktop } from '../app.js';
 import * as mapMod from '../map.js';
-import { hasLocation, formatDistance, formatDuration, formatDriveTime, addressLine, telHref, activeNotes, haversine } from '../model.js';
+import { hasLocation, formatDistance, formatDuration, formatDriveTime, addressLine, telHref, primaryPhone, activeNotes, haversine } from '../model.js';
 import { googleNavigateUrl, googleRouteUrl, GOOGLE_MAX_WAYPOINTS } from '../routing.js';
 import { header, phoneAttrs } from './common.js';
 import { printRoute } from '../printRoute.js';
@@ -172,7 +172,7 @@ export default function routeView(ctx) {
           : h('div.note-line', 'Este cliente no tiene posición en el mapa.'),
         visitedButton(),
         h('div.row-2',
-          cur.telefono ? h('a.btn.btn-line', { href: telHref(cur.telefono), ...phoneAttrs(cur, cur.telefono) }, icon('phone'), 'Llamar') : h('span'),
+          primaryPhone(cur) ? h('a.btn.btn-line', { href: telHref(primaryPhone(cur)), ...phoneAttrs(cur, primaryPhone(cur)) }, icon('phone'), 'Llamar') : h('span'),
           h('button.btn.btn-line', { onclick: () => navigate('#/cliente/' + cur.id) }, icon('user'), 'Ver ficha')))));
 
     body.append(h('section.stack',

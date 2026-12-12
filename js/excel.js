@@ -2,7 +2,7 @@
 // para poder probarse en Node sin navegador.
 
 import {
-  FIELDS, cleanText, cleanCP, cleanPhone, parseCoord, norm, activeNotes,
+  FIELDS, cleanText, keepCell, cleanCP, cleanPhone, parseCoord, norm, activeNotes,
   lastVisit, formatDateLong, hasLocation,
 } from './model.js';
 
@@ -146,13 +146,15 @@ export function analyzeSheet(sheet) {
   let width = 0;
   for (const r of sheet.text) width = Math.max(width, r.length);
   const headers = [];
+  const detect = [];
   for (let i = 0; i < width; i++) {
-    let h = cleanText(headerRow[i]);
-    // Una cabecera larga, escrita como una frase, es una nota que se coló en esa celda.
-    if (h && (h.length > 45 || h.split(/\s+/).length > 7)) h = '';
+    const h = keepCell(headerRow[i]);
     headers.push(h || 'Columna ' + columnLetter(i));
+    // Un título largo, escrito como una frase (una nota que se coló en esa celda), se
+    // guarda tal cual pero no sirve para adivinar qué es la columna.
+    detect.push(h && h.length <= 45 && h.split(/\s+/).length <= 7 ? h : '');
   }
-  const mapping = detectMapping(headers);
+  const mapping = detectMapping(detect);
   // Las columnas que añade la propia app al sacar el Excel no son datos del cliente
   for (const [k, col] of Object.entries(mapping)) if (isAppOnlyHeader(headers[col])) delete mapping[k];
   const dataRows = [];
@@ -193,17 +195,6 @@ export function headersSignature(headers) {
   return headers.map((h) => norm(h)).join('|');
 }
 
-function splitTwoPhones(t) {
-  if (!t) return null;
-  const parts = t.split(/\s*(?:\by\b|\/|;|,|\be\b)\s*/i).map((x) => x.trim()).filter(Boolean);
-  if (parts.length !== 2) return null;
-  const ok = parts.every((p) => /^\+?[\d\s.\-]+$/.test(p) && p.replace(/\D/g, '').length >= 9);
-  return ok ? parts : null;
-}
-function extraPhones(a, b) {
-  return a.replace(/\D/g, '').endsWith(b.replace(/\D/g, '').slice(-9));
-}
-
 // Convierte las filas en registros listos para importar.
 export function buildRecords(sheet, analysis, mapping) {
   const records = [];
@@ -217,16 +208,9 @@ export function buildRecords(sheet, analysis, mapping) {
       return text[col];
     };
     const fields = {};
-    for (const f of FIELDS) fields[f.key] = cleanText(get(f.key));
+    for (const f of FIELDS) fields[f.key] = keepCell(get(f.key));
     fields.telefono = cleanPhone(fields.telefono);
     fields.telefono2 = cleanPhone(fields.telefono2);
-    // «911 87 83 93 y 917580785»: dos teléfonos en una sola celda
-    const dos = splitTwoPhones(fields.telefono);
-    if (dos) {
-      fields.telefono = dos[0];
-      if (!fields.telefono2) fields.telefono2 = dos[1];
-      else if (!extraPhones(fields.telefono2, dos[1])) fields.telefono = dos[0] + ' y ' + dos[1];
-    }
     fields.cp = cleanCP(fields.cp);
     const numero = cleanText(get('numero'));
     if (numero && fields.direccion && !new RegExp('\\b' + numero.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$').test(fields.direccion)) {
@@ -243,8 +227,8 @@ export function buildRecords(sheet, analysis, mapping) {
     const extra = {};
     analysis.headers.forEach((h, col) => {
       if (mappedCols.has(col)) return;
-      const v = cleanText(text[col]);
-      if (v && !/^Columna [A-Z]+$/.test(h) && !isAppOnlyHeader(h)) extra[h] = v;
+      const v = keepCell(text[col]);
+      if (v && !isAppOnlyHeader(h)) extra[h] = v;
     });
     records.push({
       row: i + 1,
@@ -273,7 +257,8 @@ export const EXPORT_HEADERS = {
 export function sheetColumns(clients, layout = null) {
   const cols = [];
   const has = (key) => cols.some((c) => c.key === key);
-  const extraCol = (name) => ({ key: 'extra:' + name, label: name, get: (c) => (c.extra || {})[name] || '' });
+  // Una columna sin título en su Excel se guarda como «Columna A» y vuelve a salir sin título
+  const extraCol = (name) => ({ key: 'extra:' + name, label: UNNAMED.test(name) ? '' : name, name, get: (c) => (c.extra || {})[name] || '' });
   const fieldCol = (key, label) => ({ key, label, get: (c) => c[key] || '' });
   if (layout && Array.isArray(layout.headers) && layout.mapping) {
     const fieldOfCol = {};
@@ -282,7 +267,7 @@ export function sheetColumns(clients, layout = null) {
       const k = fieldOfCol[i];
       if (k && EXPORT_HEADERS[k]) { if (!has(k)) cols.push(fieldCol(k, hd)); return; }
       if (k) return; // número aparte (va dentro de la dirección), posición e ID: los pone la app
-      if (hd && !/^Columna [A-Z]+$/.test(hd) && !isAppOnlyHeader(hd) && !has('extra:' + hd)) cols.push(extraCol(hd));
+      if (hd && !isAppOnlyHeader(hd) && !has('extra:' + hd) && (!UNNAMED.test(hd) || clients.some((c) => (c.extra || {})[hd]))) cols.push(extraCol(hd));
     });
   }
   // Datos que no estaban en su Excel pero que algún cliente tiene (p. ej. añadidos en la app)
@@ -292,6 +277,8 @@ export function sheetColumns(clients, layout = null) {
   for (const c of clients) for (const k of Object.keys(c.extra || {})) if (!has('extra:' + k)) cols.push(extraCol(k));
   return cols;
 }
+
+const UNNAMED = /^Columna [A-Z]+$/;
 
 export const APP_COLUMNS = [
   { key: 'notas', label: 'Mis notas', get: (c) => activeNotes(c).map((n) => `${formatDateLong(n.fecha)}: ${n.texto}`).join('\n') },
@@ -311,7 +298,10 @@ export function buildSheetRows(clients, layout = null) {
   }
   return {
     headers: labels,
-    rows: clients.map((c) => cols.map((col) => col.get(c))),
+    rows: clients.map((c) => cols.map((col) => {
+      const v = col.get(c);
+      return String(col.key).startsWith('extra:') && /^[1-9]\d{0,6}$/.test(v) ? Number(v) : v;
+    })),
   };
 }
 

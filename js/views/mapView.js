@@ -6,7 +6,7 @@ import { navigate } from '../app.js';
 import * as mapMod from '../map.js';
 import { me } from '../map.js';
 import { geo } from '../geoqueue.js';
-import { norm, addressLine, hasLocation, telHref, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
+import { norm, addressLine, hasLocation, telHref, primaryPhone, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
 import { distanceTo, emptyClients, isApprox, phoneAttrs, dotClass } from './common.js';
 
@@ -145,7 +145,7 @@ export default function mapView(ctx) {
       h('div.meta', [Number.isFinite(d) ? `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche` : null, lv ? 'Visitado ' + formatRelative(lv) : null].filter(Boolean).join('. ')),
       isApprox(c) ? h('div.warn', icon('triangle-alert'), 'Posición aproximada') : null,
       h('div.actions', { style: { marginTop: '0.9rem' } },
-        c.telefono ? h('a.action', { href: telHref(c.telefono), ...phoneAttrs(c, c.telefono) }, icon('phone'), 'Llamar') : null,
+        primaryPhone(c) ? h('a.action', { href: telHref(primaryPhone(c)), ...phoneAttrs(c, primaryPhone(c)) }, icon('phone'), 'Llamar') : null,
         hasLocation(c) ? h('a.action.primary', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
         h('button.action' + (routed ? '.on' : ''), {
           type: 'button',

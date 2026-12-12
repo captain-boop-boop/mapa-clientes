@@ -408,36 +408,64 @@ test('historial: volver atrás gana a lo que tengan los demás aparatos y no pie
   assert.equal(r2.bar.telefono, '600');
 });
 
-test('Excel del territorio: cabeceras en inglés, nota en la cabecera y dos teléfonos', () => {
+test('Excel del territorio: se lee tal cual, sin cambiar sus datos', () => {
+  const nota = 'Primera nota que se coló en la fila de cabeceras y es larga como una frase de verdad, enviar mail: x@y.es';
   const aoa = [
     [], [],
-    [null, 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO',
-      'Primera nota que se coló en la fila de cabeceras y es larga como una frase de verdad'],
-    [2, 'ACME GESTION SL', 'CALLE FALSA 1', 'Madrid', '28003', '+34910000001', '', '912345678',
+    [null, 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', nota],
+    [2, 'ACME GESTION SL', 'CALLE FALSA 1', 'Madrid', '28003', '+34910000001', '', 912345678,
       'Hablar con el encargado por las mañanas, tiene impresora vieja y quiere presupuesto de renovación'],
     [3, 'OTRA EMPRESA SA', 'CL MAYOR 7', 'GETAFE', 28901, '', '', '911 11 11 11 y 917777777',
       'Muy amable, pide siempre factura electrónica y llama él cuando necesita tóner'],
-    [4, 'SIN DIRECCION SL', '', '', '', '+34920000002', '', '',
+    [4, 'SIN DIRECCION SL', '', '', '', '+34920000002', '', 'NO MADRID',
       'Local cerrado en agosto, volver en septiembre para hablar con el gerente y la contable'],
     [5, 'TERCERA SL', 'AVDA SOL 3', 'LEGANES', '28911', '', '', '915555555',
       'Tienen dos máquinas en planta baja y una en la primera planta, la mejor es la nueva'],
   ];
   const { a, records } = importAoa(aoa);
-  assert.equal(a.headers[1], 'Account Name');
-  assert.match(a.headers[8], /^Columna [A-Z]+$/); // la frase no se toma por cabecera
-  assert.equal(a.mapping.nombre, 1);
-  assert.equal(a.mapping.direccion, 2);
-  assert.equal(a.mapping.poblacion, 3);
-  assert.equal(a.mapping.cp, 4);
-  assert.equal(a.mapping.telefono, 7);
-  assert.equal(a.mapping.telefono2, 5);
-  assert.equal(a.mapping.observaciones, 8);
-  assert.equal(a.mapping.email, undefined);
-  assert.equal(records.length, 4); // también entra el de sin dirección
-  assert.equal(records[0].fields.telefono, '912345678');
-  assert.equal(records[0].fields.telefono2, '+34910000001');
-  assert.equal(records[1].fields.telefono, '911 11 11 11'); // dos teléfonos en una celda
-  assert.equal(records[1].fields.telefono2, '917777777');
-  assert.equal(records[2].fields.direccion, '');
-  assert.match(records[0].fields.observaciones, /encargado/);
+  assert.equal(a.headers[8], nota); // el título se guarda tal cual
+  assert.deepEqual(
+    { nombre: a.mapping.nombre, direccion: a.mapping.direccion, poblacion: a.mapping.poblacion, cp: a.mapping.cp,
+      telefono: a.mapping.telefono, telefono2: a.mapping.telefono2, observaciones: a.mapping.observaciones, email: a.mapping.email },
+    { nombre: 1, direccion: 2, poblacion: 3, cp: 4, telefono: 7, telefono2: 5, observaciones: 8, email: undefined });
+  assert.equal(records.length, 4);
+  assert.equal(records[1].fields.telefono, '911 11 11 11 y 917777777'); // la celda no se toca
+  assert.equal(records[1].fields.telefono2, '');
+  assert.equal(records[2].fields.telefono, 'NO MADRID');
+  assert.equal(records[0].extra['Columna A'], '2'); // su numeración se guarda
+  assert.equal(records[0].extra['Reference Field 1'], undefined);
+});
+
+test('teléfonos: números para llamar sin cambiar lo escrito', async () => {
+  const { phoneOptions, callOptions, primaryPhone, telHref } = await import('../js/model.js');
+  const nums = (t) => phoneOptions(t).map((o) => o.label ? `${o.number}|${o.label}` : o.number);
+  assert.deepEqual(nums('911 87 83 93 y 917580785'), ['911878393', '917580785']);
+  assert.deepEqual(nums('915349285 y Roberto 687313223'), ['915349285', '687313223|Roberto']);
+  assert.deepEqual(nums('915340540 es MT Global y 916028611 es Terra'), ['915340540|MT Global', '916028611|Terra']);
+  assert.deepEqual(nums('610216604 Raúl (Dueño) y 917987140'), ['610216604|Raúl (Dueño)', '917987140']);
+  assert.deepEqual(nums('Alberto 605165614 y Roberto 692669984'), ['605165614|Alberto', '692669984|Roberto']);
+  assert.deepEqual(nums('915213198, 915220009'), ['915213198', '915220009']);
+  assert.deepEqual(nums('+34910810870'), ['910810870']);
+  assert.deepEqual(nums('912825353'), ['912825353']);
+  for (const t of ['NO MADRID', 'BURGOS', 'NO HAY TELF', 'NO SALE', '6389625517', '9773900', '']) assert.deepEqual(nums(t), []);
+  assert.equal(telHref('915349285 y Roberto 687313223'), 'tel:915349285');
+  // Sin número en su columna TELÉFONO, «Llamar» usa el de la otra
+  assert.equal(primaryPhone({ telefono: 'NO MADRID', telefono2: '+34914117911' }), '914117911');
+  assert.equal(callOptions({ telefono: '912345678', telefono2: '+34912345678' }).length, 1);
+});
+
+test('búsqueda en el mapa: sin piso ni letra, y poblaciones abreviadas', async () => {
+  const { expandAddress, expandTown, geocodeQuery } = await import('../js/model.js');
+  assert.equal(expandAddress('CALLE JOSE ABASCAL, 44 - 4º '), 'CALLE JOSE ABASCAL 44');
+  assert.equal(expandAddress('CL GENERAL MARGALLO Nº 9 4 3º 16'), 'Calle GENERAL MARGALLO 9');
+  assert.equal(expandAddress('Calle LOPEZ DE HOYOS 9 1º IZDA'), 'Calle LOPEZ DE HOYOS 9');
+  assert.equal(expandAddress('CL RIOS ROSAS 44   7 B'), 'Calle RIOS ROSAS 44');
+  assert.equal(expandAddress('CALLE 25 DE JULIO 3'), 'CALLE 25 DE JULIO 3');
+  assert.equal(expandAddress('C/ Avda de los Castillos, 1032'), 'Avenida de los Castillos 1032');
+  assert.equal(expandTown('S. SEBASTIAN DE LOS REYES'), 'San SEBASTIAN DE LOS REYES');
+  assert.equal(expandTown('VILLAVERDE'), 'VILLAVERDE, Madrid');
+  // lo guardado no cambia: solo lo que se le pregunta al buscador
+  const c = { direccion: 'CALLE JOSE ABASCAL, 44 - 4º ', cp: '28003', poblacion: 'S. Fernando de Henares' };
+  assert.equal(geocodeQuery(c), 'CALLE JOSE ABASCAL 44, 28003, San Fernando de Henares');
+  assert.equal(c.direccion, 'CALLE JOSE ABASCAL, 44 - 4º ');
 });

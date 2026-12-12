@@ -6,7 +6,7 @@ import { getClient, inRoute, addToRoute, removeFromRoute } from '../store.js';
 import { navigate, goBack, isDesktop } from '../app.js';
 import * as mapMod from '../map.js';
 import {
-  addressLine, hasLocation, telHref, whatsappHref, isMobileES, formatDateLong, formatRelative,
+  addressLine, hasLocation, telHref, primaryPhone, phoneOptions, whatsappHref, isMobileES, formatDateLong, formatRelative,
   lastVisit, daysAgo, activeNotes, formatDistance, formatDriveTime,
 } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
@@ -41,6 +41,15 @@ export default function clientView(ctx) {
     if (!v) return null;
     return h('div.info-row', icon(ic),
       h('div', h('div.k', k), href ? h('a.v', { href, target: href.startsWith('http') ? '_blank' : null, rel: 'noopener', ...extra }, v) : h('div.v', v)));
+  }
+
+  // Lo que pone en la celda del teléfono: cada número se puede llamar; si no hay
+  // ninguno (p. ej. «NO MADRID»), se ve el texto tal cual.
+  function phoneRow(c, k, text, pc) {
+    const opts = text && !pc ? phoneOptions(text) : [];
+    if (!opts.length) return infoRow('phone', k, text);
+    return h('div.info-row', icon('phone'), h('div', h('div.k', k),
+      opts.map((o) => h('a.v', { href: 'tel:' + o.number, style: { display: 'block' }, ...phoneAttrs(c, o.number, o.label) }, o.label ? `${o.number}, ${o.label}` : o.number))));
   }
 
   function render() {
@@ -99,9 +108,10 @@ export default function clientView(ctx) {
       h('div', c.contacto ? h('div.who-name', c.contacto) : null, h('div.who-sub', [c.poblacion, c.direccion && !c.poblacion ? c.direccion : null].filter(Boolean).join(', ')))));
 
     // Acciones
+    const tel = primaryPhone(c);
     body.append(h('section', h('div.actions',
-      c.telefono && !pc ? h('a.action', { href: telHref(c.telefono), ...phoneAttrs(c, c.telefono) }, icon('phone'), 'Llamar') : null,
-      c.telefono && !pc && isMobileES(c.telefono) ? h('a.action', { href: whatsappHref(c.telefono), target: '_blank', rel: 'noopener', ...phoneAttrs(c, c.telefono) }, icon('message-circle'), 'WhatsApp') : null,
+      tel && !pc ? h('a.action', { href: telHref(tel), ...phoneAttrs(c, tel) }, icon('phone'), 'Llamar') : null,
+      tel && !pc && isMobileES(tel) ? h('a.action', { href: whatsappHref(tel), target: '_blank', rel: 'noopener', ...phoneAttrs(c, tel) }, icon('message-circle'), 'WhatsApp') : null,
       hasLocation(c) ? h(pc ? 'a.action' : 'a.action.primary', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
       h('button.action' + (routed ? '.on' : ''), {
         type: 'button',
@@ -167,8 +177,8 @@ export default function clientView(ctx) {
       h('h2.section-title', 'Datos'),
       h('div.info',
         infoRow('user', 'Persona de contacto', c.contacto),
-        infoRow('phone', 'Teléfono', c.telefono, c.telefono && !pc ? telHref(c.telefono) : null, phoneAttrs(c, c.telefono)),
-        infoRow('phone', 'Otro teléfono', c.telefono2, c.telefono2 && !pc ? telHref(c.telefono2) : null, phoneAttrs(c, c.telefono2)),
+        phoneRow(c, 'Teléfono', c.telefono, pc),
+        phoneRow(c, 'Otro teléfono', c.telefono2, pc),
         infoRow('mail', 'Correo', c.email, c.email ? 'mailto:' + c.email : null),
         infoRow('map-pin', 'Dirección', addressLine(c)),
         infoRow('sticky-note', 'Observaciones', c.observaciones),

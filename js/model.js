@@ -59,6 +59,14 @@ export function normAddress(value) {
     .trim();
 }
 
+// El texto tal y como está en su Excel: no se juntan espacios ni se quitan saltos de
+// línea, para que al sacar el Excel salga igual. Una celda con solo espacios cuenta como vacía.
+export function keepCell(value) {
+  if (value === null || value === undefined) return '';
+  const t = String(value).replace(/\r\n?/g, '\n');
+  return t.trim() ? t : '';
+}
+
 export function cleanText(value) {
   if (value === null || value === undefined) return '';
   if (typeof value === 'number') {
@@ -75,7 +83,7 @@ export function cleanCP(value) {
 }
 
 export function cleanPhone(value) {
-  let t = cleanText(value);
+  let t = typeof value === 'number' ? String(value) : keepCell(value);
   if (!t) return '';
   // Si el Excel lo guardó como número con decimales
   t = t.replace(/\.0+$/, '');
@@ -88,10 +96,46 @@ export function phoneDigits(phone) {
   return d;
 }
 
+// Números a los que se puede llamar dentro de lo que pone en la celda del teléfono,
+// sin cambiar la celda: «610216604 Raúl (Dueño) y 917987140», «915213198, 915220009»,
+// «NO MADRID» (ninguno). Devuelve [{number, label}].
+export function phoneOptions(text) {
+  const t = cleanText(text).replace(/\.0+$/, '');
+  if (!t) return [];
+  const out = [];
+  for (const part of t.split(/\s+y\s+|\s*[,;/]\s*/i)) {
+    const found = [];
+    for (const m of part.match(/\+?\d[\d .\-]*\d/g) || []) {
+      const d = phoneDigits(m);
+      const nat = d.replace(/^\+34/, '');
+      if (/^[6789]\d{8}$/.test(nat)) found.push({ number: nat, raw: m });
+      else if (/^[6789]\d{8}[6789]\d{8}$/.test(nat)) found.push({ number: nat.slice(0, 9), raw: m }, { number: nat.slice(9), raw: '' });
+      else if (d.startsWith('+') && !d.startsWith('+34') && d.length >= 11) found.push({ number: d, raw: m });
+    }
+    let label = part;
+    for (const f of found) if (f.raw) label = label.replace(f.raw, ' ');
+    label = label.replace(/^[\s:\-]*(es|de)\s+/i, '').replace(/[\s:\-]+$/, '').replace(/^[\s:\-]+/, '').replace(/\s+/g, ' ').trim();
+    for (const f of found) out.push({ number: f.number, label: found.length === 1 ? label : '' });
+  }
+  return out;
+}
+
+// Todos los números de un cliente, primero los de su teléfono principal
+export function callOptions(c) {
+  const seen = new Set();
+  return [...phoneOptions(c.telefono), ...phoneOptions(c.telefono2)].filter((o) => !seen.has(o.number) && seen.add(o.number));
+}
+
+// El número al que llama el botón «Llamar»
+export function primaryPhone(c) {
+  const o = callOptions(c)[0];
+  return o ? o.number : '';
+}
+
 // Devuelve el teléfono en formato apto para enlaces tel: y wa.me
 export function telHref(phone) {
-  const d = phoneDigits(phone);
-  return d ? 'tel:' + d : '';
+  const o = phoneOptions(phone)[0];
+  return o ? 'tel:' + o.number : '';
 }
 
 export function isMobileES(phone) {
@@ -124,8 +168,32 @@ export function addressLine(c) {
 }
 
 // Desarrolla abreviaturas habituales para que el buscador las entienda mejor.
+// Lo que va detrás del número del portal (piso, letra, local, edificio...) no ayuda al
+// buscador y a veces lo confunde: «CALLE JOSE ABASCAL, 44 - 4º», «LOPEZ DE HOYOS 9 1º IZDA».
+const FLOOR_WORDS = /[ºª°]|\b(bajo|bj|local|loc|piso|planta|plt|pl|entreplanta|izda|izqda|izq|iz|dcha|drcha|dr|derecha|izquierda|ofic|oficina|of|esc|escalera|portal|puerta|pta|ed|edificio|nave)\b/i;
+export function stripFloor(dir) {
+  let d = String(dir || '').replace(/,?\s*\bn[º°o]\.?\s*(\d)/gi, ' $1').split(/\s+[-–]\s+/)[0];
+  const m = d.match(/^(.*?[a-zñ.]\s*,?\s*\d+[a-z]?)\b(.*)$/i);
+  // «RIOS ROSAS 44 7 B»: detrás del portal solo quedan piso y letra
+  if (m && (FLOOR_WORDS.test(m[2]) || /^\s+\d{1,2}\s*[a-z]?\s*$/i.test(m[2]))) d = m[1];
+  return d;
+}
+
+// Barrios de Madrid capital que a veces se ponen como población
+const MADRID_DISTRICTS = ['villaverde', 'vallecas', 'puente de vallecas', 'villa de vallecas', 'carabanchel', 'usera',
+  'latina', 'tetuan', 'chamartin', 'chamberi', 'salamanca', 'retiro', 'arganzuela', 'moncloa', 'fuencarral',
+  'hortaleza', 'barajas', 'vicalvaro', 'moratalaz', 'ciudad lineal', 'san blas', 'canillejas', 'aravaca', 'el pardo'];
+
+// La población como la entiende el buscador (sin cambiar lo que está guardado)
+export function expandTown(t) {
+  let s = String(t || '').replace(/\s+/g, ' ').trim()
+    .replace(/^S\.\s*/i, 'San ').replace(/^Sta\.?\s+/i, 'Santa ').replace(/^Sto\.?\s+/i, 'Santo ');
+  if (MADRID_DISTRICTS.includes(norm(s))) s += ', Madrid';
+  return s;
+}
+
 export function expandAddress(dir) {
-  return String(dir || '')
+  return stripFloor(dir)
     .replace(/\bC\s*\/\s*/gi, 'Calle ')
     .replace(/\b(Cl|Cll)\.?\s+/gi, 'Calle ')
     .replace(/\b(Avda|Avd|Av)\.?\s+/gi, 'Avenida ')
@@ -136,6 +204,7 @@ export function expandAddress(dir) {
     .replace(/\bs\/n\b/gi, '')
     .replace(/,?\s*n[º°o]\.?\s*(\d)/gi, ' $1')
     .replace(/,\s*(\d+[a-z]?)\b/i, ' $1')
+    .replace(/\bCalle\s+(Avenida|Plaza|Paseo|Carretera|Travesía)\b/i, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -145,7 +214,7 @@ export function geocodeQuery(c) {
   const parts = [];
   if (c.direccion) parts.push(expandAddress(c.direccion));
   if (c.cp) parts.push(c.cp);
-  if (c.poblacion) parts.push(c.poblacion);
+  if (c.poblacion) parts.push(expandTown(c.poblacion));
   if (!c.poblacion && !c.cp) parts.push('Madrid');
   return parts.join(', ');
 }
@@ -259,7 +328,7 @@ export function newClient(fields = {}, now = new Date().toISOString()) {
     lng: null,
     geo: 'pendiente', // pendiente | exacta | calle | pueblo | manual | fallo
   };
-  for (const k of FIELD_KEYS) c[k] = fields[k] !== undefined ? cleanText(fields[k]) : '';
+  for (const k of FIELD_KEYS) c[k] = fields[k] !== undefined ? keepCell(fields[k]) : '';
   return c;
 }
 

@@ -75,8 +75,8 @@ export function emptyClients() {
 }
 
 // Enlace para llamar (solo en el móvil). Antes de llamar se pide confirmación.
-export function phoneAttrs(c, phone) {
-  return { 'data-nombre': c.nombre || '', 'data-numero': phone || '' };
+export function phoneAttrs(c, phone, label = '') {
+  return { 'data-nombre': c.nombre || '', 'data-numero': phone ? (label ? `${phone} (${label})` : phone) : '' };
 }
 
 // Notas y visitas de un cliente. Con editable, deja escribir, apuntar y borrar.

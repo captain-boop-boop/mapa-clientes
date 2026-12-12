@@ -408,7 +408,7 @@ body.layout-split .view-header { padding-top: 0.4rem; }
 .info-row { display: flex; gap: 0.75rem; align-items: flex-start; padding: 0.7rem 0; border-bottom: 1px solid var(--surface); }
 .info-row .ico { color: var(--mauve); margin-top: 0.1rem; }
 .info-row .k { color: var(--muted); font-size: 0.85rem; }
-.info-row .v { font-size: 1.02rem; word-break: break-word; }
+.info-row .v { font-size: 1.02rem; word-break: break-word; white-space: pre-line; }
 .info-row a.v { font-weight: 700; text-decoration: none; }
 .loc-status { display: flex; gap: 0.5rem; align-items: flex-start; padding: 0.75rem 0.9rem; border-radius: var(--radius); background: var(--surface); font-size: 0.95rem; }
 .loc-status.bad { background: var(--red-soft); color: #7a1a12; }
