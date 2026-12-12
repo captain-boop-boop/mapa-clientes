@@ -47,7 +47,7 @@ test('teléfonos y formatos', () => {
   assert.equal(formatDuration(3600 + 25 * 60), '1 h 25 min');
   assert.equal(geocodeQuery({ direccion: 'Calle Mayor 5', poblacion: 'Getafe' }), 'Calle Mayor 5, Getafe');
   assert.equal(geocodeQuery({ direccion: 'Calle Mayor 5' }), 'Calle Mayor 5, Madrid');
-  assert.equal(geocodeQuery({ direccion: 'C/ Mayor, nº 14', cp: '28921', poblacion: 'Alcorcón' }), 'Calle Mayor 14, 28921, Alcorcón');
+  assert.equal(geocodeQuery({ direccion: 'C/ Mayor, nº 14', cp: '28921', poblacion: 'Alcorcón' }), 'Calle Mayor 14, Alcorcón');
   assert.equal(geocodeQuery({ direccion: 'Avda. de España, 12', poblacion: 'Fuenlabrada' }), 'Avenida de España 12, Fuenlabrada');
   assert.equal(geocodeQuery({ direccion: 'Pza. Mayor s/n', poblacion: 'Parla' }), 'Plaza Mayor, Parla');
 });
@@ -456,16 +456,46 @@ test('teléfonos: números para llamar sin cambiar lo escrito', async () => {
 
 test('búsqueda en el mapa: sin piso ni letra, y poblaciones abreviadas', async () => {
   const { expandAddress, expandTown, geocodeQuery } = await import('../js/model.js');
-  assert.equal(expandAddress('CALLE JOSE ABASCAL, 44 - 4º '), 'CALLE JOSE ABASCAL 44');
+  assert.equal(expandAddress('CALLE JOSE ABASCAL, 44 - 4º '), 'Calle JOSE ABASCAL 44');
   assert.equal(expandAddress('CL GENERAL MARGALLO Nº 9 4 3º 16'), 'Calle GENERAL MARGALLO 9');
   assert.equal(expandAddress('Calle LOPEZ DE HOYOS 9 1º IZDA'), 'Calle LOPEZ DE HOYOS 9');
   assert.equal(expandAddress('CL RIOS ROSAS 44   7 B'), 'Calle RIOS ROSAS 44');
-  assert.equal(expandAddress('CALLE 25 DE JULIO 3'), 'CALLE 25 DE JULIO 3');
+  assert.equal(expandAddress('CALLE 25 DE JULIO 3'), 'Calle 25 DE JULIO 3');
   assert.equal(expandAddress('C/ Avda de los Castillos, 1032'), 'Avenida de los Castillos 1032');
   assert.equal(expandTown('S. SEBASTIAN DE LOS REYES'), 'San SEBASTIAN DE LOS REYES');
   assert.equal(expandTown('VILLAVERDE'), 'VILLAVERDE, Madrid');
   // lo guardado no cambia: solo lo que se le pregunta al buscador
   const c = { direccion: 'CALLE JOSE ABASCAL, 44 - 4º ', cp: '28003', poblacion: 'S. Fernando de Henares' };
-  assert.equal(geocodeQuery(c), 'CALLE JOSE ABASCAL 44, 28003, San Fernando de Henares');
+  assert.equal(geocodeQuery(c), 'Calle JOSE ABASCAL 44, San Fernando de Henares'); // sin código postal
   assert.equal(c.direccion, 'CALLE JOSE ABASCAL, 44 - 4º ');
+});
+
+test('búsqueda en el mapa: polígonos, paréntesis y abreviaturas al principio', async () => {
+  const { expandAddress } = await import('../js/model.js');
+  assert.equal(expandAddress('PZ MARQUES DE SALAMANCA 3'), 'Plaza MARQUES DE SALAMANCA 3');
+  assert.equal(expandAddress('CL DEL COBALTO PL SUR 21'), 'Calle DEL COBALTO 21');
+  assert.equal(expandAddress('CL DE LOS MANZANOS (PL LA HOYA) 36'), 'Calle DE LOS MANZANOS 36');
+  assert.equal(expandAddress('PQ TECNOLOGICO DE MADRID CL EINSTEIN'), 'Calle EINSTEIN');
+  assert.equal(expandAddress('AV DE LOS PIRINEOS 7 NV 13'), 'Avenida DE LOS PIRINEOS 7');
+  assert.equal(expandAddress('PS CASTELLANA 127'), 'Paseo CASTELLANA 127');
+});
+
+test('buscar un cliente: sin portal, la calle; sin calle, el pueblo', async () => {
+  const { geocodeClient } = await import('../js/geocode.js');
+  const asked = [];
+  const pt = (calidad, muni = '') => ({ lat: 40.4, lng: -3.7, calidad, label: '', muni });
+  const deps = (answers) => ({
+    cartoCiudad: async (q) => { asked.push(q); return answers[q] || null; },
+    nominatim: async () => null,
+  });
+  assert.equal((await geocodeClient({ direccion: 'CL MAYOR 5', cp: '28013', poblacion: '' }, deps({ 'Calle MAYOR 5, Madrid': pt('exacta') }))).calidad, 'exacta');
+  assert.equal(asked[0], 'Calle MAYOR 5, Madrid'); // nunca con el código postal
+  asked.length = 0;
+  const r = await geocodeClient({ direccion: 'CL FALSA 99', poblacion: 'GETAFE' }, deps({ 'Calle FALSA, GETAFE': pt('calle') }));
+  assert.equal(r.calidad, 'calle');
+  const r2 = await geocodeClient({ direccion: 'XX', poblacion: 'PINTO' }, deps({ PINTO: pt('pueblo') }));
+  assert.equal(r2.calidad, 'pueblo');
+  // Solo código postal de fuera de la capital: se averigua el pueblo
+  const r3 = await geocodeClient({ direccion: 'CL REAL 2', cp: '28914' }, deps({ 28914: pt('pueblo', 'Leganés'), 'Calle REAL 2, Leganés': pt('exacta') }));
+  assert.equal(r3.calidad, 'exacta');
 });

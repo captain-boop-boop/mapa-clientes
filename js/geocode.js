@@ -3,7 +3,7 @@
 // 2) Nominatim (OpenStreetMap) como alternativa
 // Calidad: 'exacta' (portal), 'calle' (solo la calle), 'pueblo' (centro del municipio)
 
-import { inCAM, geocodeQuery, CAM_BOUNDS } from './model.js';
+import { inCAM, CAM_BOUNDS, geocodeTown, expandAddress, cleanCP } from './model.js';
 
 const RANK = { exacta: 3, calle: 2, pueblo: 1 };
 
@@ -18,7 +18,7 @@ export function parseCartoCiudad(r) {
   else if (['municipio', 'poblacion', 'codpost', 'provincia', 'comunidad autonoma'].includes(type)) calidad = 'pueblo';
   const via = [r.tip_via, r.address, r.portalNumber].filter((x) => x !== null && x !== undefined && x !== '').join(' ');
   const label = [via, r.postalCode, r.muni || r.poblacion].filter(Boolean).join(', ');
-  return { lat, lng, calidad, fuente: 'CartoCiudad', label };
+  return { lat, lng, calidad, fuente: 'CartoCiudad', label, muni: r.muni || r.poblacion || '' };
 }
 
 export function parseNominatim(list) {
@@ -29,7 +29,7 @@ export function parseNominatim(list) {
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   const t = String(r.addresstype || r.type || '').toLowerCase();
   let calidad = 'calle';
-  if (['house', 'building', 'amenity', 'shop', 'office', 'craft', 'commercial', 'industrial', 'retail'].includes(t) || r.class === 'building' || r.class === 'shop' || r.class === 'amenity') calidad = 'exacta';
+  if (r.type === 'house' || ['house', 'building', 'amenity', 'shop', 'office', 'craft', 'commercial', 'industrial', 'retail'].includes(t) || r.class === 'building' || r.class === 'shop' || r.class === 'amenity') calidad = 'exacta';
   else if (['city', 'town', 'village', 'municipality', 'suburb', 'quarter', 'neighbourhood', 'hamlet', 'postcode', 'county', 'state', 'administrative'].includes(t)) calidad = 'pueblo';
   return { lat, lng, calidad, fuente: 'OpenStreetMap', label: r.display_name || '' };
 }
@@ -133,6 +133,29 @@ export async function geocodeText(query, deps = { cartoCiudad, nominatim }) {
   return best;
 }
 
-export function geocodeClient(c, deps) {
-  return geocodeText(geocodeQuery(c), deps);
+// Busca a un cliente: primero la dirección completa; si no sale el portal, la calle sin
+// número; y si tampoco, el centro de su pueblo (queda como ubicación aproximada).
+export async function geocodeClient(c, deps = { cartoCiudad, nominatim }) {
+  let town = geocodeTown(c);
+  if (!town && c.cp) {
+    // Sin población y con un código postal de fuera de la capital: el pueblo de ese código
+    try { const r = await deps.cartoCiudad(cleanCP(c.cp)); if (r && r.muni) town = r.muni; } catch (e) { /* sigue */ }
+  }
+  if (!town) town = 'Madrid';
+  const street = c.direccion ? expandAddress(c.direccion) : '';
+  let best = null;
+  if (street) {
+    best = await geocodeText(`${street}, ${town}`, deps); // si no hay conexión, lanza 'offline'
+    if (best && best.calidad === 'exacta') return best;
+    const noNumber = street.replace(/\s+\d+[a-z]?\b.*$/i, '').trim();
+    if (noNumber && noNumber !== street) {
+      try { best = better(best, await geocodeText(`${noNumber}, ${town}`, deps)); } catch (e) { /* sigue */ }
+    }
+    if (best) return best;
+  }
+  try {
+    const r = await deps.cartoCiudad(town);
+    if (r && inCAM(r.lat, r.lng)) return { ...r, calidad: 'pueblo' };
+  } catch (e) { if (!street) throw new Error('offline'); }
+  return best;
 }

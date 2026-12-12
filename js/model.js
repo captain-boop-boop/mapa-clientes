@@ -170,7 +170,7 @@ export function addressLine(c) {
 // Desarrolla abreviaturas habituales para que el buscador las entienda mejor.
 // Lo que va detrás del número del portal (piso, letra, local, edificio...) no ayuda al
 // buscador y a veces lo confunde: «CALLE JOSE ABASCAL, 44 - 4º», «LOPEZ DE HOYOS 9 1º IZDA».
-const FLOOR_WORDS = /[ºª°]|\b(bajo|bj|local|loc|piso|planta|plt|pl|entreplanta|izda|izqda|izq|iz|dcha|drcha|dr|derecha|izquierda|ofic|oficina|of|esc|escalera|portal|puerta|pta|ed|edificio|nave)\b/i;
+const FLOOR_WORDS = /[ºª°]|\b(bajo|bj|local|loc|piso|planta|plt|plta|pl|p\d+|nav|nv|esq|entreplanta|izda|izqda|izq|iz|dcha|drcha|dr|derecha|izquierda|ofic|oficina|of|esc|escalera|portal|puerta|pta|ed|edificio|nave)\b/i;
 export function stripFloor(dir) {
   let d = String(dir || '').replace(/,?\s*\bn[º°o]\.?\s*(\d)/gi, ' $1').split(/\s+[-–]\s+/)[0];
   const m = d.match(/^(.*?[a-zñ.]\s*,?\s*\d+[a-z]?)\b(.*)$/i);
@@ -192,31 +192,47 @@ export function expandTown(t) {
   return s;
 }
 
+// Cómo se llaman los tipos de vía cuando van al principio de la dirección
+const STREET_TYPES = [
+  [/^(C\s*\/|CL|CLL|CALLE)\.?\s+/i, 'Calle '], [/^(AV|AVD|AVDA|AVENIDA)\.?\s+/i, 'Avenida '],
+  [/^(PZ|PZA|PLZA|PL|PLAZA)\.?\s+/i, 'Plaza '], [/^(PS|P[º°]|PSO|PASEO)\.?\s+/i, 'Paseo '],
+  [/^(CR|CTRA|CARRETERA)\.?\s+/i, 'Carretera '], [/^(RD|RDA|RONDA)\.?\s+/i, 'Ronda '],
+  [/^(CM|CMNO|CAMINO)\.?\s+/i, 'Camino '], [/^(TR|TRAV|TRAVESIA|TRAVESÍA)\.?\s+/i, 'Travesía '],
+  [/^(GV)\.?\s+/i, 'Gran Vía '], [/^(GTA|GLORIETA)\.?\s+/i, 'Glorieta '],
+];
+const LATER_STREET = /\s(C\s*\/|CL|CALLE|AV|AVDA|AVENIDA)\.?\s+(?=[A-ZÁÉÍÓÚÑ])/i;
+// Polígono, parque empresarial... en medio de la dirección («DEL COBALTO PL SUR 21»)
+const ESTATE = /\s+\(?\b(PL|PG|PGNO|POL|POLG|POLIG|PQ|PQUE|PAE|P\.\s*A\.\s*E|P\.\s*I|PI)\b\.?[^\d,()]*\)?(?=\s+\d|\s*,|\s*$)/i;
+
 export function expandAddress(dir) {
-  return stripFloor(dir)
-    .replace(/\bC\s*\/\s*/gi, 'Calle ')
-    .replace(/\b(Cl|Cll)\.?\s+/gi, 'Calle ')
-    .replace(/\b(Avda|Avd|Av)\.?\s+/gi, 'Avenida ')
-    .replace(/\b(Pza|Plza|Pl)\.?\s+/gi, 'Plaza ')
-    .replace(/\bP[º°o]\.?\s+/g, 'Paseo ')
-    .replace(/\bCtra\.?\s+/gi, 'Carretera ')
-    .replace(/\bTrav?\.?\s+/gi, 'Travesía ')
+  let d = String(dir || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  // «PQ TECNOLOGICO DE MADRID CL EINSTEIN»: la calle es lo de después
+  const later = d.slice(1).search(LATER_STREET);
+  if (later >= 0) d = d.slice(later + 2);
+  d = d.replace(ESTATE, '');
+  d = stripFloor(d);
+  for (const [re, name] of STREET_TYPES) if (re.test(d)) { d = d.replace(re, name); break; }
+  return d
     .replace(/\bs\/n\b/gi, '')
-    .replace(/,?\s*n[º°o]\.?\s*(\d)/gi, ' $1')
     .replace(/,\s*(\d+[a-z]?)\b/i, ' $1')
-    .replace(/\bCalle\s+(Avenida|Plaza|Paseo|Carretera|Travesía)\b/i, '$1')
+    .replace(/[.,\s]+$/, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
+// El municipio para el buscador: el de su Excel; sin él, Madrid si el código postal
+// es de la capital (280xx). El código postal NO se manda: con él CartoCiudad no
+// encuentra la dirección o, peor, devuelve otro número de la misma calle.
+export function geocodeTown(c) {
+  if (c.poblacion) return expandTown(c.poblacion);
+  const cp = cleanCP(c.cp);
+  if (!cp || /^280\d\d$/.test(cp)) return 'Madrid';
+  return '';
+}
+
 // Texto que se manda al buscador de direcciones.
 export function geocodeQuery(c) {
-  const parts = [];
-  if (c.direccion) parts.push(expandAddress(c.direccion));
-  if (c.cp) parts.push(c.cp);
-  if (c.poblacion) parts.push(expandTown(c.poblacion));
-  if (!c.poblacion && !c.cp) parts.push('Madrid');
-  return parts.join(', ');
+  return [c.direccion ? expandAddress(c.direccion) : '', geocodeTown(c)].filter(Boolean).join(', ');
 }
 
 export function hasLocation(c) {
