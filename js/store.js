@@ -1,5 +1,5 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
-import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange } from './model.js';
+import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange, extraChanges } from './model.js';
 import { applyChanges, reviewItems } from './importer.js';
 
 const DB_NAME = 'mis-clientes';
@@ -185,6 +185,7 @@ export function updateClient(id, patch) {
   if (!c) return null;
   const addrChanged = ADDRESS_KEYS.some((k) => k in patch && (patch[k] || '') !== (c[k] || ''));
   const changed = Object.keys(patch).filter((k) => JSON.stringify(patch[k]) !== JSON.stringify(c[k]));
+  if ('extra' in patch) changed.push(...extraChanges(c.extra, patch.extra));
   Object.assign(c, patch);
   if (addrChanged && !('lat' in patch) && c.geo !== 'manual') { c.geo = 'pendiente'; changed.push('geo'); }
   touch(c, changed);

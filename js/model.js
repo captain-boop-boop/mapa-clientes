@@ -381,16 +381,29 @@ export function touch(c, keys, now = new Date().toISOString()) {
     c.mod = { ...c.mod };
   }
   let last = c.modificado || '';
+  // La primera vez que una columna propia lleva su fecha, las demás cuentan desde la
+  // última vez que se cambió alguna (extraBase)
+  if (keys.some((k) => k.startsWith('extra:')) && !c.mod.extraBase) c.mod.extraBase = c.mod.extra || c.modificado || c.creado || '';
   for (const k of keys) {
-    const g = groupOf(k);
-    if (!MERGE_GROUPS.includes(g)) continue;
-    const prev = c.mod[g] || '';
-    const t = prev && prev >= now ? after(prev) : now;
-    c.mod[g] = t;
-    if (t > last) last = t;
+    // «extra:Título»: una columna propia; lleva su propia fecha para que dos aparatos que
+    // cambian columnas distintas del mismo cliente no se pisen
+    const gs = k.startsWith('extra:') ? [k, 'extra'] : [groupOf(k)];
+    for (const g of gs) {
+      if (!g.startsWith('extra:') && !MERGE_GROUPS.includes(g)) continue;
+      const prev = c.mod[g] || '';
+      const t = prev && prev >= now ? after(prev) : now;
+      c.mod[g] = t;
+      if (t > last) last = t;
+    }
   }
   c.modificado = now > last ? now : last;
   return c;
+}
+
+// Las columnas propias que cambian entre dos versiones de `extra`
+export function extraChanges(before = {}, after_ = {}) {
+  const keys = new Set([...Object.keys(before || {}), ...Object.keys(after_ || {})]);
+  return [...keys].filter((k) => (before || {})[k] !== (after_ || {})[k]).map((k) => 'extra:' + k);
 }
 
 // Último momento en que se cambió algo del cliente (datos, notas o visitas)

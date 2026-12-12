@@ -55,6 +55,26 @@ export function mergeOne(loc, inc) {
     const t = ti > tl ? ti : tl;
     if ((loc.mod && loc.mod[g]) || (inc.mod && inc.mod[g])) mod[g] = t;
   }
+  // Columnas propias: cada una por su lado, con su fecha (o la de todo `extra` si no la tiene)
+  const keys = new Set([...Object.keys(loc.extra || {}), ...Object.keys(inc.extra || {})]);
+  const xl = (c, k) => (c.mod && c.mod['extra:' + k]) || '';
+  // Sin fecha propia: la de antes de que hubiera fechas por columna
+  const xs = (c, k) => xl(c, k) || (c.mod && c.mod.extraBase) || stamp(c, 'extra');
+  if (loc.mod?.extraBase || inc.mod?.extraBase) {
+    const extra = {};
+    for (const k of keys) {
+      const tl = xs(loc, k);
+      const ti = xs(inc, k);
+      const vl = (loc.extra || {})[k];
+      const vi = (inc.extra || {})[k];
+      const v = ti > tl ? vi : ti < tl ? vl : (String(vi ?? '') > String(vl ?? '') ? vi : vl);
+      if (v !== undefined && v !== '') extra[k] = v;
+      const t = ti > tl ? ti : tl;
+      if (xl(loc, k) || xl(inc, k)) mod['extra:' + k] = t;
+    }
+    merged.extra = extra;
+    mod.extraBase = [loc.mod?.extraBase, inc.mod?.extraBase].filter(Boolean).sort().pop();
+  }
   if (loc.mod || inc.mod) merged.mod = mod;
   else delete merged.mod;
   merged.notas = unionById(loc.notas, inc.notas);

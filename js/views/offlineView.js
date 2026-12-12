@@ -31,10 +31,10 @@ export default function offlineView() {
             h('div.t', info ? `Mapa guardado el ${formatDateLong(info.fecha)}` : 'El mapa todavía no está guardado'),
             info ? h('div.s', `${info.tiles.toLocaleString('es-ES')} trozos, ${mb(info.bytes)}`) : null)),
         h('p.hint', { style: { marginTop: '0.8rem' } },
-          'Así el mapa se ve aunque no haya cobertura (polígonos, garajes, pueblos). Se guarda toda la Comunidad de Madrid con poco detalle y, con las calles, la zona de alrededor de cada cliente.')),
+          'Así el mapa se ve aunque no haya cobertura (polígonos, garajes, pueblos). Se guarda toda la Comunidad de Madrid con todas sus calles: ocupa entre 70 y 150 MB.')),
       h('section.stack',
         falta === 0
-          ? h('p.hint', 'Está todo guardado. Si añades clientes nuevos en otras zonas, vuelve aquí para guardar su zona.')
+          ? h('p.hint', 'Está toda la Comunidad de Madrid guardada.')
           : h('button.btn.btn-primary.btn-block', { type: 'button', onclick: start }, icon('download'), info ? 'Guardar lo que falta' : 'Guardar el mapa'),
         falta ? h('p.hint', `Faltan unos ${falta.toLocaleString('es-ES')} trozos. Tarda unos minutos y gasta datos: mejor con wifi. Si queda más, se sigue con otra pulsación.`) : null,
         info ? h('button.btn.btn-ghost.btn-block', {

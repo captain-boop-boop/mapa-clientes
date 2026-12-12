@@ -499,3 +499,24 @@ test('buscar un cliente: sin portal, la calle; sin calle, el pueblo', async () =
   const r3 = await geocodeClient({ direccion: 'CL REAL 2', cp: '28914' }, deps({ 28914: pt('pueblo', 'Leganés'), 'Calle REAL 2, Leganés': pt('exacta') }));
   assert.equal(r3.calidad, 'exacta');
 });
+
+test('buscar un cliente: se descarta otra calle parecida o la misma en otro pueblo', async () => {
+  const { sameStreet, sameTown, geocodeClient } = await import('../js/geocode.js');
+  assert.equal(sameStreet('Calle CAPITAN HAYA', 'CAPITAN BLANCO ARGIBAY'), false);
+  assert.equal(sameStreet('Calle DE LA MALVARROSA', 'PEPE COLMENAR'), false);
+  assert.equal(sameStreet('Calle MANUEL TOBAR', 'MANUEL TOVAR'), true);
+  assert.equal(sameStreet('Avenida DE LOS REYES', 'REYES (DE LOS)'), true);
+  assert.equal(sameStreet('Lagunadel Marquesado', 'LAGUNA DEL MARQUESADO'), true);
+  assert.equal(sameStreet('Avenida Carlos Saiz', 'CARLOS SAINZ (DE)'), true);
+  assert.equal(sameStreet('PZ MANUEL GOMEZMORENO', 'MANUEL GOMEZ-MORENO'), true);
+  assert.equal(sameTown('San SEBASTIAN DE LOS REYES', 'San Sebastián de los Reyes'), true);
+  assert.equal(sameTown('VILLAVERDE, Madrid', 'Madrid'), true);
+  assert.equal(sameTown('Madrid', 'Arroyomolinos'), false);
+  const pt = (calidad, street, muni) => ({ lat: 40.4, lng: -3.7, calidad, label: '', street, muni });
+  const deps = (answers) => ({ cartoCiudad: async (q) => answers[q] || null, nominatim: async () => null });
+  const r = await geocodeClient({ direccion: 'CL CAPITAN HAYA 9', poblacion: 'Madrid' }, deps({
+    'Calle CAPITAN HAYA 9, Madrid': pt('exacta', 'CAPITAN BLANCO ARGIBAY', 'Madrid'),
+    'Calle CAPITAN HAYA, Madrid': pt('calle', 'CAPITAN HAYA', 'Madrid'),
+  }));
+  assert.equal(r.calidad, 'calle'); // la buena, aunque sin portal
+});

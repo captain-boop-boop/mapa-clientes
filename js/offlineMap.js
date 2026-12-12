@@ -9,8 +9,8 @@ import { kvGet, kvSet } from './store.js';
 export const SAVED_CACHE = 'mapa-guardado-v1';
 const OFM = 'https://tiles.openfreemap.org';
 const REGION = { w: -4.58, s: 39.88, e: -3.05, n: 41.17 }; // Comunidad de Madrid y algo de margen
-const LIMIT_TILES = 3000;
-const LIMIT_BYTES = 50 * 1024 * 1024;
+const LIMIT_TILES = 9000;
+const LIMIT_BYTES = 250 * 1024 * 1024;
 const PARALLEL = 4;
 const FONTS = ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'];
 const RANGES = ['0-255', '256-511', '8192-8447'];
@@ -41,17 +41,15 @@ function boxAround(lat, lng, km) {
 }
 
 // Lista de trozos por orden de importancia (sin repetir)
-export function planTiles(points) {
+// Toda la Comunidad de Madrid con todas sus calles (hasta el zoom 14; más cerca, el mapa
+// se dibuja a partir de esos mismos trozos). Unos 7.500 trozos, entre 70 y 150 MB.
+// España entera serían unos 1,8 GB: no compensa. `points` ya no hace falta.
+// eslint-disable-next-line no-unused-vars
+export function planTiles(points = []) {
   const seen = new Set();
   const list = [];
   const add = (t) => { if (!seen.has(t)) { seen.add(t); list.push(t); } };
-  for (let z = 6; z <= 12; z++) tilesInBox(REGION.w, REGION.s, REGION.e, REGION.n, z).forEach(add);
-  for (const [z, km] of [[13, 4], [14, 2]]) {
-    for (const p of points) {
-      const [w, s, e, n] = boxAround(p.lat, p.lng, km);
-      tilesInBox(w, s, e, n, z).forEach(add);
-    }
-  }
+  for (let z = 6; z <= 14; z++) tilesInBox(REGION.w, REGION.s, REGION.e, REGION.n, z).forEach(add);
   return list;
 }
 

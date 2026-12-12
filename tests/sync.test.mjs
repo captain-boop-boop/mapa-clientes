@@ -322,3 +322,20 @@ test('cada cliente tiene siempre la misma cara', () => {
   assert.deepEqual(faceFor(c), faceFor({ ...c }));
   assert.equal(faceFor(c).sex, 'm');
 });
+
+test('columnas propias cambiadas en dos aparatos a la vez: no se pisan', async () => {
+  const { mergeOne } = await import('../js/merge.js');
+  const { touch, extraChanges } = await import('../js/model.js');
+  const base = { id: 'a', creado: '2026-01-01T00:00:00.000Z', modificado: '2026-01-01T00:00:00.000Z', nombre: 'X', extra: { Zona: 'Norte', Tipo: 'A' } };
+  touch(base, ['nombre'], '2026-01-01T00:00:00.000Z');
+  const pc = structuredClone(base);
+  const movil = structuredClone(base);
+  const e1 = { ...pc.extra, Zona: 'Sur' };
+  touch(pc, ['extra', ...extraChanges(pc.extra, e1)], '2026-02-01T10:00:00.000Z'); pc.extra = e1;
+  const e2 = { ...movil.extra, Tipo: 'B' };
+  touch(movil, ['extra', ...extraChanges(movil.extra, e2)], '2026-02-01T10:05:00.000Z'); movil.extra = e2;
+  const m1 = mergeOne(pc, movil);
+  const m2 = mergeOne(movil, pc);
+  assert.deepEqual(m1.extra, { Zona: 'Sur', Tipo: 'B' });
+  assert.deepEqual(m2.extra, { Zona: 'Sur', Tipo: 'B' });
+});
