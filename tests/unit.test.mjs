@@ -407,3 +407,37 @@ test('historial: volver atrás gana a lo que tengan los demás aparatos y no pie
   const r2 = restoreClients({}, old, now);
   assert.equal(r2.bar.telefono, '600');
 });
+
+test('Excel del territorio: cabeceras en inglés, nota en la cabecera y dos teléfonos', () => {
+  const aoa = [
+    [], [],
+    [null, 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO',
+      'Primera nota que se coló en la fila de cabeceras y es larga como una frase de verdad'],
+    [2, 'ACME GESTION SL', 'CALLE FALSA 1', 'Madrid', '28003', '+34910000001', '', '912345678',
+      'Hablar con el encargado por las mañanas, tiene impresora vieja y quiere presupuesto de renovación'],
+    [3, 'OTRA EMPRESA SA', 'CL MAYOR 7', 'GETAFE', 28901, '', '', '911 11 11 11 y 917777777',
+      'Muy amable, pide siempre factura electrónica y llama él cuando necesita tóner'],
+    [4, 'SIN DIRECCION SL', '', '', '', '+34920000002', '', '',
+      'Local cerrado en agosto, volver en septiembre para hablar con el gerente y la contable'],
+    [5, 'TERCERA SL', 'AVDA SOL 3', 'LEGANES', '28911', '', '', '915555555',
+      'Tienen dos máquinas en planta baja y una en la primera planta, la mejor es la nueva'],
+  ];
+  const { a, records } = importAoa(aoa);
+  assert.equal(a.headers[1], 'Account Name');
+  assert.match(a.headers[8], /^Columna [A-Z]+$/); // la frase no se toma por cabecera
+  assert.equal(a.mapping.nombre, 1);
+  assert.equal(a.mapping.direccion, 2);
+  assert.equal(a.mapping.poblacion, 3);
+  assert.equal(a.mapping.cp, 4);
+  assert.equal(a.mapping.telefono, 7);
+  assert.equal(a.mapping.telefono2, 5);
+  assert.equal(a.mapping.observaciones, 8);
+  assert.equal(a.mapping.email, undefined);
+  assert.equal(records.length, 4); // también entra el de sin dirección
+  assert.equal(records[0].fields.telefono, '912345678');
+  assert.equal(records[0].fields.telefono2, '+34910000001');
+  assert.equal(records[1].fields.telefono, '911 11 11 11'); // dos teléfonos en una celda
+  assert.equal(records[1].fields.telefono2, '917777777');
+  assert.equal(records[2].fields.direccion, '');
+  assert.match(records[0].fields.observaciones, /encargado/);
+});

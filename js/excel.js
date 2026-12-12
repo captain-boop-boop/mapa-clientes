@@ -27,7 +27,7 @@ const SYNONYMS = {
   telefono: ['telefono', 'tel', 'tlf', 'tlfno', 'telf', 'tfno', 'telefono 1', 'telefono1',
     'tel 1', 'tlf 1', 'movil', 'celular', 'phone', 'telefono fijo', 'fijo', 'telefonos'],
   telefono2: ['telefono 2', 'telefono2', 'otro telefono', 'movil 2', 'tel 2', 'tlf 2',
-    'segundo telefono', 'movil', 'telefono movil', 'fax'],
+    'segundo telefono', 'movil', 'telefono movil', 'fax', 'phone number', 'phone 2', 'mobile'],
   contacto: ['contacto', 'persona contacto', 'persona de contacto', 'nombre contacto',
     'nombre de contacto', 'responsable', 'encargado', 'encargada', 'atencion', 'interlocutor',
     'dueno', 'propietario', 'gerente'],
@@ -39,7 +39,8 @@ const SYNONYMS = {
     'domicilio social', 'direccion postal', 'direccion cliente', 'domicilio cliente'],
   nombre: ['nombre', 'cliente', 'nombre cliente', 'nombre del cliente', 'razon social', 'empresa',
     'establecimiento', 'nombre comercial', 'denominacion', 'negocio', 'comercio', 'local',
-    'nombre fiscal', 'titular', 'nombre establecimiento'],
+    'nombre fiscal', 'titular', 'nombre establecimiento', 'account name', 'account', 'name',
+    'company', 'company name', 'customer', 'customer name'],
 };
 
 // Orden de preferencia cuando dos campos empatan en una misma columna.
@@ -146,7 +147,9 @@ export function analyzeSheet(sheet) {
   for (const r of sheet.text) width = Math.max(width, r.length);
   const headers = [];
   for (let i = 0; i < width; i++) {
-    const h = cleanText(headerRow[i]);
+    let h = cleanText(headerRow[i]);
+    // Una cabecera larga, escrita como una frase, es una nota que se coló en esa celda.
+    if (h && (h.length > 45 || h.split(/\s+/).length > 7)) h = '';
     headers.push(h || 'Columna ' + columnLetter(i));
   }
   const mapping = detectMapping(headers);
@@ -155,6 +158,20 @@ export function analyzeSheet(sheet) {
   const dataRows = [];
   for (let i = headerIdx + 1; i < sheet.text.length; i++) {
     if (!isEmptyRow(sheet.text[i])) dataRows.push(i);
+  }
+  // Sin columna de notas reconocida: la columna sin asignar con los textos más largos
+  if (mapping.observaciones === undefined) {
+    const used = new Set(Object.values(mapping));
+    let best = -1;
+    let bestAvg = 0;
+    for (let col = 0; col < width; col++) {
+      if (used.has(col) || isAppOnlyHeader(headers[col])) continue;
+      const vals = dataRows.map((i) => cleanText(sheet.text[i][col])).filter(Boolean);
+      if (vals.length < Math.max(3, dataRows.length * 0.2)) continue;
+      const avg = vals.reduce((a, v) => a + v.length, 0) / vals.length;
+      if (avg > 40 && avg > bestAvg) { best = col; bestAvg = avg; }
+    }
+    if (best >= 0) mapping.observaciones = best;
   }
   return { headerIdx, headers, mapping, dataRows };
 }
@@ -176,6 +193,17 @@ export function headersSignature(headers) {
   return headers.map((h) => norm(h)).join('|');
 }
 
+function splitTwoPhones(t) {
+  if (!t) return null;
+  const parts = t.split(/\s*(?:\by\b|\/|;|,|\be\b)\s*/i).map((x) => x.trim()).filter(Boolean);
+  if (parts.length !== 2) return null;
+  const ok = parts.every((p) => /^\+?[\d\s.\-]+$/.test(p) && p.replace(/\D/g, '').length >= 9);
+  return ok ? parts : null;
+}
+function extraPhones(a, b) {
+  return a.replace(/\D/g, '').endsWith(b.replace(/\D/g, '').slice(-9));
+}
+
 // Convierte las filas en registros listos para importar.
 export function buildRecords(sheet, analysis, mapping) {
   const records = [];
@@ -192,6 +220,13 @@ export function buildRecords(sheet, analysis, mapping) {
     for (const f of FIELDS) fields[f.key] = cleanText(get(f.key));
     fields.telefono = cleanPhone(fields.telefono);
     fields.telefono2 = cleanPhone(fields.telefono2);
+    // «911 87 83 93 y 917580785»: dos teléfonos en una sola celda
+    const dos = splitTwoPhones(fields.telefono);
+    if (dos) {
+      fields.telefono = dos[0];
+      if (!fields.telefono2) fields.telefono2 = dos[1];
+      else if (!extraPhones(fields.telefono2, dos[1])) fields.telefono = dos[0] + ' y ' + dos[1];
+    }
     fields.cp = cleanCP(fields.cp);
     const numero = cleanText(get('numero'));
     if (numero && fields.direccion && !new RegExp('\\b' + numero.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$').test(fields.direccion)) {
