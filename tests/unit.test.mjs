@@ -504,6 +504,8 @@ test('buscar un cliente: se descarta otra calle parecida o la misma en otro pueb
   const { sameStreet, sameTown, geocodeClient } = await import('../js/geocode.js');
   assert.equal(sameStreet('Calle CAPITAN HAYA', 'CAPITAN BLANCO ARGIBAY'), false);
   assert.equal(sameStreet('Calle DE LA MALVARROSA', 'PEPE COLMENAR'), false);
+  assert.equal(sameStreet('Calle CAPITAN HAYA', 'CAPITAN DE LA GANDARA'), false);
+  assert.equal(sameStreet('Calle GALILEO', 'GALILEO GALILEI'), true);
   assert.equal(sameStreet('Calle MANUEL TOBAR', 'MANUEL TOVAR'), true);
   assert.equal(sameStreet('Avenida DE LOS REYES', 'REYES (DE LOS)'), true);
   assert.equal(sameStreet('Lagunadel Marquesado', 'LAGUNA DEL MARQUESADO'), true);

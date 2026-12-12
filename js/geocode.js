@@ -157,7 +157,7 @@ export function sameStreet(wanted, found) {
   if (!q.length || !f.length) return true;
   const qa = q.filter((t) => f.some((x) => close(t, x))).length / q.length;
   const fa = f.filter((t) => q.some((x) => close(t, x))).length / f.length;
-  return qa >= 0.5 && fa >= 0.5;
+  return qa >= 0.67 && fa >= 0.5; // «Capitán Haya» no es «Capitán de la Gándara»
 }
 const townKey = (t) => norm(String(t || '').split(',').pop());
 export function sameTown(wanted, found) {
