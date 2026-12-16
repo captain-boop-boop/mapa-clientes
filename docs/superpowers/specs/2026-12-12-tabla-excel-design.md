@@ -65,3 +65,47 @@ la app tiene que poder salir igual que su Excel.
   España completa serían unos 1,8 GB: no.
 - No comprobado aquí: el modo sin conexión (el navegador de Claude no deja instalar el service
   worker); hay que mirarlo en Chrome.
+
+## Añadido el 16/12/2026 (peticiones de Samuel tras probarla)
+
+### Subir un Excel sin que su padre tenga que comprobar nada
+- **Nunca** se le enseña la pantalla de «comprueba que cada dato está en su columna». La app
+  reconoce las columnas sola (su Excel es casi siempre el mismo).
+- **Problema de columna** (no se encuentra la del nombre, no se puede leer la fila de títulos, el
+  archivo no es un Excel…): afecta a muchas filas, así que **no se sube nada**. A él le sale:
+  «No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.» y queda un informe.
+- **Problema de fila** (fila con datos pero sin nombre, el mismo cliente dos veces…): se sube todo
+  lo demás y solo esas filas quedan en pausa; a él: «N filas se han quedado en pausa: avisa a
+  Samuel.» y queda un informe.
+- **Choque** (la misma celda cambiada en su Excel y en la app desde la última vez): se sube lo del
+  Excel y, al terminar, una revisión: «Este cliente ya estaba, pero su teléfono ha cambiado con
+  este Excel. ¿Con cuál me quedo?», con **Nuevo:** y **Antiguo:** debajo, y botones «Con el
+  nuevo», «Con el antiguo» y «Decidir más tarde» (que lo deja en la lista de «Por revisar» que ya
+  existe). Los cambios que solo vienen del Excel se aplican sin preguntar.
+- Nunca se borra un cliente al subir un Excel (si falta en el Excel, se queda y se apunta en el
+  informe).
+- **Informe de errores**: técnico, para Samuel y para Claude, no para su padre. Se guarda cifrado
+  junto a los datos (viaja con la sincronización) y se lee con `node tools/datos.mjs avisos` y el
+  código de recuperación. Su padre solo ve la frase sencilla.
+
+### Mapa
+- Clientes «Por revisar» con dirección: en el mapa, en naranja (los visitados siguen en verde,
+  los demás en rojo coral, los de ubicación aproximada en gris).
+- Botón arriba a la derecha del mapa, solo icono, sin texto: oculta los visitados; otra pulsación
+  los vuelve a mostrar.
+
+### Lista de clientes
+- Ordenada de la A a la Z: cabeceras finas (un tercio de la altura de una fila) con «Otros»
+  (lo que empieza por número o símbolo) y luego «A», «B»… (Á cuenta como A; Ñ tras N).
+- A la izquierda, un abecedario como el de Apple que aparece al desplazarse; al deslizar el dedo
+  o el ratón por él salta a esa letra y la letra crece con un efecto de lupa.
+- En el ordenador no se repite «Clientes» (fuera el título de debajo de las pestañas).
+
+### Pestañas
+- «Más» solo con los tres puntos, sin la palabra.
+- La pestaña elegida se distingue con una sombra (parece levantada), no solo con el color.
+
+### Tabla (además de lo anterior)
+- Desde la fila de títulos hacia abajo, en claro, con la paleta de la app: la fila de títulos más
+  oscura que las demás y las líneas verticales bien visibles.
+- Abajo, fija, una barra como la de Excel: desplazamiento horizontal siempre a mano y zoom.

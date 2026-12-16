@@ -108,6 +108,12 @@
   - En `diffImport`, para cada dato: valor de base = `r.base` si existe, si no `c.excel` (como ahora). Si el valor que llega es igual a la base → no ha cambiado en el Excel → se deja lo de la app. Si cambió en el Excel y en la app → conflicto («Por revisar»).
   - La columna de notas se compara después de `splitNotes` con las notas activas del cliente; las de `borrar` se borran al aplicar (`deleteNote`).
 
+**Añadido (16/12, ver «Añadido» en la spec) — también es parte de esta tarea:**
+- `importView` ya no muestra nunca la pantalla de columnas: usa la detección (o la hoja conocida). Si falta la columna del nombre o no se puede leer → no se aplica nada, mensaje a su padre «No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.» y `store.addAviso({...})` (Task 7b).
+- Filas con datos pero sin nombre, o el mismo cliente (mismo ID de la app, o mismo nombre y dirección) dos veces → esas filas no se aplican; el resto sí; mensaje «N filas se han quedado en pausa: avisa a Samuel.» y aviso.
+- Choque (cambiado en el Excel y en la app desde la base) → se aplica lo del Excel y se guarda en el cliente qué había antes (`c.revisar` con `{campo, nuevo, antiguo}`); al terminar, pantalla de revisión con «Nuevo:» y «Antiguo:» y botones «Con el nuevo», «Con el antiguo», «Decidir más tarde» (lo deja en «Por revisar», la lista que ya existe: `store.reviewClients` / `resolveReview`).
+- Nunca se borra un cliente al subir; los que faltan van al aviso.
+
 - [ ] **Step 1: tests** — (a) descargar, cambiar una celda en la app, subir el archivo descargado sin tocar → 0 cambios y la celda de la app sigue; (b) descargar, cambiar la celda A en el Excel y la B en la app, subir → entra A y B se queda; (c) misma celda cambiada en los dos → conflicto; (d, Review Focus 1) su Excel original sin `_base` tras cambiar una celda en la app → la celda de la app se queda; (e, Review Focus 2) renombrar una columna en la app después de descargar, subir el archivo con el título viejo → la columna se reconoce y no aparece una columna nueva; (f) subir el descargado con una nota del móvil en la celda → no se duplica la nota ni cambia `observaciones`.
 - [ ] **Step 2:** fallan.
 - [ ] **Step 3:** implementar.
@@ -130,6 +136,7 @@
   - Título de columna: clic ordena (▲/▼); botón de embudo abre un filtro con la lista de valores distintos con casillas, «(Vacías)» y «Seleccionar todo»; el embudo se marca cuando hay filtro; menú «⋯» con «Cambiar el nombre», «Añadir columna a la derecha», «Quitar la columna» (con `confirmDialog`, no se ofrece para las columnas de nombre y dirección).
   - Barra: buscar, «Añadir cliente» (fila nueva arriba con el nombre en edición), «Descargar Excel», «Cargar un Excel».
   - Abrir la ficha: botón pequeño al principio de cada fila (ya no al hacer clic en la fila).
+  - **Añadido (16/12):** desde la fila de títulos hacia abajo, tema claro con la paleta (títulos más oscuros que las filas, filas alternas muy suaves, líneas verticales y horizontales visibles); fila de títulos fija arriba al desplazarse; barra fija abajo como la de Excel con desplazamiento horizontal siempre visible y zoom (de 50 % a 150 %, botones − y + y deslizador; se recuerda en ese aparato con `setSetting('tablaZoom')`).
 
 - [ ] **Step 1: e2e que falla** — escenario `tabla` en `tests/e2e.py`: carga el Excel de ejemplo con la forma del territorio; comprueba los títulos; escribe en la celda de notas de un cliente y en otra columna; filtra por población con el embudo y cuenta filas; añade una columna «Zona», escribe un valor, la renombra a «Área» y la quita (acepta el aviso); vacía el nombre y comprueba el aviso y que el nombre sigue (Review Focus 4); comprueba en la ficha que la nota y el valor salen; capturas en escritorio sin textos `null/undefined/NaN`.
 - [ ] **Step 2:** `python3 tests/e2e.py tabla` → falla.
@@ -152,6 +159,31 @@
 - [ ] **Step 3:** implementar.
 - [ ] **Step 4:** en verde.
 - [ ] **Step 5:** commit «La ficha muestra sus columnas con sus títulos».
+
+### Task 7b: Informes de errores para Samuel (avisos)
+
+**Files:** Create `js/avisos.js`; Modify `js/syncCore.js` (`payloadOf`/`mergeSync` llevan `avisos`), `js/store.js` (`state.avisos`, `addAviso`), `js/sync.js`, `tools/datos.mjs` (comando `avisos`); Test: `tests/unit.test.mjs`, `tests/sync.test.mjs`
+**Interfaces (Produces):** `makeAviso({ tipo, mensaje, detalles }, now) => { id, fecha, tipo, mensaje, detalles, aparato }` (detalles: objeto JSON con lo necesario para entender el fallo: títulos leídos, columnas reconocidas, filas afectadas con sus valores, versión de la app; máx. 50 KB, se recorta); `mergeAvisos(a, b) => Aviso[]` (unión por id, ordenados por fecha, como mucho los 50 últimos); `store.addAviso(...)`. Viajan cifrados en el mismo archivo que los clientes. `node tools/datos.mjs avisos [n]` los imprime legibles. En la app no hay ninguna pantalla para verlos (su padre no los ve).
+- [ ] Tests: `makeAviso` recorta detalles grandes; `mergeAvisos` une sin duplicar y se queda con 50; `mergeSync` conserva los avisos de los dos lados; `payloadOf` sin avisos no cambia el payload actual.
+- [ ] Implementar; tests en verde; commit «Informes de errores para Samuel, cifrados con los datos».
+
+### Task 8: Mapa — «Por revisar» en naranja y botón para ocultar visitados
+
+**Files:** Modify `js/map.js` (color del pin), `js/views/mapView.js` (botón), `css/app.css`; Test: `tests/e2e.py` (escenario `mapa-filtro`)
+- Pin de cliente con `needsReview(c)`: naranja (elegir un naranja que se distinga de las autovías `#ffcf70` del mapa y del rojo coral; borde oscuro como los demás). Prioridad de color: aproximado gris < por revisar naranja < visitado verde.
+- Botón redondo arriba a la derecha del mapa, igual que los demás controles de cristal, solo icono (ojo / ojo tachado), `aria-label` «Ocultar visitados» / «Mostrar visitados»; oculta los clientes en verde; se recuerda con `setSetting('ocultarVisitados')`.
+- [ ] e2e: con un cliente visitado y uno por revisar, captura con los colores; pulsar el botón oculta el verde, volver a pulsar lo muestra.
+- [ ] Implementar; e2e en verde; mirar capturas; commit.
+
+### Task 9: Lista — cabeceras por letra y abecedario tipo Apple; pestañas
+
+**Files:** Create `js/views/alphaIndex.js` (abecedario); Modify `js/views/listView.js`, `js/views/common.js` o donde estén las pestañas, `css/app.css`; Test: `tests/unit.test.mjs` (agrupado), `tests/e2e.py` (escenario `lista-letras`)
+**Interfaces:** `letterOf(nombre) => 'Otros' | 'A'…'Z' | 'Ñ'` (sin tildes: Á→A; número o símbolo → Otros) y `groupByLetter(clients) => [{ letra, clientes }]` con «Otros» primero.
+- Solo con el orden «De la A a la Z»: cabecera fina (≈ un tercio de la altura de una fila) por letra.
+- Abecedario a la izquierda, aparece al desplazar la lista y se esconde al rato; al pasar el dedo o el ratón por encima salta a la letra y la letra bajo el dedo crece (efecto lupa) con una burbuja grande; respeta `prefers-reduced-motion`.
+- Pestañas: «Más» solo icono (⋯) con `aria-label="Más"`; la pestaña elegida con sombra (levantada). En el ordenador se quita el título «Clientes» de debajo de las pestañas.
+- [ ] Tests de `letterOf`/`groupByLetter` (Ácaro→A, 3GH→Otros, Ñu→Ñ, orden con Otros primero); e2e con capturas en móvil y ordenador.
+- [ ] Implementar; tests en verde; mirar capturas; commit.
 
 ### Task 7: Todo junto y publicado
 
