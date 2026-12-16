@@ -31,6 +31,8 @@ export function splitNotes(text, notes, prevBase = null) {
       const sep = sepAfter(list[i - 1].texto);
       if (!before.endsWith(sep)) break;
       rest = before.slice(0, before.length - sep.length);
+    } else if (prevBase != null && String(prevBase).trim() && before === String(prevBase).trimEnd() + sepAfter(String(prevBase).trimEnd())) {
+      rest = String(prevBase); // la base de antes, tal cual (no se adivina el punto)
     } else if (before === '' || !before.trim()) {
       rest = '';
     } else if (before.endsWith('. ')) {
@@ -39,11 +41,6 @@ export function splitNotes(text, notes, prevBase = null) {
       rest = before.trimEnd();
     } else break;
   }
-  let base = rest.trimEnd();
-  // «Foo» y «Foo.» se unen igual: si coincide con la base anterior salvo un punto final, se devuelve la suya tal cual
-  if (prevBase != null) {
-    const noDot = (x) => String(x).trimEnd().replace(/\.$/, '');
-    if (noDot(base) === noDot(prevBase)) base = String(prevBase);
-  }
+  const base = rest === prevBase ? rest : rest.trimEnd();
   return { base, borrar: list.slice(0, i + 1).map((n) => n.id) };
 }

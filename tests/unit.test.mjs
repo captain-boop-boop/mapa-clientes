@@ -648,3 +648,10 @@ test('splitNotes con prevBase: «Foo» y «Foo.» vuelven exactos', () => {
   assert.equal(splitNotes(joinNotes('Foo.', ns), ns).base, 'Foo');
   assert.equal(splitNotes('Otra cosa. uno', [nn('a', 'uno', '1')], 'Foo.').base, 'Otra cosa');
 });
+test('splitNotes con prevBase: puntos suspensivos, dos puntos y espacio+punto vuelven exactos', () => {
+  const ns = [nn('a', 'uno', '1'), nn('b', 'dos', '2')];
+  for (const b of ['etc...', 'Foo..', 'x .', 'Foo', 'Foo.']) {
+    assert.deepEqual(splitNotes(joinNotes(b, ns), ns, b), { base: b, borrar: [] });
+    assert.deepEqual(splitNotes(joinNotes(b, ns.slice(0, 1)), ns.slice(0, 1), b), { base: b, borrar: [] });
+  }
+});
