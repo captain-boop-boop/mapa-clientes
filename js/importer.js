@@ -9,7 +9,7 @@
 
 import { FIELDS, FIELD_KEYS, ADDRESS_KEYS, norm, normAddress, newClient, haversine, touch, uid } from './model.js';
 import { NOTES_APP } from './excel.js';
-import { noteCandidates, stripTail, notesFieldChange, notesAppChange, notesAfter } from './importNotes.js';
+import { looseCandidates, stripTail, notesFieldChange, notesAppChange, notesAfter } from './importNotes.js';
 import { appValue, reviewItems, prunePending, dropPending, pendingReview, appliedReview } from './review.js';
 
 // Lo que usan otras partes de la app (y la pantalla antigua de cargar el Excel) desde aquí
@@ -121,11 +121,14 @@ function compareClient(c, r, opts) {
       const cell = r.fields.observaciones || '';
       const baseCell = baseOf(k);
       const ff = fromFile(k);
+      // Cuándo trajo esta celda la última subida (sin la hoja escondida, solo las notas de antes
+      // pueden ir en su celda)
+      const hasta = (sub.observaciones && sub.observaciones.t) || (c.mod && c.mod.excel) || '';
       if ((baseCell !== null && cell === baseCell) || brought(k, cell)) {
-        valores[k] = ff ? cur : stripTail(cell, noteCandidates(c, null), cur);
+        valores[k] = ff ? cur : stripTail(cell, looseCandidates(c, hasta), cur);
         continue;
       }
-      const { nv, bv, borrar } = notesFieldChange(c, cell, baseCell, ff, opts.baseFecha);
+      const { nv, bv, borrar } = notesFieldChange(c, cell, baseCell, ff, opts.baseFecha, hasta);
       valores[k] = nv;
       const d = withPending(k, nv, decide(nv, cur, bv));
       if (d && d.conflicto) push(k, nv, cur, d, borrar);

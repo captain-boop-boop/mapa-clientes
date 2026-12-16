@@ -18,24 +18,46 @@ export function noteCandidates(c, desde) {
 const TERMINAL = /[.!?…]$/;
 const sepAfter = (t) => (TERMINAL.test(t) ? ' ' : '. ');
 
+const clean = (cell, sub, prev) => !splitNotes(cell, sub, prev).borrar.length;
+
 // Las notas que la celda lleva al final, unidas como joinNotes (por fecha, cada una separada por
-// lo que pide la anterior). Se buscan desde el final y se saltan las que no están: una escrita
-// después de sacar el Excel, o una escrita sin conexión con fecha anterior que llegó más tarde.
-export function notesInCell(cell, cands, prev) {
-  let rest = String(cell ?? '').trimEnd();
-  let last = true;
-  const found = [];
-  for (let i = cands.length - 1; i >= 0 && rest; i--) {
-    const t = String(cands[i].texto).trim();
-    const tail = last ? t : t + sepAfter(t);
-    if (!rest.endsWith(tail)) continue;
-    found.unshift(cands[i]);
-    rest = rest.slice(0, rest.length - tail.length);
-    last = false;
-  }
-  // splitNotes decide los separadores exactos; si no cuadra, se quitan desde la más antigua
-  while (found.length && splitNotes(cell, found, prev).borrar.length) found.shift();
-  return found;
+// lo que pide la anterior). Se saltan las que no están: una escrita después de sacar el Excel, o
+// una escrita sin conexión con fecha anterior que llegó más tarde. Se elige la combinación que
+// explica más notas; si empatan, la de notas que ya existían al descargar (desde) y luego la de
+// notas más antiguas (con dos notas iguales, la nueva pudo escribirse después de descargar).
+// Sigue las mismas reglas de separación que splitNotes; si aun así no cuadra, la búsqueda de
+// antes (las primeras por fecha que cuadren).
+export function notesInCell(cell, cands, prev, desde = null) {
+  const text = String(cell ?? '').trimEnd();
+  const p = String(prev ?? '').trimEnd();
+  // Lo que queda delante de la nota más antigua es su texto: como lo acepta splitNotes
+  const baseOk = (rest) => !rest.trim() || rest.endsWith('. ') || (rest.endsWith(' ') && TERMINAL.test(rest.trimEnd()))
+    || (!!p.trim() && rest === p + sepAfter(p));
+  const tails = cands.map((n) => String(n.texto).trim());
+  const early = cands.map((n) => (desde && n.fecha <= desde ? 1 : 0));
+  const better = (x, y) => !y || x.n > y.n || (x.n === y.n && (x.e > y.e || (x.e === y.e && x.age < y.age)));
+  const memo = new Map();
+  // best(len, below, last): cómo explicar text[0, len) con notas de índice < below
+  const best = (len, below, last) => {
+    const key = len + '|' + below + '|' + last;
+    if (memo.has(key)) return memo.get(key);
+    const rest = text.slice(0, len);
+    let res = last || baseOk(rest) ? { n: 0, e: 0, age: 0, ids: [] } : null;
+    for (let i = 0; i < below; i++) {
+      const tail = last ? tails[i] : tails[i] + sepAfter(tails[i]);
+      if (!tail || !rest.endsWith(tail)) continue;
+      const sub = best(len - tail.length, i, false);
+      if (!sub) continue;
+      const opt = { n: sub.n + 1, e: sub.e + early[i], age: sub.age + i, ids: [...sub.ids, i] };
+      if (better(opt, res)) res = opt;
+    }
+    memo.set(key, res);
+    return res;
+  };
+  const found = (best(text.length, cands.length, true) || { ids: [] }).ids.map((i) => cands[i]);
+  if (!found.length || clean(cell, found, prev)) return found;
+  for (let k = cands.length; k > 0; k--) if (clean(cell, cands.slice(0, k), prev)) return cands.slice(0, k);
+  return [];
 }
 
 // La celda sin las notas del móvil que lleva al final (sin borrar ninguna)
@@ -46,20 +68,28 @@ export function stripTail(cell, cands, prev) {
 
 const liveIds = (c) => new Set((c.notas || []).filter((n) => !n.borrada).map((n) => n.id));
 
+// Sin la hoja escondida (su Excel de siempre) solo pueden ir en su celda las notas del móvil que
+// ya existían cuando una subida trajo esa celda por última vez; con otra fecha, una frase suya
+// igual que una nota más nueva es suya y se queda en su texto
+export function looseCandidates(c, hasta) {
+  return hasta ? noteCandidates(c, null).filter((n) => n.fecha <= hasta) : [];
+}
+
 // Su columna de notas: su texto (observaciones) y, detrás, las notas del móvil.
 // Devuelve { nv, bv, borrar }: su texto nuevo, el de base (o null) y las notas del móvil que su
 // padre quitó de la celda o metió en su texto. Solo se borran notas que estaban en la celda del
-// Excel que sacó la app (hoja escondida): sin ella no se borra ninguna.
-export function notesFieldChange(c, cell, baseCell, fromFile, desde) {
+// Excel que sacó la app (hoja escondida): sin ella no se borra ninguna. desde: cuándo se descargó;
+// hasta: cuándo trajo esa celda la última subida (para el Excel sin hoja escondida).
+export function notesFieldChange(c, cell, baseCell, fromFile, desde, hasta = '') {
   const prev = c.observaciones || '';
   if (fromFile) {
-    const en = notesInCell(baseCell, noteCandidates(c, desde), prev);
+    const en = notesInCell(baseCell, noteCandidates(c, desde), prev, desde);
     if (!en.length) return { nv: cell, bv: baseCell, borrar: [] };
     const s = splitNotes(cell, en, prev);
     const live = liveIds(c);
     return { nv: s.base, bv: splitNotes(baseCell, en, prev).base, borrar: s.borrar.filter((id) => live.has(id)) };
   }
-  const cands = noteCandidates(c, null);
+  const cands = looseCandidates(c, hasta);
   return { nv: stripTail(cell, cands, prev), bv: baseCell === null ? null : stripTail(baseCell, cands, prev), borrar: [] };
 }
 
@@ -67,7 +97,7 @@ export function notesFieldChange(c, cell, baseCell, fromFile, desde) {
 // guarda como nota nueva (nunca en observaciones). Devuelve { borrar, nueva } o null.
 export function notesAppChange(c, cell, baseCell, desde) {
   if (baseCell !== null) {
-    const en = notesInCell(baseCell, noteCandidates(c, desde), '');
+    const en = notesInCell(baseCell, noteCandidates(c, desde), '', desde);
     const s = en.length ? splitNotes(cell, en, '') : { base: cell, borrar: [] };
     const sb = en.length ? splitNotes(baseCell, en, '') : { base: baseCell };
     const live = liveIds(c);

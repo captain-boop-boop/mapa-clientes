@@ -96,27 +96,35 @@ function emptyPlan(now) {
 function stop(plan, motivo, detalle = '') {
   plan.parar = { motivo, texto: MOTIVOS[motivo] + (detalle ? ': ' + detalle : '') };
   plan.frase = FRASE_PARADA;
+  plan.resumen.pausadas = plan.pausadas.length; // las filas que se listan para el informe
   return plan;
 }
 
 /**
- * Qué haría subir este Excel. No cambia nada.
+ * Qué haría subir este Excel. No cambia nada y nunca lanza.
  * @param source { data: Uint8Array, XLSX } o { sheets } (salida de readWorkbook)
  * @param ctx { clients, hoja, sheetName (hoja de Excel de la última vez), purgados, now }
  * @returns plan:
- *   parar: null | { motivo, texto }  problema de columna: no se aplica nada
- *     (motivo: 'no-se-lee' | 'vacio' | 'sin-nombre' | 'sin-filas' | 'nombres-vacios')
- *   frase: la frase para su padre (parar o filas en pausa) o null
+ *   parar: null | { motivo, texto }  no se aplica nada (problema de columna o fallo); motivo:
+ *     'no-se-lee' (no es un Excel), 'vacio' (sin hojas con datos), 'sin-nombre' (no hay columna
+ *     del nombre), 'sin-filas', 'nombres-vacios' (más de la mitad de las filas sin nombre),
+ *     'filas-movidas' (muchas filas no son las de su «ID de la app»), 'error' (fallo inesperado;
+ *     texto lleva la pila)
+ *   frase: la frase para su padre (FRASE_PARADA, o «N filas se han quedado en pausa…») o null
  *   hojas, hojaExcel: hojas del libro y la usada; conBase, baseFecha: trae la hoja escondida
  *   fila: número de fila de los títulos; titulos: tal cual (sin título: «Columna X»)
  *   columnas: [{ letra, titulo, id, dato, nueva, por }]; ignoradas: las quitadas en la app
- *   pausadas: [{ fila, motivo: 'sin-nombre' | 'repetido', texto, con?, valores: [{ letra, columna, valor }] }]
+ *   pausadas: [{ fila, motivo, texto, con?, appId?, valores: [{ letra, columna, valor }] }] filas
+ *     que no se aplican; motivo: 'sin-nombre', 'repetido' (con: las otras filas) o 'no-coincide'
+ *     (otro nombre y otra dirección que el cliente de su «ID de la app»). Con parar
+ *     'filas-movidas' lista esas filas.
  *   choques: [{ id, nombre, direccion, poblacion, campo, columna, antiguo, cambiado, nuevo }]
  *   faltan: [{ id, nombre, direccion, poblacion }] (se quedan; no es un error)
- *   vaciados: filas de clientes vaciados de la papelera (no vuelven)
+ *   vaciados: [{ fila, appId, nombre }] filas de clientes vaciados de la papelera (no vuelven)
  *   hoja: la hoja que hay que guardar (store.setSheet) o null si no cambia
  *   resumen: { filas, nuevos, cambiados, iguales, papelera, pausadas, choques, faltan }
- *   diff: para applyUpload
+ *     (pausadas === pausadas.length siempre)
+ *   diff: para applyUpload (null si parar)
  */
 export function planUpload(source, ctx = {}) {
   const plan = emptyPlan(ctx.now || new Date().toISOString());

@@ -404,3 +404,42 @@ test('syncOnce: un aviso hecho en un aparato llega al otro cifrado', async () =>
   const res = await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {} } });
   assert.deepEqual(res.merged.avisos, [av]);
 });
+
+// ---------- Subir el Excel en dos ordenadores ----------
+import { createRequire } from 'node:module';
+import { exportWorkbook } from '../js/excel.js';
+import { planUpload, applyUpload } from '../js/uploadPlan.js';
+
+test('dos ordenadores: subir el Excel de la app en uno no pisa la foto de su Excel que subió el otro; lo subido se une dato a dato', () => {
+  const XLSX = createRequire(import.meta.url)('../vendor/xlsx.full.min.js');
+  const libro = (aoa) => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Hoja1');
+    return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  };
+  const subir = (buf, st, now) => {
+    const plan = planUpload({ data: new Uint8Array(buf), XLSX }, { clients: st.clients, hoja: st.hoja, now });
+    const res = applyUpload(st.clients, plan, now);
+    assert.ok(res.ok);
+    return { clients: res.clients, hoja: res.hoja || st.hoja };
+  };
+  const H = ['Nombre', 'Teléfono', 'CP'];
+  const st = subir(libro([H, ['Bar', '600000001', '28901']]), { clients: {}, hoja: null }, '2026-12-01T09:00:00.000Z');
+  const id = Object.keys(st.clients)[0];
+  const pc2 = JSON.parse(JSON.stringify(st));
+  // Ordenador 2: descarga el Excel de la app y cambia el teléfono en él
+  const wb = XLSX.read(exportWorkbook(Object.values(pc2.clients), XLSX, pc2.hoja, '2026-12-02T09:00:00.000Z'), { type: 'array' });
+  XLSX.utils.sheet_add_aoa(wb.Sheets.Hoja1, [['611111111']], { origin: 'B2' });
+  const delPc2 = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  // Ordenador 1: sube su Excel de siempre con otro código postal
+  const pc1 = subir(libro([H, ['Bar', '600000001', '28902']]), st, '2026-12-03T09:00:00.000Z');
+  const pc2b = subir(delPc2, pc2, '2026-12-04T09:00:00.000Z');
+  for (const [a, b] of [[pc1, pc2b], [pc2b, pc1]]) {
+    const c = mergeSync({ clients: a.clients, purgados: {} }, { clients: b.clients, purgados: {} }).clients[id];
+    assert.equal(c.cp, '28902');
+    assert.equal(c.telefono, '611111111');
+    assert.equal(c.excel.fields.cp, '28902', 'la foto de su Excel es la del ordenador 1');
+    assert.equal(c.subido.cp.v, '28902');
+    assert.equal(c.subido.telefono.v, '611111111');
+  }
+});
