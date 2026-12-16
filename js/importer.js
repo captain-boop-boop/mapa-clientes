@@ -7,7 +7,7 @@
 // «Por revisar» (review.js). Las notas del móvil en la celda: importNotes.js. La subida entera
 // (columnas, filas en pausa, informe): uploadPlan.js.
 
-import { FIELDS, FIELD_KEYS, ADDRESS_KEYS, norm, normAddress, newClient, haversine, touch, uid } from './model.js';
+import { FIELDS, FIELD_KEYS, ADDRESS_KEYS, norm, normAddress, newClient, haversine, touch, uid, stampAfter } from './model.js';
 import { NOTES_APP } from './excel.js';
 import { looseCandidates, stripTail, notesFieldChange, notesAppChange, notesAfter } from './importNotes.js';
 import { appValue, reviewItems, prunePending, dropPending, pendingReview, appliedReview } from './review.js';
@@ -235,13 +235,15 @@ export function diffImport(clients, records, opts = {}) {
 
 // Lo último que trajo una subida (cualquier Excel, también el que saca la app) para cada dato
 // que trae este archivo: { dato: { v, t } }. null si no cambia nada. Ver `brought`.
+// `t` va después del que había (stampAfter): así gana al unir con el otro aparato aunque aquel
+// viniera de uno con la hora adelantada, igual que el dato que se acaba de cambiar.
 function subidoAfter(prev, r, now) {
   const out = { ...(prev || {}) };
   let changed = false;
   for (const k of r.present || []) {
     const v = k === NOTES_APP ? r.notasApp || '' : valueOf(r, k);
     if (out[k] && out[k].v === v) continue;
-    out[k] = { v, t: now };
+    out[k] = { v, t: stampAfter(out[k] && out[k].t, now) };
     changed = true;
   }
   return changed ? out : null;

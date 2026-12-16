@@ -1482,3 +1482,74 @@ test('T4 revisión 3: el Excel de la app sin su hoja escondida no copia notas de
   assert.equal(r.plan.choques.length, 0);
   assert.equal(r.st.clients[l3.id].observaciones, 'Abre tarde');
 });
+
+import { after } from '../js/model.js';
+
+// Un aparato con la hora adelantada una hora respecto al otro
+const ADELANTADO = '2026-12-02T10:00:00.000Z';
+const ATRASADO = '2026-12-02T09:30:00.000Z'; // media hora después en tiempo real
+
+test('T4 revisión 4: volver atrás en el historial con la hora atrasada: lo subido también vuelve al unir', () => {
+  const st1 = primeraTerr();
+  const snap1 = JSON.parse(JSON.stringify(st1.clients));
+  const t2 = TERR.map((r) => r.slice());
+  t2[3][7] = '699999999';
+  const up2 = subir(libro(t2, 'A1:I6'), st1, ADELANTADO); // el ordenador, con la hora adelantada
+  const id = porNombre(up2.st.clients, 'Bar Luis').id;
+  const restored = restoreClients(up2.st.clients, snap1, ATRASADO); // el móvil vuelve atrás
+  assert.equal(restored[id].telefono, '600000002');
+  assert.deepEqual(restored[id].subido.telefono, { v: '600000002', t: after(ADELANTADO) });
+  for (const m of [mergeClients(restored, up2.st.clients).clients, mergeClients(up2.st.clients, restored).clients]) {
+    assert.equal(m[id].telefono, '600000002');
+    assert.equal(m[id].subido.telefono.v, '600000002');
+  }
+  // Su padre sube otra vez el mismo Excel: vuelve a entrar su teléfono
+  const m = mergeClients(restored, up2.st.clients).clients;
+  const up3 = subir(libro(t2, 'A1:I6'), { clients: m, hoja: up2.st.hoja }, D4);
+  assert.equal(up3.plan.resumen.cambiados, 1);
+  assert.equal(up3.st.clients[id].telefono, '699999999');
+});
+
+test('T4 revisión 4: subir con la hora atrasada: lo subido gana al unir y subir otra vez el mismo archivo no pisa lo de después', () => {
+  const st1 = primeraTerr();
+  const t2 = TERR.map((r) => r.slice());
+  t2[3][7] = '699999999';
+  const up2 = subir(libro(t2, 'A1:I6'), st1, ADELANTADO); // el ordenador, con la hora adelantada
+  const id = porNombre(up2.st.clients, 'Bar Luis').id;
+  // En el móvil: descarga el Excel de la app, cambia el teléfono en él y lo sube
+  const f = editarCelda(descargar(up2.st, '2026-12-02T09:10:00.000Z'), 'TELÉFONO', 'Bar Luis', '677777777');
+  const up3 = subir(f, up2.st, ATRASADO);
+  assert.equal(up3.st.clients[id].telefono, '677777777');
+  assert.deepEqual(up3.st.clients[id].subido.telefono, { v: '677777777', t: after(ADELANTADO) });
+  const m = mergeClients(up3.st.clients, up2.st.clients).clients;
+  for (const x of [m, mergeClients(up2.st.clients, up3.st.clients).clients]) {
+    assert.equal(x[id].telefono, '677777777');
+    assert.equal(x[id].subido.telefono.v, '677777777');
+  }
+  // Luego se cambia el teléfono en la app y su padre sube otra vez el mismo archivo
+  cambiarEnApp(m[id], { telefono: '655555555' }, D3);
+  const up4 = subir(f, { clients: m, hoja: up3.st.hoja }, D4);
+  assert.equal(up4.plan.resumen.cambiados, 0);
+  assert.equal(up4.plan.choques.length, 0);
+  assert.equal(up4.st.clients[id].telefono, '655555555');
+});
+
+test('T4 revisión 4: volver atrás con la hora atrasada: las notas recuperadas no se vuelven a borrar al unir', () => {
+  const c = newClient({ nombre: 'Bar' }, '2026-12-01T00:00:00.000Z');
+  const nota = (id, extra = {}) => ({ id, fecha: '2026-12-01T08:00:00.000Z', texto: 'nota ' + id, ...extra });
+  const old = { [c.id]: { ...structuredClone(c), notas: [nota('a'), nota('b', { borrada: '2026-12-01T08:30:00.000Z' })] } };
+  // En el ordenador (hora adelantada): borra a, recupera b, escribe y recupera v
+  const pc = {
+    [c.id]: {
+      ...structuredClone(c),
+      notas: [nota('a', { borrada: ADELANTADO }), nota('b', { restaurada: ADELANTADO }), nota('v', { restaurada: ADELANTADO })],
+    },
+  };
+  // El móvil vuelve a `old`: a vuelve, b y v se borran
+  const r = restoreClients(pc, old, ATRASADO);
+  const vivas = (cl) => cl[c.id].notas.filter((n) => !n.borrada).map((n) => n.id);
+  assert.deepEqual(vivas(r), ['a']);
+  assert.equal(r[c.id].notas.find((n) => n.id === 'a').restaurada, after(ADELANTADO));
+  assert.deepEqual(vivas(mergeClients(r, pc).clients), ['a']);
+  assert.deepEqual(vivas(mergeClients(pc, r).clients), ['a']);
+});

@@ -370,6 +370,11 @@ export function after(iso) {
   const t = Date.parse(iso);
   return Number.isFinite(t) ? new Date(t + 1).toISOString() : '';
 }
+// Fecha para un cambio hecho ahora que tiene que ganar al anterior (`prev`), aunque `prev`
+// venga de un aparato con la hora adelantada
+export function stampAfter(prev, now) {
+  return prev && prev >= now ? after(prev) : now;
+}
 
 // Marca como cambiados ahora los datos indicados (claves o grupos)
 export function touch(c, keys, now = new Date().toISOString()) {
@@ -391,7 +396,7 @@ export function touch(c, keys, now = new Date().toISOString()) {
     for (const g of gs) {
       if (!g.startsWith('extra:') && !MERGE_GROUPS.includes(g)) continue;
       const prev = c.mod[g] || '';
-      const t = prev && prev >= now ? after(prev) : now;
+      const t = stampAfter(prev, now);
       c.mod[g] = t;
       if (t > last) last = t;
     }
