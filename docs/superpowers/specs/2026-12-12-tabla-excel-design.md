@@ -109,3 +109,18 @@ la app tiene que poder salir igual que su Excel.
 - Desde la fila de títulos hacia abajo, en claro, con la paleta de la app: la fila de títulos más
   oscura que las demás y las líneas verticales bien visibles.
 - Abajo, fija, una barra como la de Excel: desplazamiento horizontal siempre a mano y zoom.
+
+### Añadido (16/12, 20:14)
+- Filas en pausa: a su padre le sale el aviso para que avise a Samuel, igual que con un fallo de
+  columna. Nunca se pierde información ni se corta la cadena: lo que no se sube queda guardado en
+  el informe con todos sus valores.
+- Revisión de choques con más información para poder decidir: nombre y dirección del cliente,
+  la columna (con su título del Excel), **Antiguo:** el valor que había y cuándo se cambió en la
+  app, **Nuevo:** el que trae el Excel.
+- Un cliente que falta en el Excel subido no es un error: se queda y se apunta en el informe.
+  Los clientes solo se borran a mano desde la tabla de la app, tras un mensaje de confirmación.
+- **Tabla: seleccionar varias filas** (casilla al principio de cada fila y otra en los títulos para
+  todas las que se ven). Con filas seleccionadas aparece una barra: «Borrar» (con confirmación,
+  van a la papelera como hasta ahora) y «Ver en el mapa»: el mapa muestra solo esos clientes, con
+  una barra bien visible arriba «Viendo N clientes de la tabla» y un botón «Volver a la tabla».
+- Mapa: los «Por revisar» en naranja **y con un signo de exclamación** en el pin.
