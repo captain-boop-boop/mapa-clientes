@@ -818,7 +818,9 @@ test('mergeAvisos: une sin duplicar, ordena por fecha y se queda con los 50 últ
 });
 
 // ---------- Subir un Excel, aunque sea viejo (Tarea 4) ----------
-import { planUpload, applyUpload, uploadAviso, decideReview, applyChanges, FRASE_PARADA } from '../js/importer.js';
+import { planUpload, applyUpload, uploadAviso, FRASE_PARADA } from '../js/uploadPlan.js';
+import { decideReview } from '../js/review.js';
+import { applyChanges } from '../js/importer.js';
 import { groupKeys } from '../js/model.js';
 
 const D1 = '2026-12-01T09:00:00.000Z'; // primera carga

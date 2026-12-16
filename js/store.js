@@ -2,7 +2,9 @@
 import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange, extraChanges } from './model.js';
 import { sheetFromMeta } from './sheet.js';
 import { makeAviso, mergeAvisos } from './avisos.js';
-import { applyChanges, reviewItems, decideReview, notesAfter } from './importer.js';
+import { applyChanges } from './importer.js';
+import { reviewItems, decideReview } from './review.js';
+import { notesAfter } from './importNotes.js';
 
 const DB_NAME = 'mis-clientes';
 const STORE = 'kv';

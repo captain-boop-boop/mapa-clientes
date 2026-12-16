@@ -10,7 +10,8 @@ import { isAppOnlyHeader } from './excel.js';
 
 // Datos que no son una columna de la tabla: van dentro de la dirección o los pone la app
 export const NOT_COLUMNS = ['numero', 'lat', 'lng', 'appId'];
-const UNNAMED = /^Columna [A-Z]+$/;
+// Columna sin título en su Excel: se lee como «Columna A», «Columna B»…
+export const UNNAMED = /^Columna [A-Z]+$/;
 
 // Un id que no esté ya cogido: «Zona», y si hay otra «Zona», «Zona (2)»…
 export function uniqueId(title, taken) {

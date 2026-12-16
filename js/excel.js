@@ -5,7 +5,7 @@ import {
   FIELDS, FIELD_KEYS, cleanText, keepCell, cleanCP, cleanPhone, parseCoord, norm, activeNotes,
   lastVisit, formatDateLong, hasLocation,
 } from './model.js';
-import { cellValue, notesColumn, uniqueId, uniqueIds, NOT_COLUMNS } from './sheet.js';
+import { cellValue, notesColumn, uniqueId, uniqueIds, NOT_COLUMNS, UNNAMED } from './sheet.js';
 import { joinNotes } from './notesColumn.js';
 
 // Columna «Notas» que añade la app cuando su Excel no tiene columna de notas: solo lleva
@@ -505,7 +505,6 @@ export function sheetColumns(clients, layout = null) {
   return cols;
 }
 
-const UNNAMED = /^Columna [A-Z]+$/;
 
 // Las visitas no salen en el Excel. «Mis notas» y «Última visita» solo se siguen reconociendo
 // (isAppOnlyHeader) al importar un Excel antiguo; ya no se escriben.
