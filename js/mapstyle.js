@@ -18,14 +18,16 @@ const C = {
   waterLabel: '#2f5f8a',
   building: '#dde2e6',
   buildingLine: '#c9d0d6',
-  motorway: '#f47f68',
-  motorwayCase: '#b5513f',
-  primary: '#fbcdb9',
-  primaryCase: '#d99a82',
+  // Carreteras al estilo de los navegadores (Waze): limpias, redondeadas y de colores
+  // suaves que no compiten con los pines de los clientes (que son rojo coral)
+  motorway: '#ffcf70',
+  motorwayCase: '#e0a53f',
+  primary: '#fff0b3',
+  primaryCase: '#e2cc7a',
   secondary: '#ffffff',
-  secondaryCase: '#c3cbd2',
+  secondaryCase: '#cdd4db',
   minor: '#ffffff',
-  minorCase: '#cfd5da',
+  minorCase: '#d6dce2',
   path: '#a7b0b8',
   rail: '#a9b1b9',
   label: '#1f2933',
@@ -45,20 +47,24 @@ const ITALIC = ['Noto Sans Italic'];
 const z = (...stops) => ['interpolate', ['exponential', 1.5], ['zoom'], ...stops];
 const lin = (...stops) => ['interpolate', ['linear'], ['zoom'], ...stops];
 
-// Anchos de cada tipo de vía según el zoom
+// Anchos de cada tipo de vía según el zoom: crecen poco a poco, sin saltos, y las autovías
+// no se vuelven enormes al acercarse
 const W = {
-  motorway: z(5, 0.6, 9, 1.6, 12, 3.2, 14, 6, 16, 12, 18, 26),
-  primary: z(9, 0.6, 10, 1.1, 12, 2.4, 14, 5, 16, 10, 18, 22),
-  secondary: z(10.5, 0.5, 12, 1.4, 13, 2.4, 14, 4, 16, 8.5, 18, 19),
-  tertiary: z(11.5, 0.4, 12, 0.9, 14, 3.4, 16, 7.5, 18, 17),
-  minor: z(12, 0.4, 14, 2.2, 16, 5.5, 18, 14),
-  service: z(14, 0.6, 16, 2.8, 18, 7),
+  motorway: z(5, 0.8, 9, 1.4, 12, 2.8, 14, 4.6, 16, 8.5, 18, 15),
+  ramp: z(10, 0.6, 12, 1.4, 14, 2.6, 16, 4.6, 18, 8),
+  primary: z(8, 0.5, 10, 1.1, 12, 2.2, 14, 4.2, 16, 7.5, 18, 13),
+  secondary: z(10, 0.5, 12, 1.5, 14, 3.6, 16, 6.8, 18, 12),
+  tertiary: z(11, 0.4, 12, 1.1, 14, 3.2, 16, 6.2, 18, 11),
+  minor: z(12, 0.4, 14, 2.4, 16, 5, 18, 9.5),
+  service: z(14, 0.6, 16, 2.2, 18, 5),
 };
-// Mismo ancho que la vía más un poco, para el borde
-const casing = (w, extra) => w.map((v, i) => (i >= 3 && i % 2 === 0 && typeof v === 'number' ? v + extra : v));
+// El borde: la vía más un filo fino, igual en todas
+const casing = (w) => w.map((v, i) => (i >= 3 && i % 2 === 0 && typeof v === 'number' ? v + 1.4 : v));
 
+const RAMP = ['==', ['get', 'ramp'], 1];
 const roadClass = {
-  motorway: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]],
+  motorway: ['all', ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]], ['!', RAMP]],
+  ramp: ['all', ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]], RAMP],
   primary: ['==', ['get', 'class'], 'primary'],
   secondary: ['==', ['get', 'class'], 'secondary'],
   tertiary: ['==', ['get', 'class'], 'tertiary'],
@@ -74,11 +80,13 @@ function brunnel(kind) {
 
 // Capas de carreteras: primero todos los bordes, luego todos los rellenos,
 // de menor a mayor importancia, para que los cruces se vean limpios.
+// Túneles: igual que la vía pero más claros (sin rayas); puentes: igual que la vía.
 function roadLayers(kind) {
-  const order = ['service', 'minor', 'tertiary', 'secondary', 'primary', 'motorway'];
-  const fills = { service: C.minor, minor: C.minor, tertiary: C.minor, secondary: C.secondary, primary: C.primary, motorway: C.motorway };
-  const cases = { service: C.minorCase, minor: C.minorCase, tertiary: C.minorCase, secondary: C.secondaryCase, primary: C.primaryCase, motorway: C.motorwayCase };
-  const minz = { service: 14, minor: 12, tertiary: 11.5, secondary: 10.5, primary: 9, motorway: 5 };
+  const order = ['service', 'minor', 'tertiary', 'secondary', 'primary', 'ramp', 'motorway'];
+  const fills = { service: C.minor, minor: C.minor, tertiary: C.minor, secondary: C.secondary, primary: C.primary, ramp: C.motorway, motorway: C.motorway };
+  const cases = { service: C.minorCase, minor: C.minorCase, tertiary: C.minorCase, secondary: C.secondaryCase, primary: C.primaryCase, ramp: C.motorwayCase, motorway: C.motorwayCase };
+  const minz = { service: 14, minor: 12, tertiary: 11, secondary: 10, primary: 8, ramp: 10, motorway: 5 };
+  const tunnel = kind === 'tunnel';
   const layers = [];
   for (const cls of order) {
     layers.push({
@@ -86,13 +94,14 @@ function roadLayers(kind) {
       type: 'line',
       source: 'omt',
       'source-layer': 'transportation',
-      minzoom: Math.max(minz[cls], cls === 'motorway' ? 6 : minz[cls] + 1),
+      minzoom: minz[cls],
       filter: ['all', roadClass[cls], brunnel(kind)],
-      layout: { 'line-cap': kind === 'tunnel' ? 'butt' : 'round', 'line-join': 'round' },
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': kind === 'bridge' ? '#bfb4c6' : cases[cls],
-        'line-width': casing(W[cls], cls === 'motorway' || cls === 'primary' ? 2.2 : 1.6),
-        ...(kind === 'tunnel' ? { 'line-dasharray': [0.6, 0.4] } : {}),
+        'line-color': cases[cls],
+        'line-width': casing(W[cls]),
+        // El borde aparece poco a poco al acercarse, no de golpe
+        'line-opacity': tunnel ? 0.35 : lin(minz[cls], 0, minz[cls] + 1.5, 1),
       },
     });
   }
@@ -104,11 +113,11 @@ function roadLayers(kind) {
       'source-layer': 'transportation',
       minzoom: minz[cls],
       filter: ['all', roadClass[cls], brunnel(kind)],
-      layout: { 'line-cap': kind === 'tunnel' ? 'butt' : 'round', 'line-join': 'round' },
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': fills[cls],
         'line-width': W[cls],
-        ...(kind === 'tunnel' ? { 'line-opacity': 0.55 } : {}),
+        ...(tunnel ? { 'line-opacity': 0.5 } : {}),
       },
     });
   }

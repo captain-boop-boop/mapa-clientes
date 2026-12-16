@@ -1,6 +1,6 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-12-dbfd711b';
+const VERSION = '2026-12-16-501789c9';
 const APP_FILES = [
   "./",
   "css/app.css",
