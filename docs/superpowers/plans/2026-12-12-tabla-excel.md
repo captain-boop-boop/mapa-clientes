@@ -181,7 +181,7 @@
 
 **Files:** Create `js/views/alphaIndex.js` (abecedario); Modify `js/views/listView.js`, `js/views/common.js` o donde estén las pestañas, `css/app.css`; Test: `tests/unit.test.mjs` (agrupado), `tests/e2e.py` (escenario `lista-letras`)
 **Interfaces:** `letterOf(nombre) => 'Otros' | 'A'…'Z' | 'Ñ'` (sin tildes: Á→A; número o símbolo → Otros) y `groupByLetter(clients) => [{ letra, clientes }]` con «Otros» primero.
-- Solo con el orden «De la A a la Z»: cabecera fina (≈ un tercio de la altura de una fila) por letra.
+- **(20:20)** Se quita el botón de orden «De la A a la Z» (no hace nada a la vista): la lista va siempre de la A a la Z. Cabecera fina (≈ un tercio de la altura de una fila) por letra.
 - Abecedario a la izquierda, aparece al desplazar la lista y se esconde al rato; al pasar el dedo o el ratón por encima salta a la letra y la letra bajo el dedo crece (efecto lupa) con una burbuja grande; respeta `prefers-reduced-motion`.
 - Pestañas: «Más» solo icono (⋯) con `aria-label="Más"`; la pestaña elegida con sombra (levantada). En el ordenador se quita el título «Clientes» de debajo de las pestañas.
 - [ ] Tests de `letterOf`/`groupByLetter` (Ácaro→A, 3GH→Otros, Ñu→Ñ, orden con Otros primero); e2e con capturas en móvil y ordenador.
