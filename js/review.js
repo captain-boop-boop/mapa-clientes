@@ -77,7 +77,7 @@ export function reviewItems(c) {
 /**
  * Qué hacer al decidir lo pendiente de un cliente (lo usa store.resolveReview).
  * choice: 'excel' («Con el nuevo», lo del Excel) | 'mio' («Con el antiguo», lo de la app).
- * fields: solo esos datos (por defecto todos, también la posición).
+ * fields: solo esos datos (por defecto todos, también la posición; 'coords' es la posición).
  * @returns {{ changes: {field, despues}[], coords, borrarNotas: string[], revisar }}
  *   changes y coords para applyChanges; borrarNotas: notas del móvil que hay que borrar;
  *   revisar: lo que queda pendiente (o null).
@@ -97,9 +97,10 @@ export function decideReview(c, choice, fields = null) {
     }
   }
   const pendingCoords = (c && c.revisar && c.revisar.coords) || null;
-  const coords = !fields && choice === 'excel' ? pendingCoords : null;
+  const coordsPicked = !fields || fields.includes('coords');
+  const coords = coordsPicked && choice === 'excel' ? pendingCoords : null;
   const rest = all.filter((x) => !pick(x));
-  const keepCoords = fields ? pendingCoords : null;
+  const keepCoords = coordsPicked ? null : pendingCoords;
   const revisar = rest.length || keepCoords ? { ...c.revisar, cambios: rest, coords: keepCoords } : null;
   return { changes, coords, borrarNotas, revisar };
 }

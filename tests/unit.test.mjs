@@ -1553,3 +1553,32 @@ test('T4 revisión 4: volver atrás con la hora atrasada: las notas recuperadas 
   assert.deepEqual(vivas(mergeClients(r, pc).clients), ['a']);
   assert.deepEqual(vivas(mergeClients(pc, r).clients), ['a']);
 });
+
+test('T4b: Por revisar: la posición en el mapa se decide aparte de los datos (fields con «coords»)', () => {
+  // Lo aplazado con la pantalla de antes: un teléfono sin aplicar y una posición nueva
+  const c = {
+    ...newClient({ nombre: 'Bar', telefono: '600000001' }, '2026-12-01T00:00:00.000Z'),
+    revisar: { fecha: '2026-12-02T00:00:00.000Z', cambios: [{ field: 'telefono', label: 'Teléfono', despues: '600000002' }], coords: { lat: 40.3, lng: -3.7 } },
+  };
+  // Solo la posición, con lo del Excel: se mueve y el teléfono sigue pendiente
+  const pos = decideReview(c, 'excel', ['coords']);
+  assert.deepEqual(pos.changes, []);
+  assert.deepEqual(pos.coords, { lat: 40.3, lng: -3.7 });
+  assert.equal(pos.revisar.coords, null);
+  assert.equal(pos.revisar.cambios.length, 1);
+  // Solo la posición, con lo de la app: no se mueve y deja de estar pendiente
+  const mia = decideReview(c, 'mio', ['coords']);
+  assert.equal(mia.coords, null);
+  assert.equal(mia.revisar.coords, null);
+  assert.equal(mia.revisar.cambios.length, 1);
+  // Solo el teléfono: la posición sigue pendiente (como antes)
+  const tel = decideReview(c, 'excel', ['telefono']);
+  assert.deepEqual(tel.changes, [{ field: 'telefono', despues: '600000002' }]);
+  assert.equal(tel.coords, null);
+  assert.deepEqual(tel.revisar.coords, { lat: 40.3, lng: -3.7 });
+  assert.equal(tel.revisar.cambios.length, 0);
+  // Todo (sin fields): como antes
+  const todo = decideReview(c, 'excel');
+  assert.deepEqual(todo.coords, { lat: 40.3, lng: -3.7 });
+  assert.equal(todo.revisar, null);
+});

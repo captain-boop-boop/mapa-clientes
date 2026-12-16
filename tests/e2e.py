@@ -297,6 +297,7 @@ def make_excel(path, rows):
     wb.save(path)
 
 
+# Almacén Perdido: ni su calle ni su pueblo existen (el buscador prueba también el pueblo solo)
 EXCEL_V1 = [
     ['LISTADO DE CLIENTES'],
     [],
@@ -308,7 +309,7 @@ EXCEL_V1 = [
     ['C005', 'Seguros Lozano', 'Pilar', '916904405', 'Calle de Leganés 18', 28945, 'Fuenlabrada', '', 'Sur'],
     ['C006', 'Farmacia Plaza', 'Elena', '918892011', 'Plaza de Cervantes 4', 28801, 'Alcalá de Henares', '', 'Este'],
     ['C007', 'Kiosco Sin Número', 'Pepe', '', 'Calle Larga', '', 'Parla', '', 'Sur'],
-    ['C008', 'Almacén Perdido', 'Ana', '', 'Calle Noexiste 99', '', 'Pinto', '', 'Sur'],
+    ['C008', 'Almacén Perdido', 'Ana', '', 'Calle Noexiste 99', '', 'Villanoexiste', '', 'Sur'],
 ]
 
 EXCEL_V2 = [
@@ -319,9 +320,16 @@ EXCEL_V2 = [
     ['C005', 'Seguros Lozano', 'Pilar', '916904405', 'Calle de Leganés 18', 28945, 'Fuenlabrada', '', 'Sur'],
     ['C006', 'Farmacia Plaza', 'Elena', '918892011', 'Plaza de Cervantes 4', 28801, 'Alcalá de Henares', '', 'Este'],
     ['C007', 'Kiosco Sin Número', 'Pepe', '', 'Calle Larga', '', 'Parla', '', 'Sur'],
-    ['C008', 'Almacén Perdido', 'Ana', '', 'Calle Noexiste 99', '', 'Pinto', '', 'Sur'],
+    ['C008', 'Almacén Perdido', 'Ana', '', 'Calle Noexiste 99', '', 'Villanoexiste', '', 'Sur'],
     ['C009', 'Distribuciones Valdemoro', 'Raúl', '918951026', 'Plaza de la Constitución 2', 28340, 'Valdemoro', '', 'Sur'],
 ]
+
+FRASE_PARADA = 'No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.'
+
+
+def app_version():
+    src = open(os.path.join(ROOT, 'js', 'version.js'), encoding='utf-8').read()
+    return re.search(r"VERSION = '([^']+)'", src).group(1)
 
 
 def scenario_empty(pw):
@@ -351,8 +359,37 @@ def do_import(app, xlsx):
     app.page.wait_for_timeout(800)
 
 
+def toast_text(app):
+    t = app.page.locator('#toast-root .toast')
+    return t.first.inner_text() if t.count() else ''
+
+
+def by_code(st, code):
+    return next(c for c in st['clients'].values() if c.get('codigo') == code)
+
+
+def wait_geocoding(app):
+    # Nominatim tiene 1,1 s de espera entre búsquedas
+    for _ in range(80):
+        if not [c for c in app.state()['clients'].values() if c['geo'] == 'pendiente']:
+            break
+        app.page.wait_for_timeout(500)
+    app.page.wait_for_timeout(600)
+
+
+def pc_with_v1(pw, name):
+    """Ordenador con el Excel V1 ya subido."""
+    x1 = os.path.join(OUT, name + '_v1.xlsx')
+    make_excel(x1, EXCEL_V1)
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open()
+    do_import(app, x1)
+    check(len(app.state()['clients']) == 8, 'parte de los 8 clientes del Excel')
+    return app
+
+
 def scenario_import(pw):
-    print('Escenario: importar Excel, geocodificar, reimportar')
+    print('Escenario: subir el Excel sin comprobar columnas, ubicar y volver a subirlo')
     x1 = os.path.join(OUT, 'clientes_v1.xlsx')
     x2 = os.path.join(OUT, 'clientes_v2.xlsx')
     make_excel(x1, EXCEL_V1)
@@ -365,23 +402,22 @@ def scenario_import(pw):
     m.close()
     app = App(pw, width=1366, height=820, mobile=False)
     app.open()
+    app.page.goto(BASE + '#/importar')
+    app.page.wait_for_selector('text=Elegir el archivo Excel')
+    app.shot('10-importar-elegir')
     do_import(app, x1)
-    app.shot('10-importar-columnas')
-    sel = app.page.locator('#map-nombre')
-    check(sel.input_value() == '1', 'detecta la columna Cliente como nombre')
-    check(app.page.locator('#map-poblacion').input_value() == '6', 'detecta Población')
-    app.click_text('Continuar')
-    app.shot('11-importar-listo')
-    check(app.page.get_by_text('8 clientes listos').count() > 0, 'cuenta 8 clientes')
-    app.click_text('Añadir los clientes')
-    # Espera a que termine de ubicar (Nominatim tiene 1,1 s de espera)
-    for _ in range(80):
-        st = app.state()
-        pend = [c for c in st['clients'].values() if c['geo'] == 'pendiente']
-        if not pend:
-            break
-        app.page.wait_for_timeout(500)
-    app.page.wait_for_timeout(600)
+    # Nunca la pantalla de columnas: se sube directamente
+    check(app.page.locator('#map-nombre').count() == 0 and 'Comprueba que cada dato' not in app.page.inner_text('body'), 'no sale la pantalla de comprobar columnas')
+    check(toast_text(app).startswith('Excel cargado: 8 nuevos'), 'resumen corto al terminar: ' + toast_text(app))
+    check('#/mapa' in app.page.url, 'vuelve a los clientes')
+    app.shot('11-importado')
+    st = app.state()
+    check(len(st['clients']) == 8, 'añade los 8 clientes')
+    check(by_code(st, 'C001')['nombre'] == 'Gestoría Ruiz' and by_code(st, 'C001')['poblacion'] == 'Getafe', 'reconoce Cliente y Población solas')
+    check([c['title'] for c in st['hoja']['cols']] == ['Cód.', 'Cliente', 'Persona de contacto', 'Teléfono', 'Dirección', 'C.P.', 'Población', 'Observaciones', 'Zona'], 'guarda la hoja con sus columnas en su orden')
+    check(st['meta']['importSheet'] == 'Clientes', 'apunta la hoja del Excel que usó')
+    check(not st['avisos'], 'una subida sin problemas no deja informe')
+    wait_geocoding(app)
     st = app.state()
     geos = sorted(c['geo'] for c in st['clients'].values())
     print('   calidades:', geos)
@@ -392,8 +428,7 @@ def scenario_import(pw):
     check(blocked == 'bloqueado', 'el código de CartoCiudad corre aislado: no puede abrir los datos de la app')
     check('pueblo' in geos and 'fallo' in geos, 'uno en el pueblo y uno no encontrado')
     app.shot('12-mapa-con-clientes')
-    # Reimportar
-    # Simula que el padre añade una nota y corrige el teléfono de Pepe a mano
+    # Volver a subir: el padre añade una nota y corrige el teléfono de Gestoría Ruiz en la app
     app.page.evaluate("""() => {
       const s = window.__app.store;
       const c = Object.values(s.state.clients).find(x => x.codigo === 'C001');
@@ -401,55 +436,25 @@ def scenario_import(pw):
       s.updateClient(c.id, {telefono: '600111222'});
     }""")
     do_import(app, x2)
-    app.shot('13-reimportar-cambios')
-    body = app.page.inner_text('#panel')
-    check('cliente nuevo' in body, 'detecta 1 cliente nuevo')
-    check('clientes con datos cambiados' in body, 'detecta clientes cambiados')
-    check('ya no está en el Excel' in body, 'detecta 1 desaparecido')
-    check(app.page.locator('.diff-item.chg').count() == 2, 'dos clientes cambiados, cada uno con su elección')
-    app.page.screenshot(path=os.path.join(OUT, '13b-reimportar-completo.png'), full_page=True)
-    # La Panadería (dirección nueva) se deja para más tarde; la Ferretería usa el Excel (por defecto)
-    pan = app.page.locator('.diff-item.chg', has_text='Clínica Dental Alcorcón')
-    pan.get_by_role('button', name='Decidir más tarde').click()
-    check(pan.get_by_role('button', name='Decidir más tarde').get_attribute('aria-pressed') == 'true', 'se puede elegir Decidir más tarde')
-    app.click_text('Aplicar los cambios')
-    app.page.wait_for_timeout(300)
-    check('¿Aplicar los cambios del Excel?' in app.page.inner_text('#modal-root'), 'pregunta antes de aplicar el Excel, con resumen')
-    app.shot('13c-confirmar-excel')
-    app.page.locator('.modal .btn-primary').click()
-    app.page.wait_for_timeout(1500)
-    check('#/revisar' in app.page.url, 'tras cargar, abre Por revisar si quedó algo pendiente')
-    app.shot('14-por-revisar')
+    # Lo que solo cambió en el Excel entra sin preguntar; el que falta se queda sin decirle nada
+    check(toast_text(app) == 'Excel cargado: 1 nuevo, 2 cambiados', 'resumen corto: ' + toast_text(app))
+    check('#/mapa' in app.page.url and 'avisa a Samuel' not in app.page.inner_text('#panel'), 'sin preguntas ni avisos para su padre')
+    app.shot('13-reimportado')
     st = app.state()
-    c1 = [c for c in st['clients'].values() if c['codigo'] == 'C001'][0]
+    c1 = by_code(st, 'C001')
     check(c1['telefono'] == '600111222', 'respeta el teléfono corregido a mano')
     check(len(c1['notas']) == 1, 'mantiene la nota')
-    c2 = [c for c in st['clients'].values() if c['codigo'] == 'C002'][0]
-    check(c2['telefono'] == '916953299', 'aplica el teléfono cambiado en el Excel')
-    c3 = [c for c in st['clients'].values() if c['codigo'] == 'C003'][0]
-    check(c3['direccion'] == 'Calle Mayor 14' and c3.get('revisar'), 'el aplazado no cambia y queda por revisar')
-    c4 = [c for c in st['clients'].values() if c['codigo'] == 'C004'][0]
-    check(not c4.get('borrado'), 'el desaparecido se mantiene por defecto')
-    check(any(c['codigo'] == 'C009' for c in st['clients'].values()), 'añade el nuevo')
-    # Decidir desde Por revisar, con confirmación y Deshacer
-    check(app.page.locator('.review-card').count() == 1, 'Por revisar muestra el cliente aplazado')
-    app.page.locator('.review-card').get_by_role('button', name='Usar lo del Excel').click()
-    app.page.wait_for_timeout(300)
-    check('¿Usar lo del Excel en Clínica Dental Alcorcón?' in app.page.inner_text('#modal-root'), 'pregunta antes de decidir')
-    app.page.locator('.modal .btn-primary').click()
-    app.page.wait_for_timeout(500)
-    c3 = [c for c in app.state()['clients'].values() if c['codigo'] == 'C003'][0]
-    check(c3['direccion'] == 'Calle Mayor 30' and not c3.get('revisar'), 'al elegir el Excel se aplica la dirección nueva')
-    app.page.locator('.toast button', has_text='Deshacer').click()
-    app.page.wait_for_timeout(400)
-    c3 = [c for c in app.state()['clients'].values() if c['codigo'] == 'C003'][0]
-    check(c3['direccion'] == 'Calle Mayor 14' and c3.get('revisar'), 'Deshacer lo devuelve a Por revisar')
-    app.page.goto(BASE + '#/clientes')
-    app.page.wait_for_timeout(400)
-    check(app.page.get_by_text('Por revisar (1)').count() == 1, 'en Clientes se ve Por revisar con el número')
-    app.shot('15-clientes-por-revisar')
-    # Tabla tipo Excel definitivo con las columnas del Excel del padre
-    app.page.get_by_role('button', name='Tabla').click()
+    check(by_code(st, 'C002')['telefono'] == '916953299', 'aplica el teléfono cambiado en el Excel')
+    check(by_code(st, 'C003')['direccion'] == 'Calle Mayor 30', 'aplica la dirección cambiada en el Excel')
+    check(not by_code(st, 'C004').get('borrado'), 'el que falta en el Excel se queda')
+    check(any(c.get('codigo') == 'C009' for c in st['clients'].values()), 'añade el nuevo')
+    check(not any(c.get('revisar') for c in st['clients'].values()), 'nada por revisar')
+    av = st['avisos'][-1]
+    check(av['tipo'] == 'subida-informe' and av['aparato'] == 'ordenador', 'queda un informe para Samuel (no es un error)')
+    check([f['nombre'] for f in av['detalles']['faltan']] == ['Constructora Móstoles Sur'], 'el informe apunta el cliente que falta')
+    check(av['detalles']['archivo'] == 'clientes_v2.xlsx' and av['detalles']['version'] == app_version(), 'el informe lleva el archivo y la versión de la app')
+    # Tabla tipo Excel con las columnas del Excel del padre
+    app.page.goto(BASE + '#/tabla')
     app.page.wait_for_timeout(500)
     ths = app.page.locator('table.grid-table thead th').all_inner_texts()
     check(ths[:9] == ['Cód.', 'Cliente', 'Persona de contacto', 'Teléfono', 'Dirección', 'C.P.', 'Población', 'Observaciones', 'Zona'], 'la tabla tiene las columnas del Excel en su orden')
@@ -458,6 +463,175 @@ def scenario_import(pw):
     app.page.locator('table.grid-table tbody tr').first.click()
     app.page.wait_for_timeout(400)
     check('#/cliente/' in app.page.url, 'tocar una fila abre la ficha')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+def scenario_upload_stop(pw):
+    print('Escenario: subir un Excel sin columna del nombre, y un fallo inesperado')
+    app = pc_with_v1(pw, 'parada')
+    wait_geocoding(app)  # que nada cambie solo mientras tanto
+    before = app.state()
+    bad = os.path.join(OUT, 'sin_nombre.xlsx')
+    make_excel(bad, [
+        ['Teléfono', 'Dirección', 'Población'],
+        ['916000001', 'Calle Uno 1', 'Getafe'],
+        ['916000002', 'Calle Dos 2', 'Leganés'],
+        ['916000003', 'Calle Tres 3', 'Parla'],
+    ])
+    do_import(app, bad)
+    panel = app.page.inner_text('#panel')
+    check(FRASE_PARADA in panel, 'le sale la frase sencilla: ' + FRASE_PARADA)
+    check('Comprueba que cada dato' not in panel and app.page.locator('select').count() == 0, 'sin pantalla de columnas')
+    app.shot('17-subida-parada')
+    st = app.state()
+    check(json.dumps(st['clients'], sort_keys=True) == json.dumps(before['clients'], sort_keys=True), 'no se aplica nada')
+    check(json.dumps(st['hoja'], sort_keys=True) == json.dumps(before['hoja'], sort_keys=True), 'la hoja tampoco cambia')
+    av = st['avisos'][-1]
+    check(av['tipo'] == 'subida-parada' and av['aparato'] == 'ordenador', 'queda el informe de subida parada')
+    check(av['detalles']['problema']['motivo'] == 'sin-nombre', 'el informe dice que falta la columna del nombre')
+    check(av['detalles']['titulos'] == ['Teléfono', 'Dirección', 'Población'], 'el informe lleva los títulos leídos')
+    check(av['detalles']['archivo'] == 'sin_nombre.xlsx' and av['detalles']['version'] == app_version(), 'con el archivo y la versión de la app')
+    # Un fallo que nadie esperaba (no se puede leer el archivo del disco): lo mismo, con la pila
+    app.page.evaluate("() => { Blob.prototype.arrayBuffer = () => Promise.reject(new Error('disco roto')); }")
+    with app.page.expect_file_chooser() as fc:
+        app.click_text('Elegir otro archivo')
+    fc.value.set_files(os.path.join(OUT, 'parada_v1.xlsx'))
+    app.page.wait_for_timeout(800)
+    panel = app.page.inner_text('#panel')
+    check(FRASE_PARADA in panel and 'disco roto' not in panel, 'un fallo inesperado: la misma frase, sin el error a la vista')
+    st = app.state()
+    av = st['avisos'][-1]
+    check(av['tipo'] == 'subida-parada' and 'disco roto' in av['detalles']['error'] and av['detalles']['aplicado'] is False, 'el informe lleva el error y que no se aplicó nada')
+    check(json.dumps(st['clients'], sort_keys=True) == json.dumps(before['clients'], sort_keys=True), 'los clientes siguen como estaban')
+    app.click_text('Entendido')
+    app.page.wait_for_timeout(400)
+    check('#/mapa' in app.page.url, '«Entendido» vuelve a los clientes')
+    # Un fallo después de aplicar (la pantalla de después no puede avisar): la misma frase, y el
+    # informe dice que sí se aplicó
+    app.page.reload()  # sin el fallo de antes
+    app.page.wait_for_selector('#tabs .tab', state='attached')
+    app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
+    nuevo = os.path.join(OUT, 'parada_nuevo.xlsx')
+    make_excel(nuevo, EXCEL_V1[2:] + [['C012', 'Óptica Sur', 'Rafa', '916123123', 'Calle Mayor 2', 28901, 'Getafe', '', 'Sur']])
+    app.page.evaluate("""() => { const orig = document.getElementById.bind(document);
+      document.getElementById = (id) => (id === 'toast-root' ? null : orig(id)); }""")
+    do_import(app, nuevo)
+    check(FRASE_PARADA in app.page.inner_text('#panel'), 'un fallo después de aplicar: la misma frase')
+    st = app.state()
+    av = st['avisos'][-1]
+    check(av['tipo'] == 'subida-fallo-pantalla' and av['detalles']['aplicado'] is True and av['detalles']['fase'] == 'pantalla', 'el informe dice que se aplicó y dónde falló')
+    check(any(c['nombre'] == 'Óptica Sur' for c in st['clients'].values()), 'lo subido se queda')
+    errs = [e for e in app.errors if 'disco roto' not in e and "reading 'firstChild'" not in e]  # los fallos provocados
+    check(not errs, 'sin otros errores en consola: ' + '; '.join(errs))
+    app.close()
+
+
+def scenario_upload_pause(pw):
+    print('Escenario: subir un Excel con una fila sin nombre')
+    app = pc_with_v1(pw, 'pausa')
+    x = os.path.join(OUT, 'fila_sin_nombre.xlsx')
+    make_excel(x, EXCEL_V1[2:] + [
+        ['C010', '', 'Marta', '916777888', 'Calle Real 5', 28901, 'Getafe', 'Llamar antes', 'Sur'],
+        ['C011', 'Papelería Nueva', 'Iván', '916555444', 'Calle Toledo 3', 28901, 'Getafe', '', 'Sur'],
+    ])
+    do_import(app, x)
+    panel = app.page.inner_text('#panel')
+    check('1 fila se ha quedado en pausa: avisa a Samuel.' in panel, 'le sale que 1 fila se ha quedado en pausa')
+    check('Excel cargado: 1 nuevo' in panel, 'y el resumen de lo que sí se ha subido')
+    app.shot('18-filas-en-pausa')
+    st = app.state()
+    check(any(c['nombre'] == 'Papelería Nueva' for c in st['clients'].values()), 'el resto se sube')
+    check(not any(c.get('codigo') == 'C010' for c in st['clients'].values()), 'la fila sin nombre no se sube')
+    av = st['avisos'][-1]
+    check(av['tipo'] == 'subida-filas-en-pausa', 'queda el informe de filas en pausa')
+    p = av['detalles']['pausadas'][0]
+    vals = {v['columna']: v['valor'] for v in p['valores']}
+    check(p['motivo'] == 'sin-nombre' and vals.get('Teléfono') == '916777888' and vals.get('Observaciones') == 'Llamar antes', 'con todos los valores de esa fila')
+    app.click_text('Entendido')
+    app.page.wait_for_timeout(400)
+    check('#/mapa' in app.page.url, '«Entendido» vuelve a los clientes')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+def scenario_upload_conflict(pw):
+    print('Escenario: subir un Excel con datos cambiados también en la app')
+    app = pc_with_v1(pw, 'choque')
+    # En la app se cambian dos teléfonos...
+    app.page.evaluate("""() => {
+      const s = window.__app.store;
+      const by = (code) => Object.values(s.state.clients).find(x => x.codigo === code);
+      s.updateClient(by('C002').id, {telefono: '600000002'});
+      s.updateClient(by('C005').id, {telefono: '600000005'});
+    }""")
+    # ... y en su Excel también, con otros valores
+    x = os.path.join(OUT, 'choque_v2.xlsx')
+    rows = [list(r) for r in EXCEL_V1]
+    rows[4][3] = '916953299'   # C002
+    rows[7][3] = '916904499'   # C005
+    make_excel(x, rows)
+    do_import(app, x)
+    today = time.strftime('%d/%m/%Y')
+    panel = app.page.inner_text('#panel')
+    check('¿Con cuál me quedo?' in panel and 'avisa a Samuel' not in panel, 'al terminar pregunta con cuál se queda')
+    cards = app.page.locator('.conflict-card')
+    check(cards.count() == 2, 'una tarjeta por cada dato')
+    gil = app.page.locator('.conflict-card', has_text='Asesoría Gil Hermanos')
+    t = gil.inner_text()
+    check('Av. Juan Carlos I 8, Leganés' in t, 'con la dirección del cliente')
+    check(gil.locator('.col .t').inner_text() == 'Teléfono', 'y el título de la columna como en su Excel')
+    check(gil.locator('.val.nuevo .v').inner_text() == '916953299' and gil.locator('.val.antiguo .v').inner_text() == '600000002', 'Nuevo: lo del Excel; Antiguo: lo de la app')
+    check(('Cambiado en la app el ' + today) in gil.locator('.val.antiguo').inner_text(), 'con la fecha en que se cambió en la app')
+    check(app.state()['avisos'][-1]['tipo'] == 'subida-informe' and len(app.state()['avisos'][-1]['detalles']['choques']) == 2, 'los choques quedan en el informe')
+    app.shot('19-choques')
+    # «Con el antiguo»: vuelve lo de la app; «Deshacer» lo devuelve; se vuelve a elegir
+    gil.get_by_role('button', name='Con el antiguo').click()
+    app.page.wait_for_timeout(300)
+    c2 = by_code(app.state(), 'C002')
+    check(c2['telefono'] == '600000002' and not c2.get('revisar'), '«Con el antiguo» deja lo que había en la app')
+    check('Me quedo con el antiguo: 600000002' in gil.inner_text(), 'la tarjeta dice con cuál se queda')
+    gil.get_by_role('button', name='Deshacer').click()
+    app.page.wait_for_timeout(300)
+    check(by_code(app.state(), 'C002')['telefono'] == '916953299' and gil.get_by_role('button', name='Con el antiguo').count() == 1, '«Deshacer» vuelve a preguntar')
+    gil.get_by_role('button', name='Con el antiguo').click()
+    app.page.wait_for_timeout(300)
+    check(by_code(app.state(), 'C002')['telefono'] == '600000002', 'se vuelve a elegir el antiguo')
+    # «Decidir más tarde»: se queda lo del Excel y va a «Por revisar»
+    loz = app.page.locator('.conflict-card', has_text='Seguros Lozano')
+    loz.get_by_role('button', name='Decidir más tarde').click()
+    app.page.wait_for_timeout(300)
+    check('Por revisar' in loz.inner_text(), 'la tarjeta dice que queda en Por revisar')
+    c5 = by_code(app.state(), 'C005')
+    check(c5['telefono'] == '916904499' and c5.get('revisar'), 'queda lo del Excel, pendiente de revisar')
+    app.shot('20-choques-decididos')
+    app.click_text('Terminar')
+    app.page.wait_for_timeout(500)
+    check('#/mapa' in app.page.url, '«Terminar» vuelve a los clientes')
+    check(app.page.get_by_text('Por revisar (1)').count() == 1, 'en Clientes se ve Por revisar con el número')
+    # Por revisar: Nuevo y Antiguo distintos (no el mismo valor dos veces)
+    app.page.goto(BASE + '#/revisar')
+    app.page.wait_for_timeout(400)
+    card = app.page.locator('.conflict-card')
+    check(card.count() == 1 and 'Seguros Lozano' in card.inner_text(), 'Por revisar muestra el que dejó para más tarde')
+    check(card.locator('.val.nuevo .v').inner_text() == '916904499' and card.locator('.val.antiguo .v').inner_text() == '600000005', 'Por revisar: Nuevo y Antiguo de verdad')
+    check(card.get_by_role('button', name='Decidir más tarde').count() == 1, 'con los mismos tres botones')
+    app.shot('21-por-revisar')
+    card.get_by_role('button', name='Con el antiguo').click()
+    app.page.wait_for_timeout(300)
+    check(by_code(app.state(), 'C005')['telefono'] == '600000005', 'desde Por revisar, «Con el antiguo» deja lo de la app')
+    card.get_by_role('button', name='Deshacer').click()
+    app.page.wait_for_timeout(300)
+    card.get_by_role('button', name='Con el nuevo').click()
+    app.page.wait_for_timeout(300)
+    c5 = by_code(app.state(), 'C005')
+    check(c5['telefono'] == '916904499' and not c5.get('revisar'), '«Con el nuevo» deja lo del Excel y ya no queda nada')
+    app.shot('22-por-revisar-decidido')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(300)
+    app.page.goto(BASE + '#/revisar')
+    app.page.wait_for_timeout(400)
+    check('No hay nada por revisar' in app.page.inner_text('#panel'), 'Por revisar queda vacío')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
@@ -1189,6 +1363,9 @@ SCENARIOS = {
     'extra': scenario_extra,
     'empty': scenario_empty,
     'import': scenario_import,
+    'subir-parada': scenario_upload_stop,
+    'subir-pausa': scenario_upload_pause,
+    'subir-choque': scenario_upload_conflict,
     'map': scenario_map_and_client,
     'route': scenario_route,
     'backup': scenario_backup,
