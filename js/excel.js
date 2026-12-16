@@ -5,6 +5,8 @@ import {
   FIELDS, cleanText, keepCell, cleanCP, cleanPhone, parseCoord, norm, activeNotes,
   lastVisit, formatDateLong, hasLocation,
 } from './model.js';
+import { cellValue, notesColumn } from './sheet.js';
+import { joinNotes } from './notesColumn.js';
 
 // Campos que se pueden asignar a una columna al importar.
 export const IMPORT_FIELDS = [
@@ -280,28 +282,66 @@ export function sheetColumns(clients, layout = null) {
 
 const UNNAMED = /^Columna [A-Z]+$/;
 
+// Las visitas no salen en el Excel. «Mis notas» y «Última visita» solo se siguen reconociendo
+// (isAppOnlyHeader) al importar un Excel antiguo; ya no se escriben.
 export const APP_COLUMNS = [
   { key: 'notas', label: 'Mis notas', get: (c) => activeNotes(c).map((n) => `${formatDateLong(n.fecha)}: ${n.texto}`).join('\n') },
   { key: 'visita', label: 'Última visita', get: (c) => { const lv = lastVisit(c); return lv ? formatDateLong(lv) : ''; } },
-  { key: 'lat', label: 'Latitud', get: (c) => (hasLocation(c) ? Number(c.lat.toFixed(6)) : '') },
-  { key: 'lng', label: 'Longitud', get: (c) => (hasLocation(c) ? Number(c.lng.toFixed(6)) : '') },
-  { key: 'id', label: 'ID de la app', get: (c) => c.id },
 ];
 
-export function buildSheetRows(clients, layout = null) {
-  const cols = [...sheetColumns(clients, layout), ...APP_COLUMNS];
-  const labels = [];
-  for (const col of cols) {
-    let l = col.label;
-    while (labels.includes(l)) l += ' ';
-    labels.push(l);
+// Columnas escondidas que la app necesita para reconocer cada fila y su sitio en el mapa
+const HIDDEN_COLUMNS = [
+  { label: 'Latitud', get: (c) => (hasLocation(c) ? Number(c.lat.toFixed(6)) : '') },
+  { label: 'Longitud', get: (c) => (hasLocation(c) ? Number(c.lng.toFixed(6)) : '') },
+  { label: 'ID de la app', get: (c) => c.id },
+];
+
+// La hoja de quien nunca cargó un Excel: las columnas de siempre y las propias que haya
+function defaultSheet(clients) {
+  const cols = Object.entries(EXPORT_HEADERS).map(([k, label]) => ({ id: k, title: k === 'observaciones' ? 'Notas' : label, key: k }));
+  const seen = new Set();
+  for (const c of clients) for (const k of Object.keys(c.extra || {})) {
+    if (seen.has(k)) continue;
+    seen.add(k);
+    cols.push({ id: k, title: UNNAMED.test(k) ? '' : k, key: 'extra:' + k });
   }
+  return { cols, topRows: 0, widths: [], mod: '' };
+}
+
+// Orden de las filas: por el número de su primera columna sin título si lo hay; si no, por alta
+function orderClients(clients, hoja) {
+  const numCol = hoja.cols.find((col) => !col.title && col.key.startsWith('extra:'));
+  const numOf = (c) => {
+    if (!numCol) return null;
+    const t = String(cellValue(c, numCol)).trim();
+    return /^\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+  };
+  const created = (c) => String(c.creado || '');
+  return clients.filter((c) => !c.borrado).map((c) => ({ c, n: numOf(c) })).sort((a, b) => {
+    if (a.n !== null && b.n !== null && a.n !== b.n) return a.n - b.n;
+    if ((a.n === null) !== (b.n === null)) return a.n === null ? 1 : -1;
+    return created(a.c) < created(b.c) ? -1 : created(a.c) > created(b.c) ? 1 : (a.c.id < b.c.id ? -1 : a.c.id > b.c.id ? 1 : 0);
+  }).map((x) => x.c);
+}
+
+// Lo que se escribe en cada celda visible de un cliente
+function visibleValues(c, hoja) {
+  const notes = notesColumn(hoja);
+  return hoja.cols.map((col) => {
+    const v = cellValue(c, col);
+    if (col === notes) return joinNotes(v, c.notas);
+    return col.key.startsWith('extra:') && /^[1-9]\d{0,6}$/.test(v) ? Number(v) : v;
+  });
+}
+
+export function buildSheetRows(clients, hoja = null) {
+  const h = hoja || defaultSheet(clients);
+  const list = orderClients(clients, h);
   return {
-    headers: labels,
-    rows: clients.map((c) => cols.map((col) => {
-      const v = col.get(c);
-      return String(col.key).startsWith('extra:') && /^[1-9]\d{0,6}$/.test(v) ? Number(v) : v;
-    })),
+    headers: [...h.cols.map((col) => col.title), ...HIDDEN_COLUMNS.map((x) => x.label)],
+    visible: h.cols.length,
+    clients: list,
+    rows: list.map((c) => [...visibleValues(c, h), ...HIDDEN_COLUMNS.map((x) => x.get(c))]),
   };
 }
 
@@ -324,13 +364,28 @@ export function buildExportRows(clients) {
   });
 }
 
-export function exportWorkbook(clients, XLSX, layout = null) {
-  const { headers, rows } = buildSheetRows(clients, layout);
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-  ws['!cols'] = headers.map((h) => ({
-    wch: h === 'Mis notas' || h === 'Observaciones' ? 50 : h === 'Dirección' || h === 'Nombre' ? 32 : h === 'ID de la app' ? 38 : 16,
-  }));
+export function exportWorkbook(clients, XLSX, hoja = null, now = new Date().toISOString(), sheetName = null) {
+  const h = hoja || defaultSheet(clients);
+  const { headers, rows, visible, clients: list } = buildSheetRows(clients, h);
+  const top = h.topRows || 0;
+  const aoa = [...Array.from({ length: top }, () => []), headers, ...rows];
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const width = headers.length;
+  // Sin esto las filas vacías de arriba se perderían y la cabecera subiría al principio
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: width - 1 } });
+  ws['!cols'] = headers.map((t, i) => {
+    if (i >= visible) return { wch: i === width - 1 ? 38 : 12, hidden: true };
+    const w = (h.widths || [])[i];
+    if (w && typeof w === 'object') return w;
+    return { wch: w || (h.cols[i].key === 'observaciones' ? 50 : 16) };
+  });
+  ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: top, c: 0 }, e: { r: aoa.length - 1, c: width - 1 } }) };
+  // Hoja muy escondida: cómo estaba cada fila al salir, para comparar al volver a subirlo
+  const base = [['mis-clientes-base', now], ['id', ...h.cols.map((col) => col.id)],
+    ...list.map((c, i) => [c.id, ...rows[i].slice(0, visible)])];
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Clientes');
+  XLSX.utils.book_append_sheet(wb, ws, sheetName || 'Hoja1');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(base), '_base');
+  wb.Workbook = { Sheets: [{ Hidden: 0 }, { Hidden: 2 }] };
   return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
 }

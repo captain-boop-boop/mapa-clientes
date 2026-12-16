@@ -272,11 +272,12 @@ test('Excel definitivo: mismas columnas y orden que el Excel del padre, y lo de 
   const layout = { headers: a.headers, mapping: a.mapping };
   const cols = sheetColumns(list, layout).map((c) => c.label);
   assert.deepEqual(cols, ['Zona', 'Cliente', 'Teléfono', 'Dirección', 'Población', 'Comercial']);
-  const { headers, rows } = buildSheetRows(list, layout);
-  assert.deepEqual(headers.slice(-5), ['Mis notas', 'Última visita', 'Latitud', 'Longitud', 'ID de la app']);
+  const hoja = sheetFromImport(a.headers, a.mapping, 0, [], '2026-01-01T00:00:00Z');
+  const { headers, rows } = buildSheetRows(list, hoja);
+  assert.deepEqual(headers.slice(-3), ['Latitud', 'Longitud', 'ID de la app']);
   assert.deepEqual(rows[0].slice(0, 6), ['Sur', 'Bar Pepe', '916000000', 'Calle Mayor 3', 'Getafe', 'Juan']);
   // Al volver a cargar ese Excel, se reconoce todo y no hay cambios
-  const buf = exportWorkbook(list, XLSX, layout);
+  const buf = exportWorkbook(list, XLSX, hoja);
   const s2 = readWorkbook(buf, XLSX);
   const a2 = analyzeSheet(s2[0]);
   const d2 = diffImport(clients, buildRecords(s2[0], a2, a2.mapping));
@@ -320,7 +321,7 @@ test('volver a cargar el Excel que saca la app no mete las notas como datos', ()
   let cl = imp([['Nombre', 'Teléfono', 'Población'], ['Bar', '600000001', 'Getafe']], {}, undefined, '2026-01-01T00:00:00.000Z').res.clients;
   const id = Object.keys(cl)[0];
   cl[id] = { ...cl[id], notas: [{ id: 'n1', fecha: '2026-02-01T10:00:00.000Z', texto: 'pedido jueves' }], visitas: [{ id: 'v1', fecha: '2026-02-02T10:00:00.000Z' }] };
-  const out = exportWorkbook(Object.values(cl), XLSX, { headers: ['Nombre', 'Teléfono', 'Población'], mapping: { nombre: 0, telefono: 1, poblacion: 2 } });
+  const out = exportWorkbook(Object.values(cl), XLSX, sheetFromImport(['Nombre', 'Teléfono', 'Población'], { nombre: 0, telefono: 1, poblacion: 2 }, 0, [], 'x'));
   const s = readWorkbook(new Uint8Array(out), XLSX)[0];
   const a = analyzeSheet(s);
   const diff = diffImport(cl, buildRecords(s, a, a.mapping));
@@ -654,4 +655,90 @@ test('splitNotes con prevBase: puntos suspensivos, dos puntos y espacio+punto vu
     assert.deepEqual(splitNotes(joinNotes(b, ns), ns, b), { base: b, borrar: [] });
     assert.deepEqual(splitNotes(joinNotes(b, ns.slice(0, 1)), ns.slice(0, 1), b), { base: b, borrar: [] });
   }
+});
+
+// ---------- Descargar el Excel con su forma ----------
+const LONG = 'Nada: pero creo que es perro de presa y mejor no entrar sin avisar al dueño antes';
+const TERR = [
+  [], [],
+  ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', LONG],
+  [2, 'Bar Luis', 'Calle Sol 4', 'Getafe', '28901', '916000002', '', '600000002', 'Abre tarde, llamar antes de ir porque cierra a mediodía y el dueño no siempre está'],
+  [1, 'Ferretería Ana', 'Calle Luna 7', 'Leganés', '28911', '916000001', '', '', 'Cliente de toda la vida, pide siempre lo mismo cada mes y no hace falta insistir'],
+  [3, 'Taller Paco', 'Av. Madrid 10', 'Fuenlabrada', '28940', '', '', '611111111', 'Mejor por la mañana, siempre pregunta por el encargado y paga al contado en el momento'],
+];
+
+function territorio() {
+  const ws0 = XLSX.utils.aoa_to_sheet(TERR);
+  ws0['!ref'] = 'A1:I6'; // como en su fichero: la hoja empieza en A1 con dos filas vacías
+  const wb0 = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb0, ws0, 'Hoja1');
+  const s = readWorkbook(XLSX.write(wb0, { bookType: 'xlsx', type: 'array' }), XLSX)[0];
+  const a = analyzeSheet(s);
+  const clients = applyImport({}, diffImport({}, buildRecords(s, a, a.mapping)), {}).clients;
+  const hoja = sheetFromImport(a.headers, a.mapping, a.headerIdx, [], '2026-12-01T00:00:00Z');
+  return { s, a, clients, hoja };
+}
+
+test('el Excel descargado conserva la forma del suyo: filas de arriba, columnas, orden y celdas', () => {
+  const { a, clients, hoja } = territorio();
+  assert.equal(hoja.topRows, 2);
+  const list = Object.values(clients);
+  const buf = exportWorkbook(list, XLSX, hoja, '2026-12-02T10:00:00Z', 'Territorio');
+  const wb = XLSX.read(buf, { type: 'array', cellStyles: true });
+  assert.equal(wb.SheetNames[0], 'Territorio');
+  const ws = wb.Sheets.Territorio;
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+  assert.ok(rows[0].every((v) => v === '') && rows[1].every((v) => v === ''));
+  assert.deepEqual(rows[2].slice(0, 9), ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', LONG]);
+  // por el número de la primera columna: 1, 2, 3
+  assert.deepEqual(rows.slice(3).map((r) => r[1]), ['Ferretería Ana', 'Bar Luis', 'Taller Paco']);
+  assert.deepEqual(rows.slice(3).map((r) => r[0]), [1, 2, 3]);
+  assert.deepEqual(rows[4].slice(0, 9), [2, 'Bar Luis', 'Calle Sol 4', 'Getafe', '28901', '916000002', '', '600000002', 'Abre tarde, llamar antes de ir porque cierra a mediodía y el dueño no siempre está']);
+  assert.equal(a.headers.length, 9);
+  // lo escondido, al final
+  assert.deepEqual(rows[2].slice(9), ['Latitud', 'Longitud', 'ID de la app']);
+  assert.deepEqual([9, 10, 11].map((i) => !!ws['!cols'][i].hidden), [true, true, true]);
+  assert.deepEqual([0, 1, 8].map((i) => !!ws['!cols'][i].hidden), [false, false, false]);
+  assert.equal(ws['!autofilter'].ref, 'A3:L6');
+  // no hay «Mis notas» ni «Última visita»
+  assert.ok(!rows[2].some((t) => ['Mis notas', 'Última visita'].includes(t)));
+});
+
+test('la hoja _base va muy escondida con una fila por cliente', () => {
+  const { clients, hoja } = territorio();
+  const buf = exportWorkbook(Object.values(clients), XLSX, hoja, '2026-12-02T10:00:00Z', 'Territorio');
+  const wb = XLSX.read(buf, { type: 'array' });
+  const i = wb.SheetNames.indexOf('_base');
+  assert.ok(i > 0);
+  assert.equal(wb.Workbook.Sheets[i].Hidden, 2);
+  assert.ok(!wb.Workbook.Sheets[0].Hidden);
+  const base = XLSX.utils.sheet_to_json(wb.Sheets._base, { header: 1, raw: true, defval: '' });
+  assert.deepEqual(base[0].slice(0, 2), ['mis-clientes-base', '2026-12-02T10:00:00Z']);
+  assert.deepEqual(base[1].slice(0, 1 + hoja.cols.length), ['id', ...hoja.cols.map((c) => c.id)]);
+  assert.equal(base.length, 2 + 3);
+  const luis = Object.values(clients).find((c) => c.nombre === 'Bar Luis');
+  const fila = base.find((r) => r[0] === luis.id);
+  assert.equal(fila[1], 2);
+  assert.equal(fila[2], 'Bar Luis');
+});
+
+test('una nota del móvil sale al final de su columna de notas, sin fecha; borradas no salen', () => {
+  const { clients, hoja } = territorio();
+  const luis = Object.values(clients).find((c) => c.nombre === 'Bar Luis');
+  luis.notas = [{ id: 'n1', fecha: '2026-12-01T10:00:00Z', texto: 'Pedir catálogo' }, { id: 'n2', fecha: '2026-12-02T10:00:00Z', texto: 'vieja', borrada: true }];
+  const taller = Object.values(clients).find((c) => c.nombre === 'Taller Paco');
+  taller.borrado = '2026-12-03T00:00:00Z';
+  const buf = exportWorkbook(Object.values(clients), XLSX, hoja, 'x', 'T');
+  const rows = XLSX.utils.sheet_to_json(XLSX.read(buf, { type: 'array' }).Sheets.T, { header: 1, raw: true, defval: '', blankrows: true });
+  assert.equal(rows.length, 3 + 2);
+  const r = rows.find((x) => x[1] === 'Bar Luis');
+  assert.equal(r[8], 'Abre tarde, llamar antes de ir porque cierra a mediodía y el dueño no siempre está. Pedir catálogo');
+});
+
+test('sin hoja se usan las columnas de siempre', () => {
+  const c = newClient({ nombre: 'Bar Pepe', telefono: '600000000', observaciones: 'Hola' });
+  const wb = XLSX.read(exportWorkbook([c], XLSX), { type: 'array' });
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets.Hoja1, { header: 1, raw: true, defval: '' });
+  assert.ok(rows[0].includes('Nombre') && rows[0].includes('Notas'));
+  assert.equal(rows[1][rows[0].indexOf('Notas')], 'Hola');
 });

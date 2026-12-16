@@ -58,7 +58,7 @@ export async function exportExcel() {
     const XLSX = await loadXLSX();
     const list = activeClients().sort(byName);
     const m = state.meta;
-    const buf = exportWorkbook(list, XLSX, m.importHeaders && m.importMapping ? { headers: m.importHeaders, mapping: m.importMapping } : null);
+    const buf = exportWorkbook(list, XLSX, state.hoja, new Date().toISOString(), m.importSheet || null);
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const res = await shareOrDownload(blob, `clientes-${todayStamp()}.xlsx`, 'Clientes');
     if (res === 'downloaded') toast('Excel guardado en Descargas');
