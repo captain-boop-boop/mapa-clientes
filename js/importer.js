@@ -121,9 +121,10 @@ function compareClient(c, r, opts) {
       const cell = r.fields.observaciones || '';
       const baseCell = baseOf(k);
       const ff = fromFile(k);
-      // Cuándo trajo esta celda la última subida (sin la hoja escondida, solo las notas de antes
-      // pueden ir en su celda)
-      const hasta = (sub.observaciones && sub.observaciones.t) || (c.mod && c.mod.excel) || '';
+      // Sin la hoja escondida, qué notas del móvil pueden ir en su celda: si la fila lleva el ID de
+      // la app viene de un Excel que sacó la app (todas); si no, solo las que ya había cuando una
+      // subida trajo esa celda por última vez
+      const hasta = r.appId ? '\uffff' : (sub.observaciones && sub.observaciones.t) || (c.mod && c.mod.excel) || '';
       if ((baseCell !== null && cell === baseCell) || brought(k, cell)) {
         valores[k] = ff ? cur : stripTail(cell, looseCandidates(c, hasta), cur);
         continue;

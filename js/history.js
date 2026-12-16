@@ -73,6 +73,24 @@ function restoreList(cur = [], was = [], now) {
   return out;
 }
 
+// `subido` (lo último que trajo una subida del Excel; se une dato a dato por su fecha) como
+// estaba: cada dato distinto vuelve con fecha de ahora para que la vuelta atrás gane al unir con
+// el otro aparato; lo que entonces no había queda vacío (v: null), no se quita, para que no
+// vuelva desde el otro aparato. null si no cambia nada.
+function restoredSubido(cur, was, now) {
+  const a = cur || {};
+  const b = was || {};
+  const out = { ...a };
+  let changed = false;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (a[k] && b[k] && a[k].v === b[k].v) continue;
+    if (!a[k] && !b[k]) continue;
+    out[k] = { v: b[k] ? b[k].v : null, t: now };
+    changed = true;
+  }
+  return changed ? out : null;
+}
+
 // Clientes tal y como estaban en `old`, pero marcados como cambiados ahora para que
 // la vuelta atrás llegue a todos los aparatos. Lo creado después va a la papelera
 // (no se pierde) y lo vaciado después vuelve.
@@ -92,6 +110,8 @@ export function restoreClients(current, old, now = new Date().toISOString()) {
         }
         changed.push(g);
       }
+      const sub = restoredSubido(cur.subido, was.subido, now);
+      if (sub) { c.subido = sub; changed.push('subido'); }
       if (changed.length) touch(c, changed, now);
       c.notas = restoreList(cur.notas, was.notas, now);
       c.visitas = restoreList(cur.visitas, was.visitas, now);

@@ -324,6 +324,11 @@ test('volver a cargar el Excel que saca la app no mete las notas ni las visitas 
   cl[id] = { ...cl[id], notas: [{ id: 'n1', fecha: '2026-02-01T10:00:00.000Z', texto: 'pedido jueves' }], visitas: [{ id: 'v1', fecha: '2026-02-02T10:00:00.000Z' }] };
   const hoja = sheetFromImport(['Nombre', 'Teléfono', 'Población'], { nombre: 0, telefono: 1, poblacion: 2 }, 0, [], 'x');
   const out = exportWorkbook(Object.values(cl), XLSX, hoja);
+  // Leído sin la hoja escondida: sus filas llevan el ID de la app, así que las notas se reconocen
+  const s = readWorkbook(new Uint8Array(out), XLSX)[0];
+  const a = analyzeSheet(s);
+  const diff = diffImport(cl, buildRecords(s, a, a.mapping));
+  assert.equal(diff.cambiados.length, 0);
   // Por el camino de la subida (hoja escondida y notas separadas): nada cambia ni se duplica
   const plan = planUpload({ data: new Uint8Array(out), XLSX }, { clients: cl, hoja, now: '2026-03-01T00:00:00.000Z' });
   assert.equal(plan.resumen.cambiados, 0);
@@ -1392,4 +1397,88 @@ test('T4 revisión 2: notas con textos repetidos antes y después de descargar: 
   const l = st2.clients[luis.id];
   assert.deepEqual(l.notas.map((n) => [n.id, !!n.borrada]), [['n1', true], ['n2', true], ['n3', false], ['n4', false]]);
   assert.equal(l.observaciones, NOTA_LUIS + '. ok', 'el texto de n1 sigue en su celda');
+});
+
+// ---------- Tarea 4, revisión 3 ----------
+
+test('T4 revisión 3: volver atrás en el historial y subir otra vez el mismo Excel vuelve a traer lo suyo', () => {
+  const st1 = primeraTerr();
+  const snap1 = JSON.parse(JSON.stringify(st1.clients));
+  const anaId = porNombre(st1.clients, 'Ferretería Ana').id;
+  delete snap1[anaId].subido; // una versión de antes de que existiera `subido`
+  const t2 = TERR.map((r) => r.slice());
+  t2[3][7] = '699999999'; // en su Excel, otro teléfono para Luis
+  const up2 = subir(libro(t2, 'A1:I6'), st1, D2);
+  const id = porNombre(up2.st.clients, 'Bar Luis').id;
+  assert.equal(up2.st.clients[id].telefono, '699999999');
+  const restored = restoreClients(up2.st.clients, snap1, D3);
+  assert.equal(restored[id].telefono, '600000002');
+  assert.deepEqual(restored[id].subido.telefono, { v: '600000002', t: D3 });
+  assert.deepEqual(restored[anaId].subido.telefono, { v: null, t: D3 }, 'lo que no estaba queda vacío, no se quita');
+  // El otro aparato aún tiene lo de antes de volver atrás: gana la vuelta atrás
+  const m = mergeClients(up2.st.clients, restored).clients[id];
+  assert.equal(m.telefono, '600000002');
+  assert.equal(m.subido.telefono.v, '600000002');
+  // Su padre sube otra vez el mismo Excel: vuelve a entrar su teléfono
+  const up3 = subir(libro(t2, 'A1:I6'), { clients: restored, hoja: up2.st.hoja }, D4);
+  assert.equal(up3.plan.resumen.cambiados, 1);
+  assert.equal(up3.st.clients[id].telefono, '699999999');
+});
+
+test('T4 revisión 3: su frase igual que una nota del móvil escrita después de descargar es suya', () => {
+  for (const [nombre, edit, obs] of [
+    ['S1a añade texto', (o) => o + ' Mañana llamar.', 'Abre tarde. Pagado Mañana llamar.'],
+    ['S1b quita su «Pagado»', (o) => o.replace(/\. Pagado$/, ''), 'Abre tarde'],
+  ]) {
+    const st = primeraTerr();
+    const luis = porNombre(st.clients, 'Bar Luis');
+    cambiarEnApp(luis, { observaciones: 'Abre tarde. Pagado' }, '2026-12-01T12:00:00.000Z');
+    const buf = descargar(st, D2); // su celda: «Abre tarde. Pagado», sin notas del móvil
+    luis.notas = [{ id: 'n1', fecha: D3, texto: 'Pagado' }]; // escrita después de descargar
+    const { plan, st: st2 } = subir(editarCelda(buf, LONG, 'Bar Luis', edit('Abre tarde. Pagado')), st, D4);
+    const l = st2.clients[luis.id];
+    assert.equal(plan.choques.length, 0, nombre);
+    assert.equal(l.observaciones, obs, nombre);
+    assert.deepEqual(l.notas.map((n) => [n.id, !!n.borrada]), [['n1', false]], nombre);
+  }
+});
+
+test('T4 revisión 3: notas escritas después de descargar no se toman por la nota que iba en la celda', () => {
+  const st = primeraTerr();
+  const luis = porNombre(st.clients, 'Bar Luis');
+  luis.notas = [{ id: 'n1', fecha: '2026-12-01T12:00:00.000Z', texto: 'Pedido. Pagado' }];
+  const buf = descargar(st, D2);
+  luis.notas = [...luis.notas, { id: 'n2', fecha: D3, texto: 'Pedido' }, { id: 'n3', fecha: '2026-12-03T10:00:00.000Z', texto: 'Pagado' }];
+  const obs = luis.observaciones;
+  // edita la nota que iba en la celda: «Pedido. Pagado» -> «Pedido»
+  const { plan, st: st2 } = subir(editarCelda(buf, LONG, 'Bar Luis', obs + '. Pedido'), st, D4);
+  const l = st2.clients[luis.id];
+  assert.equal(plan.choques.length, 0);
+  assert.equal(l.observaciones, obs + '. Pedido');
+  assert.deepEqual(l.notas.map((n) => [n.id, !!n.borrada]), [['n1', true], ['n2', false], ['n3', false]]);
+});
+
+test('T4 revisión 3: el Excel de la app sin su hoja escondida no copia notas del móvil en su texto', () => {
+  const sinBase = (buf) => {
+    const wb = XLSX.read(buf, { type: 'array' });
+    const wb2 = XLSX.utils.book_new();
+    for (const n of wb.SheetNames) if (n !== '_base') XLSX.utils.book_append_sheet(wb2, wb.Sheets[n], n);
+    return XLSX.write(wb2, { bookType: 'xlsx', type: 'array' });
+  };
+  const st = primeraTerr();
+  const luis = porNombre(st.clients, 'Bar Luis');
+  luis.notas = [{ id: 'n1', fecha: D2, texto: 'Pedido el jueves' }];
+  let r = subir(sinBase(descargar(st, D3)), st, D4);
+  assert.equal(r.plan.conBase, false);
+  assert.equal(r.plan.resumen.cambiados, 0);
+  assert.equal(r.st.clients[luis.id].observaciones, NOTA_LUIS);
+  assert.deepEqual(r.st.clients[luis.id].notas.map((n) => [n.id, !!n.borrada]), [['n1', false]]);
+  // y con su texto cambiado en la app: tampoco un choque falso
+  const st3 = primeraTerr();
+  const l3 = porNombre(st3.clients, 'Bar Luis');
+  l3.notas = [{ id: 'n1', fecha: D2, texto: 'Pedido el jueves' }];
+  cambiarEnApp(l3, { observaciones: 'Abre tarde' }, D2);
+  r = subir(sinBase(descargar(st3, D3)), st3, D4);
+  assert.equal(r.plan.choques.length, 0);
+  assert.equal(r.st.clients[l3.id].observaciones, 'Abre tarde');
 });

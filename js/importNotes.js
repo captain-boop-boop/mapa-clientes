@@ -22,39 +22,51 @@ const clean = (cell, sub, prev) => !splitNotes(cell, sub, prev).borrar.length;
 
 // Las notas que la celda lleva al final, unidas como joinNotes (por fecha, cada una separada por
 // lo que pide la anterior). Se saltan las que no están: una escrita después de sacar el Excel, o
-// una escrita sin conexión con fecha anterior que llegó más tarde. Se elige la combinación que
-// explica más notas; si empatan, la de notas que ya existían al descargar (desde) y luego la de
-// notas más antiguas (con dos notas iguales, la nueva pudo escribirse después de descargar).
-// Sigue las mismas reglas de separación que splitNotes; si aun así no cuadra, la búsqueda de
-// antes (las primeras por fecha que cuadren).
+// una escrita sin conexión con fecha anterior que llegó más tarde. Se elige la combinación con
+// más notas que ya existían al descargar (desde); si empatan, la que menos notas escritas después
+// toma (una frase suya igual que una nota nueva es suya) y luego la de notas más antiguas. Sin
+// fecha de descarga, todas cuentan como de antes. Sigue las mismas reglas de separación que
+// splitNotes; si aun así no cuadra, la búsqueda de antes (las primeras por fecha que cuadren).
 export function notesInCell(cell, cands, prev, desde = null) {
   const text = String(cell ?? '').trimEnd();
   const p = String(prev ?? '').trimEnd();
-  // Lo que queda delante de la nota más antigua es su texto: como lo acepta splitNotes
-  const baseOk = (rest) => !rest.trim() || rest.endsWith('. ') || (rest.endsWith(' ') && TERMINAL.test(rest.trimEnd()))
-    || (!!p.trim() && rest === p + sepAfter(p));
+  // Lo que queda delante de la nota más antigua (text[0, len)) es su texto: como lo acepta
+  // splitNotes (vacío, acaba en «. » o en puntuación y espacio, o es su texto de antes)
+  const first = text.search(/\S/);
+  const sepP = p.trim() ? p + sepAfter(p) : null;
+  const baseOk = (len) => {
+    if (first < 0 || len <= first || text.endsWith('. ', len)) return true;
+    if (text[len - 1] === ' ') {
+      let j = len;
+      while (j > 0 && /\s/.test(text[j - 1])) j--;
+      if (TERMINAL.test(text[j - 1] || '')) return true;
+    }
+    return !!sepP && len === sepP.length && text.startsWith(sepP);
+  };
   const tails = cands.map((n) => String(n.texto).trim());
-  const early = cands.map((n) => (desde && n.fecha <= desde ? 1 : 0));
-  const better = (x, y) => !y || x.n > y.n || (x.n === y.n && (x.e > y.e || (x.e === y.e && x.age < y.age)));
+  const early = cands.map((n) => (!desde || n.fecha <= desde ? 1 : 0));
+  // e: notas de antes de descargar; late: escritas después; age: suma de posiciones (antigüedad)
+  const better = (x, y) => !y || x.e > y.e || (x.e === y.e && (x.late < y.late || (x.late === y.late && x.age < y.age)));
   const memo = new Map();
-  // best(len, below, last): cómo explicar text[0, len) con notas de índice < below
+  // best(len, below, last): cómo explicar text[0, len) con notas de índice < below. Cada
+  // resultado apunta al de las notas más antiguas (sub) en vez de copiar la lista
   const best = (len, below, last) => {
     const key = len + '|' + below + '|' + last;
     if (memo.has(key)) return memo.get(key);
-    const rest = text.slice(0, len);
-    let res = last || baseOk(rest) ? { n: 0, e: 0, age: 0, ids: [] } : null;
+    let res = last || baseOk(len) ? { e: 0, late: 0, age: 0, i: -1, sub: null } : null;
     for (let i = 0; i < below; i++) {
       const tail = last ? tails[i] : tails[i] + sepAfter(tails[i]);
-      if (!tail || !rest.endsWith(tail)) continue;
+      if (!tail || tail.length > len || !text.endsWith(tail, len)) continue;
       const sub = best(len - tail.length, i, false);
       if (!sub) continue;
-      const opt = { n: sub.n + 1, e: sub.e + early[i], age: sub.age + i, ids: [...sub.ids, i] };
+      const opt = { e: sub.e + early[i], late: sub.late + 1 - early[i], age: sub.age + i, i, sub };
       if (better(opt, res)) res = opt;
     }
     memo.set(key, res);
     return res;
   };
-  const found = (best(text.length, cands.length, true) || { ids: [] }).ids.map((i) => cands[i]);
+  const found = [];
+  for (let x = best(text.length, cands.length, true); x && x.i >= 0; x = x.sub) found.unshift(cands[x.i]);
   if (!found.length || clean(cell, found, prev)) return found;
   for (let k = cands.length; k > 0; k--) if (clean(cell, cands.slice(0, k), prev)) return cands.slice(0, k);
   return [];
