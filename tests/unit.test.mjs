@@ -12,7 +12,7 @@ import { parseCartoCiudad, parseNominatim, geocodeText } from '../js/geocode.js'
 import { googleRouteUrl, googleNavigateUrl, optimizeOrder } from '../js/routing.js';
 import { pendingPastRoute, dayLabel, visitDateFor, dayKey } from '../js/pastRoute.js';
 import { diffVersions, restoreClients, deviceOf } from '../js/history.js';
-import { sheetFromImport, addColumn, renameColumn, removeColumn, notesColumn, mergeSheet, cellValue, cellPatch } from '../js/sheet.js';
+import { sheetFromImport, sheetFromMeta, addColumn, renameColumn, removeColumn, notesColumn, mergeSheet, cellValue, cellPatch } from '../js/sheet.js';
 
 const require = createRequire(import.meta.url);
 const XLSX = require('../vendor/xlsx.full.min.js'); // la misma versión que usa la app
@@ -580,4 +580,20 @@ test('cellValue y cellPatch leen y escriben campos y columnas propias', () => {
   assert.equal(cellValue(c, h.cols[2]), '');
   assert.deepEqual(cellPatch(c, h.cols[1], 'Bea'), { nombre: 'Bea' });
   assert.deepEqual(cellPatch(c, h.cols[0], 'y'), { extra: { 'Columna A': 'y' } });
+});
+
+test('sheetFromImport no incluye las columnas que escribió la app', () => {
+  const h = sheetFromImport(['Nombre', 'Mis notas', 'Última visita', 'ID de la app'], { nombre: 0, appId: 3 }, 0, [], '2026-01-01T00:00:00.000Z');
+  assert.deepEqual(h.cols.map((c) => c.id), ['Nombre']);
+});
+
+test('sheetFromMeta monta la hoja de una instalación anterior', () => {
+  assert.equal(sheetFromMeta({ importHeaders: null, importMapping: null }, 'x'), null);
+  assert.equal(sheetFromMeta({ importHeaders: ['A'] }, 'x'), null);
+  const h = sheetFromMeta({ importHeaders: HEADERS_T, importMapping: MAP_T, lastImport: '2026-03-01T00:00:00.000Z' }, 'ahora');
+  assert.equal(h.cols.length, 8);
+  assert.equal(h.topRows, 0);
+  assert.deepEqual(h.widths, []);
+  assert.equal(h.mod, '2026-03-01T00:00:00.000Z');
+  assert.equal(sheetFromMeta({ importHeaders: ['A'], importMapping: {} }, 'ahora').mod, 'ahora');
 });

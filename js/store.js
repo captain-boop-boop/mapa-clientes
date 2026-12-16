@@ -1,6 +1,6 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
 import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange, extraChanges } from './model.js';
-import { sheetFromImport } from './sheet.js';
+import { sheetFromMeta } from './sheet.js';
 import { applyChanges, reviewItems } from './importer.js';
 
 const DB_NAME = 'mis-clientes';
@@ -89,9 +89,7 @@ export async function load() {
       state.meta = { ...d.meta, ...(saved.meta || {}) };
       state.hoja = saved.hoja || null;
       // Instalaciones que importaron antes de que existiera la hoja: se monta con la última carga
-      if (!state.hoja && Array.isArray(state.meta.importHeaders) && state.meta.importMapping) {
-        state.hoja = sheetFromImport(state.meta.importHeaders, state.meta.importMapping, 0, [], state.meta.lastImport || state.meta.created);
-      }
+      if (!state.hoja) state.hoja = sheetFromMeta(state.meta, new Date().toISOString());
     }
   } catch (e) {
     console.error('No se pudieron leer los datos', e);

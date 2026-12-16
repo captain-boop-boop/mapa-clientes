@@ -6,6 +6,7 @@
 // `key` dice a qué dato apunta: un campo del cliente ('nombre', 'observaciones'…)
 // o una columna propia ('extra:<id>').
 import { uid } from './model.js';
+import { isAppOnlyHeader } from './excel.js';
 
 // Datos que no son una columna de la tabla: van dentro de la dirección o los pone la app
 const NOT_COLUMNS = ['numero', 'lat', 'lng', 'appId'];
@@ -20,9 +21,16 @@ export function sheetFromImport(headers, mapping, topRows, widths, now) {
   headers.forEach((h, i) => {
     const field = fieldOfCol[i];
     if (field && NOT_COLUMNS.includes(field)) return;
+    if (isAppOnlyHeader(h)) return; // columnas que escribió la app, nunca suyas
     cols.push({ id: h, title: UNNAMED.test(h) ? '' : h, key: field || 'extra:' + h });
   });
   return { cols, topRows: topRows || 0, widths: widths || [], mod: now };
+}
+
+// La hoja de una instalación que importó antes de que existiera la hoja (o null)
+export function sheetFromMeta(meta, now) {
+  if (!meta || !Array.isArray(meta.importHeaders) || !meta.importMapping) return null;
+  return sheetFromImport(meta.importHeaders, meta.importMapping, 0, [], meta.lastImport || meta.created || now);
 }
 
 export function addColumn(hoja, title, afterId, now) {
