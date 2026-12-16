@@ -640,3 +640,11 @@ test('splitNotes: borradas ignoradas, sin notas, espacios finales', () => {
   const ns = [nn('a', 'uno', '1'), nn('z', 'zzz', '2', { borrada: true })];
   assert.deepEqual(splitNotes('Base. uno ', ns), { base: 'Base', borrar: [] });
 });
+test('splitNotes con prevBase: «Foo» y «Foo.» vuelven exactos', () => {
+  const ns = [nn('a', 'uno', '1'), nn('b', 'dos', '2')];
+  for (const b of ['Foo', 'Foo.', 'Foo!', '']) {
+    assert.deepEqual(splitNotes(joinNotes(b, ns), ns, b), { base: b, borrar: [] });
+  }
+  assert.equal(splitNotes(joinNotes('Foo.', ns), ns).base, 'Foo');
+  assert.equal(splitNotes('Otra cosa. uno', [nn('a', 'uno', '1')], 'Foo.').base, 'Otra cosa');
+});

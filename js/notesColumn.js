@@ -18,7 +18,7 @@ export function joinNotes(base, notes) {
   return out;
 }
 
-export function splitNotes(text, notes) {
+export function splitNotes(text, notes, prevBase = null) {
   let rest = String(text ?? '').trimEnd();
   const list = ordered(notes);
   let i = list.length - 1;
@@ -39,5 +39,11 @@ export function splitNotes(text, notes) {
       rest = before.trimEnd();
     } else break;
   }
-  return { base: rest.trimEnd(), borrar: list.slice(0, i + 1).map((n) => n.id) };
+  let base = rest.trimEnd();
+  // «Foo» y «Foo.» se unen igual: si coincide con la base anterior salvo un punto final, se devuelve la suya tal cual
+  if (prevBase != null) {
+    const noDot = (x) => String(x).trimEnd().replace(/\.$/, '');
+    if (noDot(base) === noDot(prevBase)) base = String(prevBase);
+  }
+  return { base, borrar: list.slice(0, i + 1).map((n) => n.id) };
 }
