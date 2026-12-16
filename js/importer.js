@@ -86,14 +86,27 @@ function noteCandidates(c, desde) {
     .sort(byFecha);
 }
 
-// Las notas (de la primera en adelante, por fecha) que la celda lleva al final, separadas como
-// las une joinNotes. Las que se escribieron después de sacar el Excel no están y se quedan fuera.
+const TERMINAL = /[.!?…]$/;
+const sepAfter = (t) => (TERMINAL.test(t) ? ' ' : '. ');
+
+// Las notas que la celda lleva al final, unidas como joinNotes (por fecha, cada una separada por
+// lo que pide la anterior). Se buscan desde el final y se saltan las que no están: una escrita
+// después de sacar el Excel, o una escrita sin conexión con fecha anterior que llegó más tarde.
 function notesInCell(cell, cands, prev) {
-  for (let k = cands.length; k > 0; k--) {
-    const sub = cands.slice(0, k);
-    if (!splitNotes(cell, sub, prev).borrar.length) return sub;
+  let rest = String(cell ?? '').trimEnd();
+  let last = true;
+  const found = [];
+  for (let i = cands.length - 1; i >= 0 && rest; i--) {
+    const t = String(cands[i].texto).trim();
+    const tail = last ? t : t + sepAfter(t);
+    if (!rest.endsWith(tail)) continue;
+    found.unshift(cands[i]);
+    rest = rest.slice(0, rest.length - tail.length);
+    last = false;
   }
-  return [];
+  // splitNotes decide los separadores exactos; si no cuadra, se quitan desde la más antigua
+  while (found.length && splitNotes(cell, found, prev).borrar.length) found.shift();
+  return found;
 }
 
 // La celda sin las notas del móvil que lleva al final (sin borrar ninguna)
@@ -156,20 +169,38 @@ function compareClient(c, r, opts) {
   const keys = r.present
     ? [...r.present]
     : [...FIELD_KEYS, ...new Set([...Object.keys(r.extra || {}), ...Object.keys((snap && snap.extra) || {})].map((k) => 'extra:' + k))];
+  // Ya lo trajo una subida (y este archivo se descargó antes de esa subida, o no se sabe cuándo):
+  // no es un cambio de su Excel. Así subir dos veces el mismo archivo no pisa lo de después.
+  const sub = c.subido || {};
+  const brought = (k, raw) => {
+    const s = sub[k];
+    return !!s && s.v === raw && (!fromFile(k) || !opts.baseFecha || opts.baseFecha < (s.t || ''));
+  };
+  // Choques anteriores sin decidir: lo escrito a mano en la app sigue en juego
+  const pend = new Map(reviewItems(c).filter((x) => x.aplicado).map((x) => [x.field, x]));
+  const withPending = (k, nv, d) => {
+    const p = d && pend.get(k);
+    if (!p || (p.antes || '') === nv) return d;
+    return { conflicto: true, antes: p.antes || '', cambiado: p.cambiado, notas: p.notas || [] };
+  };
   const valores = {};
   const changes = [];
   let borrarNotas = [];
   let notaNueva = '';
   const label = (k) => (k.startsWith('extra:') ? k.slice(6) : LABELS[k]);
-  const push = (k, nv, cur, d, extra = {}) => changes.push({
-    field: k, label: label(k), columna: (r.titulos && r.titulos[k]) || label(k),
-    antes: cur, despues: nv, conflicto: d.conflicto, cambiado: modOf(c, k), ...extra,
-  });
+  const push = (k, nv, cur, d, notas = []) => {
+    const all = [...new Set([...(d.notas || []), ...notas])];
+    changes.push({
+      field: k, label: label(k), columna: (r.titulos && r.titulos[k]) || label(k),
+      antes: d.antes !== undefined ? d.antes : cur, despues: nv, conflicto: d.conflicto,
+      cambiado: d.cambiado || modOf(c, k), ...(all.length ? { notas: all } : {}),
+    });
+  };
   for (const k of keys) {
     if (k === NOTES_APP) {
       const cell = r.notasApp || '';
       const baseCell = fromFile(NOTES_APP) ? r.base.notasApp || '' : null;
-      if (baseCell !== null && cell === baseCell) continue;
+      if ((baseCell !== null && cell === baseCell) || brought(k, cell)) continue;
       const ch = notesAppChange(c, cell, baseCell, opts.baseFecha);
       if (ch) { borrarNotas.push(...ch.borrar); notaNueva = ch.nueva; }
       continue;
@@ -179,11 +210,14 @@ function compareClient(c, r, opts) {
       const cell = r.fields.observaciones || '';
       const baseCell = baseOf(k);
       const ff = fromFile(k);
-      if (baseCell !== null && cell === baseCell) { valores[k] = ff ? cur : stripTail(cell, noteCandidates(c, null), cur); continue; }
+      if ((baseCell !== null && cell === baseCell) || brought(k, cell)) {
+        valores[k] = ff ? cur : stripTail(cell, noteCandidates(c, null), cur);
+        continue;
+      }
       const { nv, bv, borrar } = notesFieldChange(c, cell, baseCell, ff, opts.baseFecha);
       valores[k] = nv;
-      const d = decide(nv, cur, bv);
-      if (d && d.conflicto) push(k, nv, cur, d, borrar.length ? { notas: borrar } : {});
+      const d = withPending(k, nv, decide(nv, cur, bv));
+      if (d && d.conflicto) push(k, nv, cur, d, borrar);
       else {
         if (d) push(k, nv, cur, d);
         borrarNotas.push(...borrar);
@@ -192,7 +226,7 @@ function compareClient(c, r, opts) {
     }
     const nv = valueOf(r, k);
     valores[k] = nv;
-    const d = decide(nv, cur, baseOf(k));
+    const d = brought(k, nv) ? null : withPending(k, nv, decide(nv, cur, baseOf(k)));
     if (d) push(k, nv, cur, d);
   }
   // Posición: la que traen las columnas escondidas del Excel de la app es la de la app al
@@ -284,6 +318,20 @@ export function diffImport(clients, records, opts = {}) {
   return result;
 }
 
+// Lo último que trajo una subida (cualquier Excel, también el que saca la app) para cada dato
+// que trae este archivo: { dato: { v, t } }. null si no cambia nada. Ver `brought`.
+function subidoAfter(prev, r, now) {
+  const out = { ...(prev || {}) };
+  let changed = false;
+  for (const k of r.present || []) {
+    const v = k === NOTES_APP ? r.notasApp || '' : valueOf(r, k);
+    if (out[k] && out[k].v === v) continue;
+    out[k] = { v, t: now };
+    changed = true;
+  }
+  return changed ? out : null;
+}
+
 // Lo que dijo su Excel la última vez: solo cambia lo que trae este (lo que no trae se recuerda)
 function snapshot(r, prev = null) {
   const fields = { ...((prev && prev.fields) || {}) };
@@ -325,6 +373,8 @@ export function applyImport(clients, diff, opts = {}, now = new Date().toISOStri
     c.extra = { ...(r.extra || {}) };
     c.origen = 'excel';
     c.excel = snapshot(r);
+    const sub = subidoAfter(null, r, now);
+    if (sub) c.subido = sub;
     // Lo escrito en la columna «Notas» de la app es una nota del móvil
     if (r.notasApp && r.notasApp.trim()) c.notas = [{ id: uid(), fecha: now, texto: r.notasApp.trim() }];
     if (Number.isFinite(r.lat) && Number.isFinite(r.lng)) {
@@ -339,6 +389,8 @@ export function applyImport(clients, diff, opts = {}, now = new Date().toISOStri
     if (!prev) continue;
     const c = { ...prev, extra: { ...(prev.extra || {}) } };
     const touched = [];
+    const sub = subidoAfter(prev.subido, ch.record, now);
+    if (sub) { c.subido = sub; touched.push('subido'); }
     // El Excel que sacó la app no es «lo que dijo su Excel»: c.excel solo cambia con los demás
     if (!conBase) {
       c.excel = snapshot(ch.record, prev.excel);
@@ -373,14 +425,30 @@ export function applyImport(clients, diff, opts = {}, now = new Date().toISOStri
     out[c.id] = c;
   }
 
+  for (const it of diff.iguales) {
+    const prev = out[it.id];
+    if (!prev) continue;
+    const sub = subidoAfter(prev.subido, it.record, now);
+    if (conBase && !sub) continue; // el Excel de la app sin cambios: nada que guardar
+    const c = { ...prev };
+    const touched = [];
+    if (sub) { c.subido = sub; touched.push('subido'); }
+    if (!conBase) {
+      c.excel = snapshot(it.record, prev.excel);
+      c.origen = prev.origen || 'excel';
+      touched.push('excel');
+      if (prunePending(c, it.valores || {})) touched.push('revisar');
+    }
+    // Con sello, para que en el otro aparato no vuelva la foto antigua del Excel
+    out[it.id] = touch(c, touched, now);
+  }
   if (!conBase) {
-    for (const it of [...diff.iguales, ...diff.enPapelera]) {
+    for (const it of diff.enPapelera) {
       const prev = out[it.id];
       if (!prev) continue;
       const c = { ...prev, excel: snapshot(it.record, prev.excel), origen: prev.origen || 'excel' };
       const touched = ['excel'];
       if (prunePending(c, it.valores || {})) touched.push('revisar');
-      // Con sello, para que en el otro aparato no vuelva la foto antigua del Excel
       out[it.id] = touch(c, touched, now);
     }
   }
@@ -518,6 +586,8 @@ const MOTIVOS = {
   'sin-nombre': 'No se encuentra la columna del nombre',
   'sin-filas': 'No hay filas de clientes debajo de los títulos',
   'nombres-vacios': 'La mayoría de las filas no tienen nombre (¿la columna del nombre es otra?)',
+  'filas-movidas': 'Muchas filas ya no son las de su «ID de la app» (¿se ordenaron solo algunas columnas?)',
+  error: 'Fallo inesperado de la app',
 };
 
 // Filas del mismo cliente dos veces: mismo «ID de la app», o mismo nombre y dirección (salvo que
@@ -536,6 +606,16 @@ function duplicates(records) {
     mark(list, 'El mismo cliente dos veces (mismo nombre y dirección)');
   }
   return out;
+}
+
+// Una fila emparejada por su «ID de la app» con otro nombre y otra dirección que ese cliente
+// (ni los de ahora, ni los de su Excel, ni los del Excel descargado): se pegó otra fila encima o
+// se ordenaron sus columnas sin las escondidas. Sin dirección en el archivo no se puede saber.
+function notItsRow(r, c) {
+  if (!c || !r.present || !r.present.has('direccion')) return false;
+  const known = (k, fn) => new Set([c[k], c.excel && c.excel.fields && c.excel.fields[k], r.base && r.base.fields[k],
+    c.subido && c.subido[k] && c.subido[k].v].filter((x) => x !== undefined && x !== null).map(fn));
+  return !known('nombre', norm).has(norm(r.fields.nombre)) && !known('direccion', normAddress).has(normAddress(r.fields.direccion));
 }
 
 const UNNAMED = /^Columna [A-Z]+$/;
@@ -608,10 +688,21 @@ function stop(plan, motivo, detalle = '') {
  *   diff: para applyUpload
  */
 export function planUpload(source, ctx = {}) {
+  const plan = emptyPlan(ctx.now || new Date().toISOString());
+  try {
+    return buildPlan(plan, source, ctx);
+  } catch (e) {
+    // Nunca se escapa un fallo: la subida se para y la pila queda en el informe para Claude
+    plan.diff = null;
+    plan.hoja = null;
+    return stop(plan, 'error', (e && e.stack) || String(e));
+  }
+}
+
+function buildPlan(plan, source, ctx) {
   const clients = ctx.clients || {};
   const hoja = ctx.hoja || null;
-  const now = ctx.now || new Date().toISOString();
-  const plan = emptyPlan(now);
+  const now = plan.now;
   let sheets;
   try {
     sheets = source.sheets || readWorkbook(source.data, source.XLSX);
@@ -649,12 +740,19 @@ export function planUpload(source, ctx = {}) {
 
   // Problemas de fila: solo esas filas quedan en pausa, con todos sus valores para el informe
   const dups = duplicates(records);
+  const porId = records.filter((r) => !dups.has(r) && r.appId && clients[r.appId]);
+  const movidas = new Set(porId.filter((r) => notItsRow(r, clients[r.appId])));
   const pausadas = [
     ...sinNombre.map((x) => ({ fila: x.row, motivo: 'sin-nombre', texto: 'Fila con datos pero sin nombre', appId: x.appId })),
     ...[...dups].map(([r, d]) => ({ fila: r.row, motivo: 'repetido', texto: d.texto, con: d.con, appId: r.appId })),
+    ...[...movidas].map((r) => ({ fila: r.row, motivo: 'no-coincide', texto: 'La fila no es la de su ID de la app (otro nombre y otra dirección)', appId: r.appId })),
   ].sort((x, y) => x.fila - y.fila);
   plan.pausadas = pausadas.map(({ appId, ...p }) => ({ ...p, ...(appId ? { appId } : {}), valores: rowCells(s, a, p.fila) }));
-  const ok = records.filter((r) => !dups.has(r));
+  // Muchas filas así: el problema es de columnas, no de filas
+  if (movidas.size >= 2 && movidas.size * 4 >= porId.length) {
+    return stop(plan, 'filas-movidas', `${movidas.size} de ${porId.length} filas`);
+  }
+  const ok = records.filter((r) => !dups.has(r) && !movidas.has(r));
 
   const diff = diffImport(clients, ok, { conBase: !!base, baseFecha: plan.baseFecha, purgados: ctx.purgados });
   plan.diff = diff;
@@ -678,13 +776,22 @@ export function planUpload(source, ctx = {}) {
 /**
  * Aplica una subida: todo menos las filas en pausa. Los choques entran con lo del Excel y
  * quedan en «Por revisar» (para «Con el antiguo»: store.resolveReview(id, 'mio', [campo])).
- * Nunca borra un cliente. Con un plan parado lanza un error (no se aplica nada).
- * @returns {{ clients, hoja, added, updated, choques }}  hoja: para store.setSheet, o null
+ * Nunca borra un cliente y nunca lanza: con un plan parado o un fallo inesperado devuelve
+ * ok: false con los clientes tal cual (y el plan queda parado, para uploadAviso).
+ * @returns {{ ok, parar, clients, hoja, added, updated, choques }}  hoja: para store.setSheet, o null
  */
 export function applyUpload(clients, plan, now = plan && plan.now) {
-  if (!plan || plan.parar || !plan.diff) throw new Error('Subida en pausa: no se aplica nada');
-  const res = applyImport(clients, plan.diff, { revisarChoques: true }, now);
-  return { clients: res.clients, hoja: plan.hoja, added: res.added, updated: res.updated, choques: plan.choques };
+  const fail = (parar) => {
+    if (plan && !plan.parar) { plan.parar = parar; plan.frase = FRASE_PARADA; }
+    return { ok: false, parar, clients, hoja: null, added: [], updated: [], choques: [] };
+  };
+  if (!plan || plan.parar || !plan.diff) return fail((plan && plan.parar) || { motivo: 'error', texto: MOTIVOS.error + ': subida sin preparar' });
+  try {
+    const res = applyImport(clients, plan.diff, { revisarChoques: true }, now);
+    return { ok: true, parar: null, clients: res.clients, hoja: plan.hoja, added: res.added, updated: res.updated, choques: plan.choques };
+  } catch (e) {
+    return fail({ motivo: 'error', texto: MOTIVOS.error + ': ' + ((e && e.stack) || String(e)) });
+  }
 }
 
 /**

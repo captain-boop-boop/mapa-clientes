@@ -356,12 +356,13 @@ export const LOC_KEYS = ['lat', 'lng', 'geo', 'geoLabel', 'geoFecha'];
 export const MERGE_GROUPS = [...FIELD_KEYS, 'extra', 'loc', 'borrado', 'excel', 'revisar', 'cara'];
 export function groupOf(key) {
   if (LOC_KEYS.includes(key)) return 'loc';
-  if (key === 'origen') return 'excel';
+  // `subido`: lo último que trajo una subida de cada dato (ver importer.js); va con la foto del Excel
+  if (key === 'origen' || key === 'subido') return 'excel';
   return key;
 }
 export function groupKeys(g) {
   if (g === 'loc') return LOC_KEYS;
-  if (g === 'excel') return ['excel', 'origen'];
+  if (g === 'excel') return ['excel', 'origen', 'subido'];
   return [g];
 }
 // Un instante después de `iso` (para que un cambio nuevo siempre gane al anterior,

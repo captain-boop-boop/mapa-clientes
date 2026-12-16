@@ -818,13 +818,16 @@ test('mergeAvisos: une sin duplicar, ordena por fecha y se queda con los 50 últ
 });
 
 // ---------- Subir un Excel, aunque sea viejo (Tarea 4) ----------
-import { planUpload, applyUpload, uploadAviso, decideReview } from '../js/importer.js';
+import { planUpload, applyUpload, uploadAviso, decideReview, applyChanges, FRASE_PARADA } from '../js/importer.js';
+import { groupKeys } from '../js/model.js';
 
 const D1 = '2026-12-01T09:00:00.000Z'; // primera carga
 const D2 = '2026-12-02T09:00:00.000Z'; // descarga del Excel
 const D3 = '2026-12-03T09:00:00.000Z'; // cambio en la app
 const D4 = '2026-12-04T09:00:00.000Z'; // subida
 const D5 = '2026-12-05T09:00:00.000Z';
+const D6 = '2026-12-06T09:00:00.000Z';
+const D7 = '2026-12-07T09:00:00.000Z';
 
 const planDe = (buf, st, now = D4, ctx = {}) => planUpload({ data: new Uint8Array(buf), XLSX }, { clients: st.clients, hoja: st.hoja, now, ...ctx });
 
@@ -832,6 +835,7 @@ function subir(buf, st, now = D4) {
   const plan = planDe(buf, st, now);
   assert.equal(plan.parar, null, JSON.stringify(plan.parar));
   const res = applyUpload(st.clients, plan, now);
+  assert.equal(res.ok, true, JSON.stringify(res.parar));
   return { plan, res, st: { clients: res.clients, hoja: res.hoja || st.hoja } };
 }
 
@@ -1017,7 +1021,9 @@ test('T4: problema de columna: no se aplica nada y queda el informe', () => {
     const plan = planDe(buf, st);
     assert.equal(plan.parar && plan.parar.motivo, motivo);
     assert.equal(plan.frase, 'No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.');
-    assert.throws(() => applyUpload(st.clients, plan, D4));
+    const res = applyUpload(st.clients, plan, D4);
+    assert.equal(res.ok, false, 'no se aplica nada');
+    assert.equal(res.clients, st.clients);
     const av = uploadAviso(plan, { archivo: 'x.xlsx' });
     assert.equal(av.tipo, 'subida-parada');
     assert.equal(av.detalles.problema.motivo, motivo);
@@ -1199,4 +1205,137 @@ test('T4: un cliente vaciado de la papelera no vuelve con un Excel viejo', () =>
   const res = applyUpload(st.clients, plan, D4);
   assert.ok(!Object.values(res.clients).some((c) => c.nombre === 'Taller Paco'));
   assert.equal(uploadAviso(plan).detalles.vaciados[0].appId, taller.id);
+});
+
+// ---------- Tarea 4, revisión 1 ----------
+
+// Lo que hace store.resolveReview, sin guardar
+function resolver(c, choice, fields = null, t = D5) {
+  const d = decideReview(c, choice, fields);
+  const touched = ['revisar'];
+  Object.assign(c, applyChanges(c, d.changes, d.coords, touched));
+  if (d.revisar) c.revisar = d.revisar; else delete c.revisar;
+  touch(c, touched, t);
+}
+
+test('T4 revisión: subir otra vez el mismo descargado no deshace lo cambiado después en la app', () => {
+  let st = primeraTerr();
+  const buf = editarCelda(descargar(st, D2), 'TELÉFONO', 'Bar Luis', '688888888');
+  let r = subir(buf, st, D3);
+  assert.equal(r.plan.choques.length, 0);
+  st = r.st;
+  const id = porNombre(st.clients, 'Bar Luis').id;
+  assert.equal(st.clients[id].telefono, '688888888');
+  cambiarEnApp(st.clients[id], { telefono: '677777777' }, D4); // el móvil lo corrige
+  r = subir(editarCelda(buf, 'CP', 'Taller Paco', '28941'), st, D5); // el mismo archivo, con otro cambio
+  assert.equal(r.plan.choques.length, 0);
+  assert.equal(r.st.clients[id].telefono, '677777777');
+  assert.equal(porNombre(r.st.clients, 'Taller Paco').cp, '28941', 'lo nuevo del archivo sí entra');
+  // Choque, «Con el antiguo» y el mismo archivo otra vez: no vuelve a pisarlo
+  st = primeraTerr();
+  const buf2 = editarCelda(descargar(st, D2), 'TELÉFONO', 'Bar Luis', '688888888');
+  const id2 = porNombre(st.clients, 'Bar Luis').id;
+  cambiarEnApp(st.clients[id2], { telefono: '699999999' }, D3);
+  st = subir(buf2, st, D4).st;
+  resolver(st.clients[id2], 'mio', ['telefono'], D5);
+  assert.equal(st.clients[id2].telefono, '699999999');
+  r = subir(buf2, st, D6);
+  assert.equal(r.plan.choques.length, 0);
+  assert.equal(r.st.clients[id2].telefono, '699999999');
+  // Pero si lo descarga de nuevo y vuelve a escribir aquel valor, eso sí es un cambio suyo
+  const buf3 = editarCelda(descargar(r.st, D6), 'TELÉFONO', 'Bar Luis', '688888888');
+  r = subir(buf3, r.st, D7);
+  assert.equal(r.st.clients[id2].telefono, '688888888');
+  assert.equal(r.plan.choques.length, 0);
+});
+
+test('T4 revisión: lo último que trajo una subida viaja con la foto del Excel al unir aparatos', () => {
+  assert.ok(groupKeys('excel').includes('subido'));
+  let st = primeraTerr();
+  const id = porNombre(st.clients, 'Bar Luis').id;
+  const otro = JSON.parse(JSON.stringify(st.clients));
+  st = subir(editarCelda(descargar(st, D2), 'TELÉFONO', 'Bar Luis', '688888888'), st, D3).st;
+  assert.equal(st.clients[id].subido.telefono.v, '688888888');
+  const { clients } = mergeClients(otro, st.clients);
+  assert.equal(clients[id].subido.telefono.v, '688888888');
+  assert.equal(mergeClients(st.clients, otro).clients[id].subido.telefono.v, '688888888');
+});
+
+test('T4 revisión: una nota del móvil escrita sin conexión antes de descargar no se duplica en su texto', () => {
+  const st = primeraTerr();
+  const luis = porNombre(st.clients, 'Bar Luis');
+  luis.notas = [{ id: 'n1', fecha: '2026-12-01T12:00:00.000Z', texto: 'Pedir catálogo' }];
+  const buf = descargar(st);
+  // llega después de descargar, pero con una fecha anterior a n1
+  luis.notas = [{ id: 'n0', fecha: '2026-12-01T11:00:00.000Z', texto: 'Cerrado por obras' }, ...luis.notas];
+  const { plan, st: st2 } = subir(editarCelda(buf, LONG, 'Bar Luis', 'Abre tarde siempre. Pedir catálogo'), st);
+  assert.equal(plan.choques.length, 0);
+  const l = st2.clients[luis.id];
+  assert.equal(l.observaciones, 'Abre tarde siempre');
+  assert.deepEqual(l.notas.map((n) => [n.id, !!n.borrada]), [['n0', false], ['n1', false]]);
+  assert.equal(joinNotes(l.observaciones, l.notas), 'Abre tarde siempre. Cerrado por obras. Pedir catálogo');
+});
+
+test('T4 revisión: otro choque en el mismo dato conserva lo que se escribió a mano en la app', () => {
+  let st = primeraTerr();
+  const buf = editarCelda(descargar(st), 'TELÉFONO', 'Bar Luis', '688888888');
+  const id = porNombre(st.clients, 'Bar Luis').id;
+  cambiarEnApp(st.clients[id], { telefono: '699999999' }, D3);
+  st = subir(buf, st, D4).st; // choque sin decidir: antiguo 699…, entra 688…
+  const t2 = TERR.map((r) => r.slice());
+  t2[3][7] = '677777777'; // y luego su Excel de siempre con otro teléfono
+  let r = subir(libro(t2, 'A1:I6'), st, D5);
+  assert.equal(r.st.clients[id].telefono, '677777777');
+  assert.deepEqual(r.plan.choques.map((x) => [x.antiguo, x.cambiado, x.nuevo]), [['699999999', D3, '677777777']]);
+  assert.deepEqual(reviewItems(r.st.clients[id]).map((x) => [x.antiguo, x.nuevo, x.cambiado]), [['699999999', '677777777', D3]]);
+  // Un Excel descargado después, con el teléfono cambiado otra vez: sigue la pregunta por lo de la app
+  r = subir(editarCelda(descargar(r.st, D5), 'TELÉFONO', 'Bar Luis', '655555555'), r.st, D6);
+  assert.equal(r.st.clients[id].telefono, '655555555');
+  assert.deepEqual(reviewItems(r.st.clients[id]).map((x) => [x.antiguo, x.nuevo]), [['699999999', '655555555']]);
+  assert.deepEqual(r.plan.choques.map((x) => x.antiguo), ['699999999']);
+});
+
+test('T4 revisión: una fila que ya no es la de su ID de la app queda en pausa; muchas paran la subida', () => {
+  const st = primeraTerr();
+  const luisId = porNombre(st.clients, 'Bar Luis').id;
+  // Pega otro cliente encima de la fila de Luis (el ID escondido sigue siendo el de Luis)
+  const pegado = rehacer(descargar(st), (rows) => rows.map((r) => (r[1] === 'Bar Luis' ? [r[0], 'Kiosco Pepe', 'Calle Nueva 1', ...r.slice(3)] : r)));
+  const plan = planDe(pegado, st);
+  assert.equal(plan.parar, null);
+  assert.deepEqual(plan.pausadas.map((p) => [p.motivo, p.appId]), [['no-coincide', luisId]]);
+  assert.equal(plan.frase, '1 fila se ha quedado en pausa: avisa a Samuel.');
+  assert.equal(plan.faltan.length, 0);
+  const res = applyUpload(st.clients, plan, D4);
+  assert.equal(res.clients[luisId].nombre, 'Bar Luis');
+  assert.equal(res.clients[luisId].direccion, 'Calle Sol 4');
+  // Ordena solo las columnas que ve (las escondidas con el ID no se mueven): todas cambiarían de cliente
+  const ordenado = rehacer(descargar(st), (rows) => {
+    const h = rows.findIndex((r) => r.includes('ID de la app'));
+    const vis = rows[h].indexOf('Latitud');
+    const body = rows.slice(h + 1);
+    const sorted = body.map((r) => r.slice(0, vis)).sort((a, b) => String(b[1]).localeCompare(String(a[1])));
+    return [...rows.slice(0, h + 1), ...body.map((r, i) => [...sorted[i], ...r.slice(vis)])];
+  });
+  const p2 = planDe(ordenado, st);
+  assert.equal(p2.parar && p2.parar.motivo, 'filas-movidas');
+  assert.equal(p2.frase, FRASE_PARADA);
+  assert.equal(applyUpload(st.clients, p2, D4).ok, false);
+  assert.equal(uploadAviso(p2).detalles.pausadas.length, 3);
+});
+
+test('T4 revisión: planUpload y applyUpload no lanzan: lo inesperado para la subida y queda en el informe', () => {
+  const st = primeraTerr();
+  const plan = planDe(libro(TERR, 'A1:I6'), { clients: st.clients, hoja: { mod: 'x' } });
+  assert.equal(plan.parar.motivo, 'error');
+  assert.match(plan.parar.texto, /\bat\b/, 'con la pila para Claude');
+  assert.equal(plan.frase, FRASE_PARADA);
+  assert.equal(plan.diff, null);
+  assert.equal(uploadAviso(plan).tipo, 'subida-parada');
+  const ok = planDe(libro(TERR, 'A1:I6'), st);
+  const roto = { ...ok, diff: { ...ok.diff, nuevos: null } };
+  const res = applyUpload(st.clients, roto, D4);
+  assert.equal(res.ok, false);
+  assert.equal(res.clients, st.clients, 'los clientes, como estaban');
+  assert.equal(res.parar.motivo, 'error');
+  assert.equal(uploadAviso(roto).tipo, 'subida-parada');
 });
