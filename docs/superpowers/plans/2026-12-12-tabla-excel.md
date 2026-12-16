@@ -181,7 +181,7 @@
 
 **Files:** Create `js/views/alphaIndex.js` (abecedario); Modify `js/views/listView.js`, `js/views/common.js` o donde estén las pestañas, `css/app.css`; Test: `tests/unit.test.mjs` (agrupado), `tests/e2e.py` (escenario `lista-letras`)
 **Interfaces:** `letterOf(nombre) => 'Otros' | 'A'…'Z' | 'Ñ'` (sin tildes: Á→A; número o símbolo → Otros) y `groupByLetter(clients) => [{ letra, clientes }]` con «Otros» primero.
-- **(20:20)** Se quita el botón de orden «De la A a la Z» (no hace nada a la vista): la lista va siempre de la A a la Z. Cabecera fina (≈ un tercio de la altura de una fila) por letra.
+- **(20:20)** Se quita el botón de orden «De la A a la Z» (no hace nada a la vista): la lista va siempre de la A a la Z. «Más cerca» se queda como botón que se enciende y se apaga, solo cuando hay ubicación (encendido: por distancia y sin letras). Cabecera fina (≈ un tercio de la altura de una fila) por letra.
 - Abecedario a la izquierda, aparece al desplazar la lista y se esconde al rato; al pasar el dedo o el ratón por encima salta a la letra y la letra bajo el dedo crece (efecto lupa) con una burbuja grande; respeta `prefers-reduced-motion`.
 - **(20:23)** En las pantallas con flecha de volver (p. ej. «Clientes sin ubicar», ajustes, ficha en el panel del ordenador) se ocultan las pestañas de arriba (Clientes / Ruta / ⋯) y el título de la pantalla sube a su sitio.
 - Pestañas: «Más» solo icono (⋯) con `aria-label="Más"`; la pestaña elegida con sombra (levantada). En el ordenador se quita el título «Clientes» de debajo de las pestañas.
