@@ -2,7 +2,7 @@
 import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange, extraChanges } from './model.js';
 import { sheetFromMeta } from './sheet.js';
 import { makeAviso, mergeAvisos } from './avisos.js';
-import { applyChanges, reviewItems } from './importer.js';
+import { applyChanges, reviewItems, decideReview, notesAfter } from './importer.js';
 
 const DB_NAME = 'mis-clientes';
 const STORE = 'kv';
@@ -311,18 +311,21 @@ export function reviewClients() {
   return Object.values(state.clients).filter(needsReview);
 }
 
-// choice: 'excel' (usar lo del Excel) | 'mio' (quedarme con lo que tengo).
-// Devuelve una copia de antes para poder deshacer.
-export function resolveReview(id, choice) {
+// choice: 'excel' (usar lo del Excel, «Con el nuevo») | 'mio' (quedarme con lo de la app,
+// «Con el antiguo»; en un choque ya aplicado vuelve lo que había). fields: solo esos datos
+// (por defecto todos). Ver decideReview. Devuelve una copia de antes para poder deshacer.
+export function resolveReview(id, choice, fields = null) {
   const c = state.clients[id];
   if (!c || !c.revisar) return null;
   const before = JSON.parse(JSON.stringify(c));
   const touched = ['revisar'];
-  if (choice === 'excel') Object.assign(c, applyChanges(c, reviewItems(c), c.revisar.coords, touched));
-  delete c.revisar;
+  const d = decideReview(c, choice, fields);
+  Object.assign(c, applyChanges(c, d.changes, d.coords, touched));
+  if (d.borrarNotas.length) c.notas = notesAfter(c.notas, d.borrarNotas, '', now());
+  if (d.revisar) c.revisar = d.revisar; else delete c.revisar;
   touch(c, touched);
   save('clients');
-  return { before, touched: [...new Set(touched)] };
+  return { before, touched: [...new Set(touched)], notas: d.borrarNotas };
 }
 
 // Deshace solo lo que tocó resolveReview (no pisa otros datos)
@@ -333,6 +336,15 @@ export function undoReview(undo) {
     for (const k of groupKeys(groupOf(g))) {
       if (undo.before[k] === undefined) delete c[k]; else c[k] = undo.before[k];
     }
+  }
+  // Las notas del móvil que se borraron al decidir vuelven
+  const back = new Set(undo.notas || []);
+  if (back.size) {
+    c.notas = (c.notas || []).map((n) => {
+      if (!back.has(n.id) || !n.borrada) return n;
+      const { borrada, ...rest } = n;
+      return { ...rest, restaurada: now() };
+    });
   }
   touch(c, undo.touched);
   save('clients');

@@ -2,11 +2,17 @@
 // para poder probarse en Node sin navegador.
 
 import {
-  FIELDS, cleanText, keepCell, cleanCP, cleanPhone, parseCoord, norm, activeNotes,
+  FIELDS, FIELD_KEYS, cleanText, keepCell, cleanCP, cleanPhone, parseCoord, norm, activeNotes,
   lastVisit, formatDateLong, hasLocation,
 } from './model.js';
-import { cellValue, notesColumn } from './sheet.js';
+import { cellValue, notesColumn, uniqueId, uniqueIds, NOT_COLUMNS } from './sheet.js';
 import { joinNotes } from './notesColumn.js';
+
+// Columna «Notas» que añade la app cuando su Excel no tiene columna de notas: solo lleva
+// notas del móvil (nunca es su texto de observaciones). Ver buildSheetRows.
+export const NOTES_APP = 'notas-app';
+// Primera celda de la hoja escondida `_base` del Excel que saca la app
+export const BASE_MARK = 'mis-clientes-base';
 
 // Campos que se pueden asignar a una columna al importar.
 export const IMPORT_FIELDS = [
@@ -60,10 +66,12 @@ function scoreHeader(header, synonyms) {
   return best;
 }
 
-export function detectMapping(headers) {
+// exclude: datos que ya tienen columna (no se buscan otra vez)
+export function detectMapping(headers, exclude = null) {
   const pairs = [];
   headers.forEach((h, col) => {
     for (const field of PRIORITY) {
+      if (exclude && exclude.has(field)) continue;
       const sc = scoreHeader(h, SYNONYMS[field]);
       if (sc > 0) pairs.push({ field, col, sc });
     }
@@ -94,22 +102,35 @@ function rowSignal(row) {
   return matches * 5 + texts;
 }
 
-export function detectHeaderRow(rows) {
+// titles: títulos de su hoja (si ya se conocen), que cuentan mucho para encontrar la fila
+export function detectHeaderRow(rows, titles = null) {
   let best = 0;
   let bestScore = -1;
   const limit = Math.min(rows.length, 20);
   for (let i = 0; i < limit; i++) {
-    const s = rowSignal(rows[i] || []);
+    const row = rows[i] || [];
+    let s = rowSignal(row);
+    if (titles) s += 5 * row.filter((c) => titles.has(keepCell(c))).length;
     if (s > bestScore) { bestScore = s; best = i; }
   }
   return best;
+}
+
+// La fila de títulos: la que lleva «ID de la app» si el Excel lo sacó la app; si no, la que
+// más se parece a una fila de títulos (y a los de su hoja)
+function findHeaderRow(rows, hoja) {
+  for (let i = 0; i < Math.min(rows.length, 30); i++) {
+    if ((rows[i] || []).some((c) => keepCell(c) === 'ID de la app')) return i;
+  }
+  const titles = hoja ? new Set(hoja.cols.map((c) => c.title).filter(Boolean)) : null;
+  return detectHeaderRow(rows, titles);
 }
 
 function isEmptyRow(row) {
   return !row || row.every((c) => c === null || c === undefined || String(c).trim() === '');
 }
 
-function columnLetter(i) {
+export function columnLetter(i) {
   let s = '';
   i += 1;
   while (i > 0) {
@@ -120,18 +141,46 @@ function columnLetter(i) {
   return s;
 }
 
-// Lee el libro y devuelve las hojas con datos: [{name, text: [[...]], raw: [[...]]}]
+// La hoja escondida `_base`: fila 1 [marca, fecha, ...títulos de columna al salir], fila 2
+// ['id', ...ids de columna] y una fila por cliente [id, ...valores tal como salieron de la app].
+// titles: null si el archivo no los trae.
+function parseBase(text) {
+  const head = text[1] || [];
+  if (String(head[0] ?? '').trim() !== 'id') return null;
+  const colIds = head.slice(1).map((x) => String(x ?? ''));
+  while (colIds.length && !colIds[colIds.length - 1]) colIds.pop();
+  const rows = new Map();
+  for (const r of text.slice(2)) {
+    const id = String(r[0] ?? '').trim();
+    if (id && !rows.has(id)) rows.set(id, colIds.map((_, j) => String(r[j + 1] ?? '')));
+  }
+  const first = text[0] || [];
+  const titles = first.length > 2 ? colIds.map((_, j) => keepCell(first[j + 2])) : null;
+  return { fecha: String(first[1] ?? ''), colIds, titles, rows };
+}
+
+// Anchos de sus columnas (las escondidas, que son de la app, no cuentan)
+function widthsOf(ws) {
+  return Array.from(ws['!cols'] || [], (c) => (c && !c.hidden && (c.wch || c.width) ? { wch: c.wch || Math.round(c.width) } : null));
+}
+
+// Lee el libro y devuelve las hojas con datos: [{name, text: [[...]], raw: [[...]], rows, widths}].
+// La hoja escondida `_base` del Excel que saca la app no es de datos: va en `.base` del
+// resultado ({ fecha, colIds, rows: Map<id de cliente, valores> }), o null si no la trae.
 export function readWorkbook(data, XLSX) {
-  const wb = XLSX.read(data, { type: 'array', cellDates: true, dense: false });
+  const wb = XLSX.read(data, { type: 'array', cellDates: true, dense: false, cellStyles: true });
   const sheets = [];
+  let base = null;
   for (const name of wb.SheetNames) {
     const ws = wb.Sheets[name];
     if (!ws || !ws['!ref']) continue;
     const text = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true, dateNF: 'dd/mm/yyyy' });
+    if (String((text[0] || [])[0] ?? '').trim() === BASE_MARK) { base = base || parseBase(text); continue; }
     const raw = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
     const nonEmpty = text.filter((r) => !isEmptyRow(r)).length;
-    if (nonEmpty > 0) sheets.push({ name, text, raw, rows: nonEmpty });
+    if (nonEmpty > 0) sheets.push({ name, text, raw, rows: nonEmpty, widths: widthsOf(ws) });
   }
+  sheets.base = base;
   return sheets;
 }
 
@@ -142,8 +191,114 @@ export function isAppOnlyHeader(h) {
   return APP_ONLY_HEADERS.includes(norm(h || ''));
 }
 
-export function analyzeSheet(sheet) {
-  const headerIdx = detectHeaderRow(sheet.text);
+// Columnas de la app escondidas al final del Excel que saca: dónde empiezan (o -1)
+function hiddenStart(headers) {
+  const k = headers.indexOf('ID de la app');
+  return k >= 2 && headers[k - 1] === 'Longitud' && headers[k - 2] === 'Latitud' ? k - 2 : -1;
+}
+
+// Qué es cada columna de su Excel: [{ id, key, nueva, por }].
+//   key: un dato ('nombre'…, y 'numero', 'lat', 'lng', 'appId', que no son columnas de la hoja),
+//   'extra:<id>' (columna propia), NOTES_APP (notas del móvil) o null (se ignora).
+//   nueva: no está en su hoja. por: 'id', 'titulo', 'detectado', 'nueva', 'app' o 'quitada'.
+// Se reconocen así, por orden: 1) si el archivo lo sacó la app, por la hoja escondida: la columna
+// que al descargar tenía ese título (aunque él la mueva o se renombre después en la app);
+// 2) por los títulos de su hoja; 3) por lo que dice el título (sinónimos); 4) columna nueva.
+function recognize(headers, detect, hoja, base) {
+  const hojaCols = hoja ? hoja.cols : [];
+  const out = headers.map(() => null);
+  const used = new Set(); // ids de su hoja ya reconocidos
+  const usedKeys = new Set(); // datos que ya tienen columna
+  const set = (i, id, key, nueva, por) => {
+    out[i] = { id, key, nueva, por };
+    if (key && !key.startsWith('extra:')) usedKeys.add(key);
+  };
+  const take = (i, col, por) => { used.add(col.id); set(i, col.id, col.key, false, por); };
+  const hs = hiddenStart(headers);
+  if (hs >= 0) ['lat', 'lng', 'appId'].forEach((k, j) => set(hs + j, k, k, false, 'app'));
+  // 1) Por la hoja escondida: cada columna es la que tenía ese mismo título al descargar
+  //    (aunque él la haya movido o se haya renombrado después en la app)
+  const baseId = [];
+  const byId = new Map(hojaCols.map((c) => [c.id, c]));
+  const sameHoja = !hoja || (base && base.colIds.some((id) => byId.has(id)));
+  const byBaseId = (i, id) => {
+    baseId[i] = id;
+    if (id === NOTES_APP) return set(i, id, NOTES_APP, false, 'id');
+    const col = byId.get(id);
+    if (col && !used.has(id)) return take(i, col, 'id');
+    if (!hoja && FIELD_KEYS.includes(id) && !usedKeys.has(id)) return set(i, id, id, true, 'id');
+    // Quitada en la app después de descargar el Excel: no vuelve
+    if (hoja && !col && hoja.mod && base.fecha && hoja.mod > base.fecha) return set(i, id, null, false, 'quitada');
+    return undefined;
+  };
+  if (base && sameHoja && base.titles) {
+    const free = base.colIds.map((id, j) => ({ id, t: base.titles[j], taken: false }));
+    const same = (f, h) => (f.t ? f.t === h : UNNAMED.test(h));
+    headers.forEach((h, i) => {
+      if (out[i]) return;
+      const f = free[i] && !free[i].taken && same(free[i], h) ? free[i] : free.find((x) => !x.taken && same(x, h));
+      if (!f) return;
+      f.taken = true;
+      byBaseId(i, f.id);
+    });
+  } else if (base && sameHoja && hs === base.colIds.length) {
+    base.colIds.forEach((id, i) => byBaseId(i, id)); // sin títulos: por su sitio, si no cambió nada
+  }
+  // 2) Por los títulos de su hoja (las columnas sin título, por su letra)
+  if (hoja) {
+    headers.forEach((h, i) => {
+      if (out[i]) return;
+      const free = hojaCols.filter((c) => !used.has(c.id));
+      const col = free.find((c) => (c.title ? c.title === h : c.id === h))
+        || free.find((c) => c.title && norm(c.title) && norm(c.title) === norm(h));
+      if (col) take(i, col, 'titulo');
+    });
+  }
+  // La columna «Notas» de la app (solo notas del móvil) aunque se hayan movido columnas
+  if (base && base.colIds.includes(NOTES_APP) && !out.some((o) => o && o.key === NOTES_APP)) {
+    const i = headers.findIndex((h, j) => !out[j] && h === 'Notas');
+    if (i >= 0) set(i, NOTES_APP, NOTES_APP, false, 'id');
+  }
+  // 3) y 4) Lo que queda: lo que diga su título (si ese dato no tiene ya columna) o columna nueva
+  const auto = detectMapping(detect.map((d, i) => (out[i] || isAppOnlyHeader(headers[i]) ? '' : d)), usedKeys);
+  const fieldAt = {};
+  for (const [k, col] of Object.entries(auto)) fieldAt[col] = k;
+  const taken = new Set([...hojaCols.map((c) => c.id), ...out.filter(Boolean).map((o) => o.id)]);
+  const newId = (i) => {
+    if (baseId[i] && !taken.has(baseId[i])) { taken.add(baseId[i]); return baseId[i]; }
+    return uniqueId(headers[i], taken);
+  };
+  headers.forEach((h, i) => {
+    if (out[i]) return;
+    if (isAppOnlyHeader(h)) return set(i, h, null, false, 'app');
+    const f = fieldAt[i];
+    if (f && NOT_COLUMNS.includes(f)) return set(i, f, f, false, 'detectado');
+    if (f) {
+      const col = hojaCols.find((c) => c.key === f && !used.has(c.id));
+      if (col) return take(i, col, 'detectado'); // la misma columna, con otro título en su Excel
+      return set(i, newId(i), f, true, 'detectado');
+    }
+    const id = newId(i);
+    return set(i, id, 'extra:' + id, true, 'nueva');
+  });
+  return out;
+}
+
+function mappingOf(cols) {
+  const mapping = {};
+  cols.forEach((c, i) => {
+    if (c && c.key && !c.key.startsWith('extra:') && c.key !== NOTES_APP && mapping[c.key] === undefined) mapping[c.key] = i;
+  });
+  return mapping;
+}
+
+// opts: { hoja, base }: su hoja (state.hoja) y la hoja escondida del archivo, para reconocer
+// sus columnas sin preguntar. Sin ellas, solo por lo que dicen los títulos.
+// Devuelve { headerIdx, headers, mapping, dataRows, cols } (cols: ver recognize).
+export function analyzeSheet(sheet, opts = {}) {
+  const hoja = opts.hoja || null;
+  const base = opts.base || null;
+  const headerIdx = findHeaderRow(sheet.text, hoja);
   const headerRow = sheet.text[headerIdx] || [];
   let width = 0;
   for (const r of sheet.text) width = Math.max(width, r.length);
@@ -156,28 +311,31 @@ export function analyzeSheet(sheet) {
     // guarda tal cual pero no sirve para adivinar qué es la columna.
     detect.push(h && h.length <= 45 && h.split(/\s+/).length <= 7 ? h : '');
   }
-  const mapping = detectMapping(detect);
-  // Las columnas que añade la propia app al sacar el Excel no son datos del cliente
-  for (const [k, col] of Object.entries(mapping)) if (isAppOnlyHeader(headers[col])) delete mapping[k];
   const dataRows = [];
   for (let i = headerIdx + 1; i < sheet.text.length; i++) {
     if (!isEmptyRow(sheet.text[i])) dataRows.push(i);
   }
-  // Sin columna de notas reconocida: la columna sin asignar con los textos más largos
+  const cols = recognize(headers, detect, hoja, base);
+  const mapping = mappingOf(cols);
+  // Sin columna de notas reconocida: la columna nueva con los textos más largos
   if (mapping.observaciones === undefined) {
-    const used = new Set(Object.values(mapping));
     let best = -1;
     let bestAvg = 0;
     for (let col = 0; col < width; col++) {
-      if (used.has(col) || isAppOnlyHeader(headers[col])) continue;
+      const c = cols[col];
+      if (!c.nueva || !c.key || !c.key.startsWith('extra:')) continue;
       const vals = dataRows.map((i) => cleanText(sheet.text[i][col])).filter(Boolean);
       if (vals.length < Math.max(3, dataRows.length * 0.2)) continue;
       const avg = vals.reduce((a, v) => a + v.length, 0) / vals.length;
       if (avg > 40 && avg > bestAvg) { best = col; bestAvg = avg; }
     }
-    if (best >= 0) mapping.observaciones = best;
+    if (best >= 0) {
+      const own = hoja && hoja.cols.find((x) => x.key === 'observaciones' && !cols.some((y) => y.id === x.id));
+      cols[best] = own ? { id: own.id, key: 'observaciones', nueva: false, por: 'detectado' } : { ...cols[best], key: 'observaciones', por: 'detectado' };
+      mapping.observaciones = best;
+    }
   }
-  return { headerIdx, headers, mapping, dataRows };
+  return { headerIdx, headers, mapping, dataRows, cols };
 }
 
 function sample(sheet, analysis, col) {
@@ -197,51 +355,118 @@ export function headersSignature(headers) {
   return headers.map((h) => norm(h)).join('|');
 }
 
-// Convierte las filas en registros listos para importar.
-export function buildRecords(sheet, analysis, mapping) {
+// A qué dato va cada columna al comparar: 'telefono'…, 'extra:<id>', NOTES_APP, o null
+function columnKeys(analysis, mapping) {
+  const fieldAt = {};
+  for (const [f, col] of Object.entries(mapping || {})) {
+    if (col !== undefined && col !== null && col !== '') fieldAt[col] = f;
+  }
+  return analysis.headers.map((h, i) => {
+    const f = fieldAt[i];
+    if (f) return FIELD_KEYS.includes(f) ? f : f === 'numero' ? 'direccion' : null;
+    const c = (analysis.cols || [])[i];
+    if (!c) return isAppOnlyHeader(h) ? null : 'extra:' + h;
+    if (!c.key) return null;
+    if (c.key === NOTES_APP || c.key.startsWith('extra:')) return c.key;
+    return 'extra:' + c.id; // un dato que esta asignación no usa: se guarda como columna propia
+  });
+}
+
+// Los valores de una fila, limpios igual para su Excel que para la hoja escondida
+function rowValues(text, raw, mapping, keys) {
+  const get = (field) => {
+    const col = mapping[field];
+    if (col === undefined || col === null || col === '') return '';
+    return text[col];
+  };
+  const fields = {};
+  for (const f of FIELDS) fields[f.key] = keepCell(get(f.key));
+  fields.telefono = cleanPhone(fields.telefono);
+  fields.telefono2 = cleanPhone(fields.telefono2);
+  fields.cp = cleanCP(fields.cp);
+  const numero = cleanText(get('numero'));
+  if (numero && fields.direccion && !new RegExp('\\b' + numero.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$').test(fields.direccion)) {
+    fields.direccion = fields.direccion + ' ' + numero;
+  } else if (numero && !fields.direccion) {
+    fields.direccion = numero;
+  }
+  let lat = NaN;
+  let lng = NaN;
+  if (mapping.lat !== undefined && mapping.lat !== '') lat = parseCoord(raw[mapping.lat] !== '' ? raw[mapping.lat] : text[mapping.lat]);
+  if (mapping.lng !== undefined && mapping.lng !== '') lng = parseCoord(raw[mapping.lng] !== '' ? raw[mapping.lng] : text[mapping.lng]);
+  const extra = {};
+  let notasApp = '';
+  keys.forEach((k, i) => {
+    if (k === NOTES_APP) notasApp = keepCell(text[i]);
+    else if (k && k.startsWith('extra:')) {
+      const v = keepCell(text[i]);
+      if (v) extra[k.slice(6)] = v;
+    }
+  });
+  return {
+    fields,
+    extra,
+    notasApp,
+    lat: Number.isFinite(lat) ? lat : null,
+    lng: Number.isFinite(lng) ? lng : null,
+    appId: cleanText(get('appId')),
+  };
+}
+
+// Cómo salió de la app una fila (por el id del cliente), con las mismas columnas que el archivo.
+// has: los datos que la hoja escondida trae para esa fila.
+function baseRecord(base, id, analysis, mapping, keys) {
+  const row = base.rows.get(id);
+  if (!row) return null;
+  const byId = new Map(base.colIds.map((cid, j) => [cid, row[j]]));
+  const cols = analysis.cols || [];
+  const aligned = analysis.headers.map((h, i) => (cols[i] && byId.has(cols[i].id) ? byId.get(cols[i].id) : undefined));
+  const has = new Set(keys.filter((k, i) => k && aligned[i] !== undefined));
+  const vals = aligned.map((x) => (x === undefined ? '' : x));
+  const v = rowValues(vals, vals, mapping, keys);
+  return { fields: v.fields, extra: v.extra, notasApp: v.notasApp, has };
+}
+
+// Las filas de su Excel: { records, sinNombre }.
+// Una fila con datos pero sin nombre no es un registro: va a `sinNombre` ({ row, appId }) para
+// dejarla en pausa. Una fila con solo su numeración (columna sin título) no cuenta como datos.
+// Cada registro: { row, fields, extra, notasApp, lat, lng, appId, present, titulos, base }
+//   present: datos que trae el archivo (lo que no trae no se compara); titulos: dato -> título
+//   de su columna; base: cómo salió de la app esa fila (hoja escondida) o null.
+export function readRecords(sheet, analysis, mapping = analysis.mapping, base = null) {
+  const keys = columnKeys(analysis, mapping);
+  const present = new Set(keys.filter(Boolean));
+  const titulos = {};
+  keys.forEach((k, i) => { if (k && !(k in titulos)) titulos[k] = analysis.headers[i]; });
+  const numbering = (j, x) => UNNAMED.test(analysis.headers[j] || '') && /^\d+([.,]\d+)?$/.test(String(x).trim());
   const records = [];
-  const mappedCols = new Set(Object.values(mapping).filter((c) => c !== undefined && c !== null && c !== ''));
+  const sinNombre = [];
   for (const i of analysis.dataRows) {
     const text = sheet.text[i] || [];
-    const raw = sheet.raw[i] || [];
-    const get = (field) => {
-      const col = mapping[field];
-      if (col === undefined || col === null || col === '') return '';
-      return text[col];
-    };
-    const fields = {};
-    for (const f of FIELDS) fields[f.key] = keepCell(get(f.key));
-    fields.telefono = cleanPhone(fields.telefono);
-    fields.telefono2 = cleanPhone(fields.telefono2);
-    fields.cp = cleanCP(fields.cp);
-    const numero = cleanText(get('numero'));
-    if (numero && fields.direccion && !new RegExp('\\b' + numero.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$').test(fields.direccion)) {
-      fields.direccion = fields.direccion + ' ' + numero;
-    } else if (numero && !fields.direccion) {
-      fields.direccion = numero;
+    const v = rowValues(text, sheet.raw[i] || [], mapping, keys);
+    if (!v.fields.nombre) {
+      if (text.some((x, j) => x !== null && x !== undefined && String(x).trim() && !numbering(j, x))) sinNombre.push({ row: i + 1, appId: v.appId });
+      continue;
     }
-    if (!fields.nombre && !fields.direccion) continue;
-    if (!fields.nombre) fields.nombre = fields.direccion;
-    let lat = NaN;
-    let lng = NaN;
-    if (mapping.lat !== undefined && mapping.lat !== '') lat = parseCoord(raw[mapping.lat] !== '' ? raw[mapping.lat] : text[mapping.lat]);
-    if (mapping.lng !== undefined && mapping.lng !== '') lng = parseCoord(raw[mapping.lng] !== '' ? raw[mapping.lng] : text[mapping.lng]);
-    const extra = {};
-    analysis.headers.forEach((h, col) => {
-      if (mappedCols.has(col)) return;
-      const v = keepCell(text[col]);
-      if (v && !isAppOnlyHeader(h)) extra[h] = v;
-    });
-    records.push({
-      row: i + 1,
-      fields,
-      extra,
-      lat: Number.isFinite(lat) ? lat : null,
-      lng: Number.isFinite(lng) ? lng : null,
-      appId: cleanText(get('appId')),
-    });
+    records.push({ row: i + 1, ...v, present, titulos, base: base && v.appId ? baseRecord(base, v.appId, analysis, mapping, keys) : null });
   }
-  return records;
+  return { records, sinNombre };
+}
+
+// Convierte las filas en registros listos para importar (las que tienen nombre).
+export function buildRecords(sheet, analysis, mapping = analysis.mapping, base = null) {
+  return readRecords(sheet, analysis, mapping, base).records;
+}
+
+// Las celdas con algo de una fila (row: su número en Excel), para el informe
+export function rowCells(sheet, analysis, row) {
+  const text = sheet.text[row - 1] || [];
+  const out = [];
+  analysis.headers.forEach((h, i) => {
+    const v = text[i];
+    if (v !== null && v !== undefined && String(v).trim() !== '') out.push({ letra: columnLetter(i), columna: h, valor: String(v) });
+  });
+  return out;
 }
 
 // ---------- Exportar ----------
@@ -335,8 +560,6 @@ function visibleValues(c, hoja) {
   });
 }
 
-const NOTES_APP = 'notas-app';
-
 export function buildSheetRows(clients, hoja = null) {
   let h = hoja || defaultSheet(clients);
   const list = orderClients(clients, h);
@@ -387,8 +610,10 @@ export function exportWorkbook(clients, XLSX, hoja = null, now = new Date().toIS
     return { wch: w || (h.cols[i].key === 'observaciones' ? 50 : 16) };
   });
   ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: top, c: 0 }, e: { r: aoa.length - 1, c: width - 1 } }) };
-  // Hoja muy escondida: cómo estaba cada fila al salir, para comparar al volver a subirlo
-  const base = [['mis-clientes-base', now], ['id', ...h.cols.map((col) => col.id)],
+  // Hoja muy escondida: cómo estaba cada fila al salir, para comparar al volver a subirlo.
+  // Fila 1: marca, fecha y el título de cada columna al salir (para reconocerlas aunque él las
+  // mueva o se renombren luego en la app); fila 2: sus ids; luego una fila por cliente.
+  const base = [[BASE_MARK, now, ...h.cols.map((col) => col.title)], ['id', ...h.cols.map((col) => col.id)],
     ...list.map((c, i) => [c.id, ...rows[i].slice(0, visible)])];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, sheetName || 'Hoja1');

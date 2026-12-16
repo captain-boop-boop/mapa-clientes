@@ -9,20 +9,35 @@ import { uid } from './model.js';
 import { isAppOnlyHeader } from './excel.js';
 
 // Datos que no son una columna de la tabla: van dentro de la dirección o los pone la app
-const NOT_COLUMNS = ['numero', 'lat', 'lng', 'appId'];
+export const NOT_COLUMNS = ['numero', 'lat', 'lng', 'appId'];
 const UNNAMED = /^Columna [A-Z]+$/;
+
+// Un id que no esté ya cogido: «Zona», y si hay otra «Zona», «Zona (2)»…
+export function uniqueId(title, taken) {
+  let id = title;
+  for (let n = 2; taken.has(id); n++) id = `${title} (${n})`;
+  taken.add(id);
+  return id;
+}
+
+// Ids de columna para unos títulos: dos columnas con el mismo título no comparten id
+// (el título se queda igual para que el Excel salga idéntico)
+export function uniqueIds(headers, taken = new Set()) {
+  return headers.map((h) => uniqueId(h, taken));
+}
 
 export function sheetFromImport(headers, mapping, topRows, widths, now) {
   const fieldOfCol = {};
   for (const [k, col] of Object.entries(mapping || {})) {
     if (col !== undefined && col !== null && col !== '') fieldOfCol[col] = k;
   }
+  const ids = uniqueIds(headers);
   const cols = [];
   headers.forEach((h, i) => {
     const field = fieldOfCol[i];
     if (field && NOT_COLUMNS.includes(field)) return;
     if (isAppOnlyHeader(h)) return; // columnas que escribió la app, nunca suyas
-    cols.push({ id: h, title: UNNAMED.test(h) ? '' : h, key: field || 'extra:' + h });
+    cols.push({ id: ids[i], title: UNNAMED.test(h) ? '' : h, key: field || 'extra:' + ids[i] });
   });
   return { cols, topRows: topRows || 0, widths: widths || [], mod: now };
 }

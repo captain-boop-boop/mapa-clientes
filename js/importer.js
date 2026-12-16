@@ -1,7 +1,19 @@
 // Compara un Excel nuevo con los clientes guardados y aplica los cambios.
 // Funciones puras: reciben y devuelven objetos, no tocan almacenamiento.
+//
+// Subir un Excel (sin preguntar nada a su padre):
+//   planUpload({ data, XLSX }, { clients, hoja, ... })  -> qué haría la subida (no cambia nada)
+//   applyUpload(clients, plan, now)                     -> aplica lo que se puede aplicar
+//   uploadAviso(plan, extra)                            -> informe para Samuel (store.addAviso)
+// Comparación a tres bandas por celda: cómo salió de la app (hoja escondida `_base`) o, si el
+// archivo no la trae, cómo vino en la última carga (`c.excel`); cómo viene; cómo está en la app.
+// Solo entra lo que cambió en el Excel. Si cambió en los dos sitios (choque) entra lo del Excel
+// y lo de la app queda guardado en «Por revisar» para poder volver a ello.
 
-import { FIELDS, FIELD_KEYS, ADDRESS_KEYS, norm, normAddress, newClient, haversine, touch } from './model.js';
+import { FIELDS, FIELD_KEYS, ADDRESS_KEYS, norm, normAddress, newClient, haversine, touch, uid } from './model.js';
+import { readWorkbook, analyzeSheet, readRecords, rowCells, columnLetter, NOTES_APP } from './excel.js';
+import { splitNotes, joinNotes } from './notesColumn.js';
+import { NOT_COLUMNS } from './sheet.js';
 
 const LABELS = Object.fromEntries(FIELDS.map((f) => [f.key, f.label.replace(' (calle y número)', '')]));
 
@@ -32,17 +44,183 @@ function coordsDiffer(a, b) {
   return haversine([a.lat, a.lng], [b.lat, b.lng]) > 5;
 }
 
+// ---------- Valores de un dato ----------
+
+// key: 'telefono'… o 'extra:<id>'. obj: { fields, extra } (un registro, la base o c.excel)
+function valueOf(obj, key) {
+  if (key.startsWith('extra:')) return ((obj && obj.extra) || {})[key.slice(6)] || '';
+  return ((obj && obj.fields) || {})[key] || '';
+}
+function appValue(c, key) {
+  if (key.startsWith('extra:')) return (c.extra || {})[key.slice(6)] || '';
+  return c[key] || '';
+}
+// Cuándo se cambió ese dato en la app
+function modOf(c, key) {
+  const m = c.mod || {};
+  if (key.startsWith('extra:')) return m[key] || m.extraBase || m.extra || c.modificado || c.creado || '';
+  return m[key] || c.modificado || c.creado || '';
+}
+
+// Compara a tres bandas. bv === null: no se sabe cómo estaba (cliente que nunca vino de un Excel).
+// Devuelve null (nada que hacer) o { conflicto }.
+function decide(nv, cur, bv) {
+  if (bv !== null) {
+    if (nv === bv || nv === cur) return null; // su Excel no lo cambió, o ya está igual
+    return { conflicto: cur !== bv }; // cambiado también en la app: choque
+  }
+  if (!nv || nv === cur) return null;
+  return { conflicto: !!cur };
+}
+
+// ---------- Notas del móvil en su columna de notas ----------
+
+const byFecha = (a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+// Notas del móvil que podían ir en la celda: las activas y, si se sabe cuándo se descargó el
+// Excel, las que se borraron después (al descargar aún estaban)
+function noteCandidates(c, desde) {
+  return (c.notas || [])
+    .filter((n) => String(n.texto ?? '').trim() && (!n.borrada || (desde && n.borrada > desde)))
+    .map(({ borrada, ...n }) => n)
+    .sort(byFecha);
+}
+
+// Las notas (de la primera en adelante, por fecha) que la celda lleva al final, separadas como
+// las une joinNotes. Las que se escribieron después de sacar el Excel no están y se quedan fuera.
+function notesInCell(cell, cands, prev) {
+  for (let k = cands.length; k > 0; k--) {
+    const sub = cands.slice(0, k);
+    if (!splitNotes(cell, sub, prev).borrar.length) return sub;
+  }
+  return [];
+}
+
+// La celda sin las notas del móvil que lleva al final (sin borrar ninguna)
+function stripTail(cell, cands, prev) {
+  const en = notesInCell(cell, cands, prev);
+  return en.length ? splitNotes(cell, en, prev).base : cell;
+}
+
+const liveIds = (c) => new Set((c.notas || []).filter((n) => !n.borrada).map((n) => n.id));
+
+// Su columna de notas: su texto (observaciones) y, detrás, las notas del móvil.
+// Devuelve { nv, bv, borrar }: su texto nuevo, el de base (o null) y las notas del móvil que su
+// padre quitó de la celda o metió en su texto. Solo se borran notas que estaban en la celda del
+// Excel que sacó la app (hoja escondida): sin ella no se borra ninguna.
+function notesFieldChange(c, cell, baseCell, fromFile, desde) {
+  const prev = c.observaciones || '';
+  if (fromFile) {
+    const en = notesInCell(baseCell, noteCandidates(c, desde), prev);
+    if (!en.length) return { nv: cell, bv: baseCell, borrar: [] };
+    const s = splitNotes(cell, en, prev);
+    const live = liveIds(c);
+    return { nv: s.base, bv: splitNotes(baseCell, en, prev).base, borrar: s.borrar.filter((id) => live.has(id)) };
+  }
+  const cands = noteCandidates(c, null);
+  return { nv: stripTail(cell, cands, prev), bv: baseCell === null ? null : stripTail(baseCell, cands, prev), borrar: [] };
+}
+
+// La columna «Notas» que añade la app: solo notas del móvil. Lo que su padre escriba ahí se
+// guarda como nota nueva (nunca en observaciones). Devuelve { borrar, nueva } o null.
+function notesAppChange(c, cell, baseCell, desde) {
+  if (baseCell !== null) {
+    const en = notesInCell(baseCell, noteCandidates(c, desde), '');
+    const s = en.length ? splitNotes(cell, en, '') : { base: cell, borrar: [] };
+    const sb = en.length ? splitNotes(baseCell, en, '') : { base: baseCell };
+    const live = liveIds(c);
+    const rest = String(s.base).trim();
+    const borrar = s.borrar.filter((id) => live.has(id));
+    const nueva = rest && rest !== String(sb.base).trim() ? rest : '';
+    return borrar.length || nueva ? { borrar, nueva } : null;
+  }
+  // Sin saber cómo salió: no se borra nada; solo se guarda texto que no esté ya en sus notas
+  const live = (c.notas || []).filter((n) => !n.borrada);
+  const rest = String(stripTail(cell, noteCandidates(c, null), '')).trim();
+  return rest && !joinNotes('', live).includes(rest) ? { borrar: [], nueva: rest } : null;
+}
+
+// Notas con algunas borradas ahora y, si hay, una nueva
+export function notesAfter(notas, borrar = [], nueva = '', now = new Date().toISOString()) {
+  let list = (notas || []).map((n) => (borrar.includes(n.id) && !n.borrada ? { ...n, borrada: now } : n));
+  if (nueva) list = [...list, { id: uid(), fecha: now, texto: nueva }];
+  return list;
+}
+
+// ---------- Comparar un cliente con su fila ----------
+
+function compareClient(c, r, opts) {
+  const snap = c.excel || null;
+  const fromFile = (k) => !!(r.base && r.base.has && r.base.has.has(k));
+  const baseOf = (k) => (fromFile(k) ? valueOf(r.base, k) : snap ? valueOf(snap, k) : null);
+  const keys = r.present
+    ? [...r.present]
+    : [...FIELD_KEYS, ...new Set([...Object.keys(r.extra || {}), ...Object.keys((snap && snap.extra) || {})].map((k) => 'extra:' + k))];
+  const valores = {};
+  const changes = [];
+  let borrarNotas = [];
+  let notaNueva = '';
+  const label = (k) => (k.startsWith('extra:') ? k.slice(6) : LABELS[k]);
+  const push = (k, nv, cur, d, extra = {}) => changes.push({
+    field: k, label: label(k), columna: (r.titulos && r.titulos[k]) || label(k),
+    antes: cur, despues: nv, conflicto: d.conflicto, cambiado: modOf(c, k), ...extra,
+  });
+  for (const k of keys) {
+    if (k === NOTES_APP) {
+      const cell = r.notasApp || '';
+      const baseCell = fromFile(NOTES_APP) ? r.base.notasApp || '' : null;
+      if (baseCell !== null && cell === baseCell) continue;
+      const ch = notesAppChange(c, cell, baseCell, opts.baseFecha);
+      if (ch) { borrarNotas.push(...ch.borrar); notaNueva = ch.nueva; }
+      continue;
+    }
+    const cur = appValue(c, k);
+    if (k === 'observaciones') {
+      const cell = r.fields.observaciones || '';
+      const baseCell = baseOf(k);
+      const ff = fromFile(k);
+      if (baseCell !== null && cell === baseCell) { valores[k] = ff ? cur : stripTail(cell, noteCandidates(c, null), cur); continue; }
+      const { nv, bv, borrar } = notesFieldChange(c, cell, baseCell, ff, opts.baseFecha);
+      valores[k] = nv;
+      const d = decide(nv, cur, bv);
+      if (d && d.conflicto) push(k, nv, cur, d, borrar.length ? { notas: borrar } : {});
+      else {
+        if (d) push(k, nv, cur, d);
+        borrarNotas.push(...borrar);
+      }
+      continue;
+    }
+    const nv = valueOf(r, k);
+    valores[k] = nv;
+    const d = decide(nv, cur, baseOf(k));
+    if (d) push(k, nv, cur, d);
+  }
+  // Posición: la que traen las columnas escondidas del Excel de la app es la de la app al
+  // descargarlo, así que no mueve al cliente; la de otro Excel entra si cambió desde la última carga
+  let coords = false;
+  if (!opts.conBase && Number.isFinite(r.lat) && Number.isFinite(r.lng)) {
+    const prev = snap && Number.isFinite(snap.lat) ? { lat: snap.lat, lng: snap.lng } : null;
+    if (!prev || coordsDiffer(prev, r)) coords = coordsDiffer(c, r);
+  }
+  return { changes, coords, borrarNotas: [...new Set(borrarNotas)], notaNueva, valores };
+}
+
 /**
  * @param {Object<string, object>} clients  mapa id -> cliente (incluye los de la papelera)
- * @param {Array} records  salida de buildRecords()
+ * @param {Array} records  salida de buildRecords() / readRecords().records
+ * @param {object} opts
+ *   conBase: el archivo trae la hoja escondida (lo sacó la app): no cambia `c.excel` ni la posición
+ *   baseFecha: cuándo se descargó (de la hoja escondida)
+ *   purgados: { id: fecha } de clientes vaciados de la papelera: sus filas no los resucitan
  */
-export function diffImport(clients, records) {
+export function diffImport(clients, records, opts = {}) {
   const list = Object.values(clients);
   const byId = new Map(list.map((c) => [c.id, c]));
   const byCode = indexBy(list, (c) => norm(c.codigo));
   const byNameAddr = indexBy(list, (c) => keyNameAddr(c));
   const byNameTown = indexBy(list, (c) => keyNameTown(c));
   const byName = indexBy(list, (c) => norm(c.nombre));
+  const purgados = opts.purgados || {};
   const recordNameCount = new Map();
   for (const r of records) {
     const n = norm(r.fields.nombre);
@@ -60,11 +238,16 @@ export function diffImport(clients, records) {
     return ok[0] || null;
   };
 
-  const result = { nuevos: [], cambiados: [], iguales: [], enPapelera: [], desaparecidos: [], total: records.length };
+  const result = {
+    nuevos: [], cambiados: [], iguales: [], enPapelera: [], desaparecidos: [], faltan: [], vaciados: [],
+    total: records.length, conBase: !!opts.conBase, baseFecha: opts.baseFecha || null,
+  };
 
   for (const r of records) {
     let c = null;
     if (r.appId && byId.has(r.appId) && !used.has(r.appId)) c = byId.get(r.appId);
+    // Un cliente vaciado de la papelera no vuelve por traerlo un Excel viejo
+    if (!c && r.appId && purgados[r.appId]) { result.vaciados.push(r); continue; }
     if (!c && norm(r.fields.codigo)) c = pick(byCode.get(norm(r.fields.codigo)), r);
     if (!c) c = pick(byNameAddr.get(keyNameAddr(r.fields)), r);
     if (!c) c = pick(byNameTown.get(keyNameTown(r.fields)), r);
@@ -78,47 +261,22 @@ export function diffImport(clients, records) {
 
     if (c.borrado) { result.enPapelera.push({ id: c.id, record: r }); continue; }
 
-    const snap = c.excel;
-    const changes = [];
-    for (const k of FIELD_KEYS) {
-      const nv = r.fields[k] || '';
-      const cur = c[k] || '';
-      if (snap) {
-        const old = (snap.fields && snap.fields[k]) || '';
-        if (nv === old) continue; // el Excel no ha cambiado este dato
-        // Conflicto: también se cambió en la app desde el último Excel
-        if (nv !== cur) changes.push({ field: k, label: LABELS[k], antes: cur, despues: nv, conflicto: cur !== old });
-      } else if (nv && nv !== cur) {
-        changes.push({ field: k, label: LABELS[k], antes: cur, despues: nv, conflicto: !!cur });
-      }
-    }
-    const oldExtra = (snap && snap.extra) || null;
-    const keys = new Set([...Object.keys(r.extra || {}), ...Object.keys(oldExtra || {})]);
-    for (const k of keys) {
-      const nv = (r.extra || {})[k] || '';
-      const cur = (c.extra || {})[k] || '';
-      if (oldExtra) {
-        const old = oldExtra[k] || '';
-        if (nv === old) continue;
-        if (nv !== cur) changes.push({ field: 'extra:' + k, label: k, antes: cur, despues: nv, conflicto: cur !== old });
-      } else if (nv && nv !== cur) {
-        changes.push({ field: 'extra:' + k, label: k, antes: cur, despues: nv, conflicto: !!cur });
-      }
-    }
-    let coords = false;
-    if (Number.isFinite(r.lat) && Number.isFinite(r.lng)) {
-      const prev = snap ? { lat: snap.lat, lng: snap.lng } : null;
-      if (!prev || coordsDiffer(prev, r)) coords = coordsDiffer(c, r);
-    }
-    if (changes.length || coords) {
-      result.cambiados.push({ id: c.id, nombre: c.nombre, poblacion: c.poblacion, record: r, changes, coords, conflicto: changes.some((x) => x.conflicto) });
+    const cmp = compareClient(c, r, opts);
+    if (cmp.changes.length || cmp.coords || cmp.borrarNotas.length || cmp.notaNueva) {
+      result.cambiados.push({
+        id: c.id, nombre: c.nombre, poblacion: c.poblacion, direccion: c.direccion, record: r,
+        changes: cmp.changes, coords: cmp.coords, conflicto: cmp.changes.some((x) => x.conflicto),
+        borrarNotas: cmp.borrarNotas, notaNueva: cmp.notaNueva, valores: cmp.valores,
+      });
     } else {
-      result.iguales.push({ id: c.id, record: r });
+      result.iguales.push({ id: c.id, record: r, valores: cmp.valores });
     }
   }
 
   for (const c of list) {
     if (c.borrado || used.has(c.id)) continue;
+    // Faltan en el Excel: se quedan (subir un Excel nunca borra) y se apuntan en el informe
+    result.faltan.push({ id: c.id, nombre: c.nombre, direccion: c.direccion || '', poblacion: c.poblacion || '' });
     if (c.origen === 'excel' && c.excel) {
       result.desaparecidos.push({ id: c.id, nombre: c.nombre, poblacion: c.poblacion });
     }
@@ -126,32 +284,40 @@ export function diffImport(clients, records) {
   return result;
 }
 
-function snapshot(r) {
-  return {
-    fields: { ...r.fields },
-    extra: { ...(r.extra || {}) },
-    lat: Number.isFinite(r.lat) ? r.lat : null,
-    lng: Number.isFinite(r.lng) ? r.lng : null,
-  };
+// Lo que dijo su Excel la última vez: solo cambia lo que trae este (lo que no trae se recuerda)
+function snapshot(r, prev = null) {
+  const fields = { ...((prev && prev.fields) || {}) };
+  const extra = { ...((prev && prev.extra) || {}) };
+  const keys = r.present ? [...r.present] : [...FIELD_KEYS, ...Object.keys(r.extra || {}).map((k) => 'extra:' + k)];
+  if (!r.present) for (const k of Object.keys(extra)) delete extra[k];
+  for (const k of keys) {
+    if (k === NOTES_APP) continue;
+    if (k.startsWith('extra:')) {
+      const v = (r.extra || {})[k.slice(6)];
+      if (v) extra[k.slice(6)] = v; else delete extra[k.slice(6)];
+    } else fields[k] = (r.fields || {})[k] || '';
+  }
+  const hasCoords = Number.isFinite(r.lat) && Number.isFinite(r.lng);
+  return { fields, extra, lat: hasCoords ? r.lat : null, lng: hasCoords ? r.lng : null };
 }
 
 /**
- * Aplica el resultado de diffImport.
+ * Aplica el resultado de diffImport. Nunca borra un cliente.
  * @param {object} opts
+ *   revisarChoques: lo cambiado en los dos sitios se aplica con lo del Excel y lo de la app
+ *     queda en «Por revisar» (`aplicado: true`, ver reviewItems). Es lo que hace applyUpload.
  *   decisions: Map id -> 'excel' | 'mio' | 'luego' para cada cliente cambiado
  *     (por defecto 'excel'). 'luego' lo deja en "Por revisar" sin tocar sus datos.
  *   skipChanges: Set de ids que NO se quieren aplicar (equivale a 'mio')
- *   removeMissing: Set de ids de "desaparecidos" que se mandan a la papelera
- * @returns {{clients, added: string[], updated: string[], removed: string[], deferred: string[]}}
+ * @returns {{clients, added: string[], updated: string[], removed: [], deferred: string[]}}
  */
 export function applyImport(clients, diff, opts = {}, now = new Date().toISOString()) {
   const skip = opts.skipChanges || new Set();
   const decisions = opts.decisions || new Map();
-  const remove = opts.removeMissing || new Set();
+  const conBase = !!diff.conBase;
   const out = { ...clients };
   const added = [];
   const updated = [];
-  const removed = [];
   const deferred = [];
 
   for (const r of diff.nuevos) {
@@ -159,6 +325,8 @@ export function applyImport(clients, diff, opts = {}, now = new Date().toISOStri
     c.extra = { ...(r.extra || {}) };
     c.origen = 'excel';
     c.excel = snapshot(r);
+    // Lo escrito en la columna «Notas» de la app es una nota del móvil
+    if (r.notasApp && r.notasApp.trim()) c.notas = [{ id: uid(), fecha: now, texto: r.notasApp.trim() }];
     if (Number.isFinite(r.lat) && Number.isFinite(r.lng)) {
       c.lat = r.lat; c.lng = r.lng; c.geo = 'exacta';
     }
@@ -169,44 +337,54 @@ export function applyImport(clients, diff, opts = {}, now = new Date().toISOStri
   for (const ch of diff.cambiados) {
     const prev = out[ch.id];
     if (!prev) continue;
-    const c = { ...prev, extra: { ...(prev.extra || {}) }, excel: snapshot(ch.record) };
-    const touched = ['excel'];
-    // Lo pendiente que este Excel ya no dice se quita
-    if (prunePending(c, ch.record)) touched.push('revisar');
+    const c = { ...prev, extra: { ...(prev.extra || {}) } };
+    const touched = [];
+    // El Excel que sacó la app no es «lo que dijo su Excel»: c.excel solo cambia con los demás
+    if (!conBase) {
+      c.excel = snapshot(ch.record, prev.excel);
+      touched.push('excel');
+      // Lo pendiente que este Excel ya no dice se quita
+      if (prunePending(c, ch.valores || {})) touched.push('revisar');
+    }
     const choice = skip.has(ch.id) ? 'mio' : (decisions.get(ch.id) || 'excel');
-    if (choice === 'excel' || choice === 'mio') {
-      if (choice === 'excel') {
-        Object.assign(c, applyChanges(c, ch.changes, ch.coords ? { lat: ch.record.lat, lng: ch.record.lng } : null, touched));
-        updated.push(c.id);
-      }
+    if (choice === 'excel') {
+      Object.assign(c, applyChanges(c, ch.changes, ch.coords ? { lat: ch.record.lat, lng: ch.record.lng } : null, touched));
+      const review = opts.revisarChoques ? ch.changes.filter((x) => x.conflicto) : [];
+      // Notas del móvil que su padre quitó: ya; las de un choque, solo si elige lo nuevo
+      const borrar = [...(ch.borrarNotas || [])];
+      for (const x of ch.changes) if (x.notas && !review.includes(x)) borrar.push(...x.notas);
+      if (borrar.length || ch.notaNueva) c.notas = notesAfter(c.notas, borrar, ch.notaNueva, now);
+      updated.push(c.id);
       // Los datos que trae este Excel quedan decididos; lo demás pendiente sigue pendiente
+      if (dropPending(c, ch.changes.map((x) => x.field), !!ch.coords)) touched.push('revisar');
+      if (review.length) {
+        c.revisar = appliedReview(c.revisar, review, now);
+        touched.push('revisar');
+      }
+    } else if (choice === 'mio') {
       if (dropPending(c, ch.changes.map((x) => x.field), !!ch.coords)) touched.push('revisar');
     } else if (choice === 'luego') {
       c.revisar = pendingReview(c.revisar, ch, now);
       touched.push('revisar');
       deferred.push(c.id);
     }
-    if (!c.origen) c.origen = 'excel';
+    if (!c.origen) { c.origen = 'excel'; touched.push('origen'); }
     touch(c, touched, now);
     out[c.id] = c;
   }
 
-  for (const it of [...diff.iguales, ...diff.enPapelera]) {
-    const prev = out[it.id];
-    if (!prev) continue;
-    const c = { ...prev, excel: snapshot(it.record), origen: prev.origen || 'excel' };
-    const touched = ['excel'];
-    if (prunePending(c, it.record)) touched.push('revisar');
-    // Con sello, para que en el otro aparato no vuelva la foto antigua del Excel
-    out[it.id] = touch(c, touched, now);
+  if (!conBase) {
+    for (const it of [...diff.iguales, ...diff.enPapelera]) {
+      const prev = out[it.id];
+      if (!prev) continue;
+      const c = { ...prev, excel: snapshot(it.record, prev.excel), origen: prev.origen || 'excel' };
+      const touched = ['excel'];
+      if (prunePending(c, it.valores || {})) touched.push('revisar');
+      // Con sello, para que en el otro aparato no vuelva la foto antigua del Excel
+      out[it.id] = touch(c, touched, now);
+    }
   }
-
-  for (const m of diff.desaparecidos) {
-    if (!remove.has(m.id) || !out[m.id]) continue;
-    out[m.id] = touch({ ...out[m.id], borrado: now }, ['borrado'], now);
-    removed.push(m.id);
-  }
-  return { clients: out, added, updated, removed, deferred };
+  return { clients: out, added, updated, removed: [], deferred };
 }
 
 // Aplica una lista de cambios del Excel a una copia del cliente.
@@ -218,7 +396,7 @@ export function applyChanges(c, changes, coords, touched = []) {
     if (x.field.startsWith('extra:')) {
       const k = x.field.slice(6);
       if (x.despues) res.extra[k] = x.despues; else delete res.extra[k];
-      touched.push('extra');
+      touched.push('extra', x.field);
     } else {
       res[x.field] = x.despues;
       touched.push(x.field);
@@ -235,17 +413,13 @@ export function applyChanges(c, changes, coords, touched = []) {
   return res;
 }
 
-// Valor que trae un registro del Excel para un dato (o un dato extra)
-function recordValue(r, field) {
-  if (field.startsWith('extra:')) return ((r.extra || {})[field.slice(6)]) || '';
-  return (r.fields && r.fields[field]) || '';
-}
-
-// Quita de lo pendiente lo que el Excel nuevo ya no dice. Devuelve si cambió algo.
-function prunePending(c, record) {
+// Quita de lo pendiente lo que el Excel nuevo ya no dice (valores: dato -> lo que dice).
+// Lo ya aplicado de un choque no se quita así: solo al decidirlo. Devuelve si cambió algo.
+function prunePending(c, valores) {
   if (!c.revisar) return false;
-  const keep = (c.revisar.cambios || []).filter((x) => recordValue(record, x.field) === (x.despues || ''));
-  if (keep.length === (c.revisar.cambios || []).length) return false;
+  const all = c.revisar.cambios || [];
+  const keep = all.filter((x) => x.aplicado || !(x.field in valores) || valores[x.field] === (x.despues || ''));
+  if (keep.length === all.length) return false;
   setPending(c, keep, c.revisar.coords);
   return true;
 }
@@ -268,19 +442,294 @@ function setPending(c, cambios, coords) {
 // Cambios aplazados ("Decidir más tarde"): se juntan con los que ya hubiera
 function pendingReview(prev, ch, now) {
   const byField = new Map(((prev && prev.cambios) || []).map((x) => [x.field, x]));
-  for (const x of ch.changes) byField.set(x.field, { field: x.field, label: x.label, despues: x.despues });
+  for (const x of ch.changes) {
+    byField.set(x.field, { field: x.field, label: x.label, despues: x.despues, ...(x.notas && x.notas.length ? { notas: x.notas } : {}) });
+  }
   const coords = ch.coords ? { lat: ch.record.lat, lng: ch.record.lng } : (prev && prev.coords) || null;
   return { fecha: now, cambios: [...byField.values()], coords };
 }
 
-// Lo que queda por decidir de un cliente: quita lo que ya coincide con lo actual
+// Choques ya aplicados con lo del Excel: queda lo que había en la app (antes) por si elige lo antiguo
+function appliedReview(prev, changes, now) {
+  const byField = new Map(((prev && prev.cambios) || []).map((x) => [x.field, x]));
+  for (const x of changes) {
+    byField.set(x.field, {
+      field: x.field, label: x.columna || x.label, despues: x.despues, antes: x.antes, aplicado: true,
+      cambiado: x.cambiado, ...(x.notas && x.notas.length ? { notas: x.notas } : {}),
+    });
+  }
+  return { ...(prev || {}), fecha: now, cambios: [...byField.values()], coords: (prev && prev.coords) || null };
+}
+
+// Lo que queda por decidir de un cliente. Cada cosa: { field, label, despues, ahora, nuevo,
+// antiguo, aplicado?, antes?, cambiado?, notas? }. nuevo: lo del Excel; antiguo: lo de la app.
+//   Sin aplicar (Decidir más tarde): sigue pendiente mientras la app no tenga lo del Excel.
+//   Aplicado (choque): sigue pendiente mientras la app tenga lo del Excel y antes fuera distinto.
 export function reviewItems(c) {
   if (!c || !c.revisar) return [];
-  return (c.revisar.cambios || []).filter((x) => {
-    const cur = x.field.startsWith('extra:') ? ((c.extra || {})[x.field.slice(6)] || '') : (c[x.field] || '');
-    return cur !== (x.despues || '');
-  }).map((x) => ({
-    ...x,
-    ahora: x.field.startsWith('extra:') ? ((c.extra || {})[x.field.slice(6)] || '') : (c[x.field] || ''),
-  }));
+  const out = [];
+  for (const x of c.revisar.cambios || []) {
+    const cur = appValue(c, x.field);
+    const despues = x.despues || '';
+    const live = x.aplicado ? cur === despues && (x.antes || '') !== cur : cur !== despues;
+    if (live) out.push({ ...x, ahora: cur, nuevo: despues, antiguo: x.aplicado ? x.antes || '' : cur });
+  }
+  return out;
+}
+
+/**
+ * Qué hacer al decidir lo pendiente de un cliente (lo usa store.resolveReview).
+ * choice: 'excel' («Con el nuevo», lo del Excel) | 'mio' («Con el antiguo», lo de la app).
+ * fields: solo esos datos (por defecto todos, también la posición).
+ * @returns {{ changes: {field, despues}[], coords, borrarNotas: string[], revisar }}
+ *   changes y coords para applyChanges; borrarNotas: notas del móvil que hay que borrar;
+ *   revisar: lo que queda pendiente (o null).
+ */
+export function decideReview(c, choice, fields = null) {
+  const all = (c && c.revisar && c.revisar.cambios) || [];
+  const pick = (x) => !fields || fields.includes(x.field);
+  const changes = [];
+  const borrarNotas = [];
+  for (const x of reviewItems(c).filter(pick)) {
+    if (x.aplicado) {
+      if (choice === 'mio') changes.push({ field: x.field, despues: x.antes || '' });
+      else borrarNotas.push(...(x.notas || []));
+    } else if (choice === 'excel') {
+      changes.push({ field: x.field, despues: x.despues || '' });
+      borrarNotas.push(...(x.notas || []));
+    }
+  }
+  const pendingCoords = (c && c.revisar && c.revisar.coords) || null;
+  const coords = !fields && choice === 'excel' ? pendingCoords : null;
+  const rest = all.filter((x) => !pick(x));
+  const keepCoords = fields ? pendingCoords : null;
+  const revisar = rest.length || keepCoords ? { ...c.revisar, cambios: rest, coords: keepCoords } : null;
+  return { changes, coords, borrarNotas, revisar };
+}
+
+// ---------- Subir un Excel ----------
+
+export const FRASE_PARADA = 'No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.';
+const frasePausa = (n) => `${n} ${n === 1 ? 'fila se ha quedado' : 'filas se han quedado'} en pausa: avisa a Samuel.`;
+
+const MOTIVOS = {
+  'no-se-lee': 'No se puede leer el archivo (¿no es un Excel?)',
+  vacio: 'El archivo no tiene ninguna hoja con datos',
+  'sin-nombre': 'No se encuentra la columna del nombre',
+  'sin-filas': 'No hay filas de clientes debajo de los títulos',
+  'nombres-vacios': 'La mayoría de las filas no tienen nombre (¿la columna del nombre es otra?)',
+};
+
+// Filas del mismo cliente dos veces: mismo «ID de la app», o mismo nombre y dirección (salvo que
+// sean clientes distintos de la app, con su ID cada uno). Devuelve Map registro -> { texto, con }
+function duplicates(records) {
+  const out = new Map();
+  const mark = (list, texto) => {
+    for (const r of list) out.set(r, { texto, con: list.filter((x) => x !== r).map((x) => x.row) });
+  };
+  for (const list of indexBy(records, (r) => r.appId || '').values()) if (list.length > 1) mark(list, 'El mismo cliente dos veces (mismo ID de la app)');
+  const rest = records.filter((r) => !out.has(r));
+  for (const list of indexBy(rest, (r) => keyNameAddr(r.fields)).values()) {
+    if (list.length < 2) continue;
+    const ids = list.map((r) => r.appId);
+    if (ids.every(Boolean) && new Set(ids).size === ids.length) continue;
+    mark(list, 'El mismo cliente dos veces (mismo nombre y dirección)');
+  }
+  return out;
+}
+
+const UNNAMED = /^Columna [A-Z]+$/;
+
+// La hoja (columnas de la tabla) después de subir: sin hoja, la de este Excel; con hoja, la misma
+// con las columnas nuevas de este Excel en su sitio. null si no cambia.
+function hojaAfter(hoja, sheet, a, now) {
+  const isCol = (c) => c && c.key && c.key !== NOTES_APP && !NOT_COLUMNS.includes(c.key);
+  const title = (i) => (UNNAMED.test(a.headers[i]) ? '' : a.headers[i]);
+  const width = (i) => (sheet.widths || [])[i] || null;
+  if (!hoja) {
+    const idx = a.cols.map((c, i) => i).filter((i) => isCol(a.cols[i]));
+    return { cols: idx.map((i) => ({ id: a.cols[i].id, title: title(i), key: a.cols[i].key })), topRows: a.headerIdx, widths: idx.map(width), mod: now };
+  }
+  const cols = hoja.cols.slice();
+  const widths = cols.map((_, i) => (hoja.widths || [])[i] || null);
+  const hasData = (i) => a.dataRows.some((r) => String((sheet.text[r] || [])[i] ?? '').trim());
+  let after = -1;
+  let added = false;
+  a.cols.forEach((c, i) => {
+    if (!isCol(c)) return;
+    if (!c.nueva) {
+      const at = cols.findIndex((x) => x.id === c.id);
+      if (at >= 0) after = at;
+      return;
+    }
+    if (!title(i) && !hasData(i)) return; // columna vacía y sin título: nada que guardar
+    cols.splice(after + 1, 0, { id: c.id, title: title(i), key: c.key });
+    widths.splice(after + 1, 0, width(i));
+    after++;
+    added = true;
+  });
+  return added ? { ...hoja, cols, widths, mod: now } : null;
+}
+
+function emptyPlan(now) {
+  return {
+    parar: null, frase: null, now,
+    hojas: [], hojaExcel: null, conBase: false, baseFecha: null, fila: null,
+    titulos: [], columnas: [], ignoradas: [],
+    pausadas: [], choques: [], faltan: [], vaciados: [],
+    hoja: null, diff: null,
+    resumen: { filas: 0, nuevos: 0, cambiados: 0, iguales: 0, papelera: 0, pausadas: 0, choques: 0, faltan: 0 },
+  };
+}
+
+function stop(plan, motivo, detalle = '') {
+  plan.parar = { motivo, texto: MOTIVOS[motivo] + (detalle ? ': ' + detalle : '') };
+  plan.frase = FRASE_PARADA;
+  return plan;
+}
+
+/**
+ * Qué haría subir este Excel. No cambia nada.
+ * @param source { data: Uint8Array, XLSX } o { sheets } (salida de readWorkbook)
+ * @param ctx { clients, hoja, sheetName (hoja de Excel de la última vez), purgados, now }
+ * @returns plan:
+ *   parar: null | { motivo, texto }  problema de columna: no se aplica nada
+ *     (motivo: 'no-se-lee' | 'vacio' | 'sin-nombre' | 'sin-filas' | 'nombres-vacios')
+ *   frase: la frase para su padre (parar o filas en pausa) o null
+ *   hojas, hojaExcel: hojas del libro y la usada; conBase, baseFecha: trae la hoja escondida
+ *   fila: número de fila de los títulos; titulos: tal cual (sin título: «Columna X»)
+ *   columnas: [{ letra, titulo, id, dato, nueva, por }]; ignoradas: las quitadas en la app
+ *   pausadas: [{ fila, motivo: 'sin-nombre' | 'repetido', texto, con?, valores: [{ letra, columna, valor }] }]
+ *   choques: [{ id, nombre, direccion, poblacion, campo, columna, antiguo, cambiado, nuevo }]
+ *   faltan: [{ id, nombre, direccion, poblacion }] (se quedan; no es un error)
+ *   vaciados: filas de clientes vaciados de la papelera (no vuelven)
+ *   hoja: la hoja que hay que guardar (store.setSheet) o null si no cambia
+ *   resumen: { filas, nuevos, cambiados, iguales, papelera, pausadas, choques, faltan }
+ *   diff: para applyUpload
+ */
+export function planUpload(source, ctx = {}) {
+  const clients = ctx.clients || {};
+  const hoja = ctx.hoja || null;
+  const now = ctx.now || new Date().toISOString();
+  const plan = emptyPlan(now);
+  let sheets;
+  try {
+    sheets = source.sheets || readWorkbook(source.data, source.XLSX);
+  } catch (e) {
+    return stop(plan, 'no-se-lee', (e && e.message) || String(e));
+  }
+  const base = sheets.base || null;
+  plan.hojas = sheets.map((s) => s.name);
+  plan.conBase = !!base;
+  plan.baseFecha = base ? base.fecha : null;
+  if (!sheets.length) return stop(plan, 'vacio');
+
+  // La hoja de Excel de la última vez primero; si no, la primera con nombres y filas
+  const order = [...sheets].sort((x, y) => (y.name === ctx.sheetName) - (x.name === ctx.sheetName));
+  let chosen = null;
+  for (const s of order) {
+    const a = analyzeSheet(s, { hoja, base });
+    if (!chosen || (chosen.a.mapping.nombre === undefined && a.mapping.nombre !== undefined)) chosen = { s, a };
+    if (a.mapping.nombre !== undefined && a.dataRows.length) { chosen = { s, a }; break; }
+  }
+  const { s, a } = chosen;
+  plan.hojaExcel = s.name;
+  plan.fila = a.headerIdx + 1;
+  plan.titulos = a.headers;
+  plan.columnas = a.cols.map((c, i) => ({ letra: columnLetter(i), titulo: a.headers[i], id: c.id, dato: c.key, nueva: !!c.nueva, por: c.por }));
+  plan.ignoradas = plan.columnas.filter((c) => c.por === 'quitada');
+  if (a.mapping.nombre === undefined) return stop(plan, 'sin-nombre');
+
+  const { records, sinNombre } = readRecords(s, a, a.mapping, base);
+  plan.resumen.filas = records.length + sinNombre.length;
+  if (!plan.resumen.filas) return stop(plan, 'sin-filas');
+  if (!records.length || sinNombre.length * 2 > plan.resumen.filas) {
+    return stop(plan, 'nombres-vacios', `${sinNombre.length} de ${plan.resumen.filas} filas sin nombre`);
+  }
+
+  // Problemas de fila: solo esas filas quedan en pausa, con todos sus valores para el informe
+  const dups = duplicates(records);
+  const pausadas = [
+    ...sinNombre.map((x) => ({ fila: x.row, motivo: 'sin-nombre', texto: 'Fila con datos pero sin nombre', appId: x.appId })),
+    ...[...dups].map(([r, d]) => ({ fila: r.row, motivo: 'repetido', texto: d.texto, con: d.con, appId: r.appId })),
+  ].sort((x, y) => x.fila - y.fila);
+  plan.pausadas = pausadas.map(({ appId, ...p }) => ({ ...p, ...(appId ? { appId } : {}), valores: rowCells(s, a, p.fila) }));
+  const ok = records.filter((r) => !dups.has(r));
+
+  const diff = diffImport(clients, ok, { conBase: !!base, baseFecha: plan.baseFecha, purgados: ctx.purgados });
+  plan.diff = diff;
+  plan.choques = diff.cambiados.flatMap((ch) => ch.changes.filter((x) => x.conflicto).map((x) => ({
+    id: ch.id, nombre: ch.nombre, direccion: ch.direccion || '', poblacion: ch.poblacion || '',
+    campo: x.field, columna: x.columna, antiguo: x.antes, cambiado: x.cambiado, nuevo: x.despues,
+  })));
+  // El cliente de una fila en pausa no «falta»
+  const enPausa = new Set(pausadas.map((p) => p.appId).filter(Boolean));
+  plan.faltan = diff.faltan.filter((f) => !enPausa.has(f.id));
+  plan.vaciados = diff.vaciados.map((r) => ({ fila: r.row, appId: r.appId, nombre: r.fields.nombre }));
+  plan.hoja = hojaAfter(hoja, s, a, now);
+  plan.resumen = {
+    filas: plan.resumen.filas, nuevos: diff.nuevos.length, cambiados: diff.cambiados.length, iguales: diff.iguales.length,
+    papelera: diff.enPapelera.length, pausadas: plan.pausadas.length, choques: plan.choques.length, faltan: plan.faltan.length,
+  };
+  plan.frase = plan.pausadas.length ? frasePausa(plan.pausadas.length) : null;
+  return plan;
+}
+
+/**
+ * Aplica una subida: todo menos las filas en pausa. Los choques entran con lo del Excel y
+ * quedan en «Por revisar» (para «Con el antiguo»: store.resolveReview(id, 'mio', [campo])).
+ * Nunca borra un cliente. Con un plan parado lanza un error (no se aplica nada).
+ * @returns {{ clients, hoja, added, updated, choques }}  hoja: para store.setSheet, o null
+ */
+export function applyUpload(clients, plan, now = plan && plan.now) {
+  if (!plan || plan.parar || !plan.diff) throw new Error('Subida en pausa: no se aplica nada');
+  const res = applyImport(clients, plan.diff, { revisarChoques: true }, now);
+  return { clients: res.clients, hoja: plan.hoja, added: res.added, updated: res.updated, choques: plan.choques };
+}
+
+/**
+ * El informe para Samuel (para makeAviso / store.addAviso), o null si no hay nada que contar.
+ * extra: datos que añade la pantalla (archivo, versión…), van al principio de detalles.
+ */
+export function uploadAviso(plan, extra = {}) {
+  const r = plan.resumen;
+  let tipo = null;
+  let mensaje = '';
+  if (plan.parar) {
+    tipo = 'subida-parada';
+    mensaje = 'No se ha subido nada: ' + plan.parar.texto;
+  } else if (plan.pausadas.length) {
+    tipo = 'subida-filas-en-pausa';
+    mensaje = `${plan.pausadas.length} de ${r.filas} filas en pausa (no se han subido); el resto, sí`;
+  } else if (plan.choques.length || plan.faltan.length || plan.vaciados.length || plan.ignoradas.length) {
+    tipo = 'subida-informe';
+    mensaje = 'Subida hecha';
+  }
+  if (!tipo) return null;
+  const extras = [
+    plan.choques.length ? `${plan.choques.length} choques (entra lo del Excel; lo de la app, en Por revisar)` : '',
+    plan.faltan.length ? `${plan.faltan.length} clientes no están en el Excel (se quedan)` : '',
+  ].filter(Boolean);
+  if (!plan.parar && extras.length) mensaje += '. ' + extras.join('. ');
+  return {
+    tipo,
+    mensaje,
+    detalles: {
+      ...extra,
+      problema: plan.parar,
+      resumen: r,
+      hojaExcel: plan.hojaExcel,
+      hojas: plan.hojas,
+      conBase: plan.conBase,
+      baseFecha: plan.baseFecha,
+      fila: plan.fila,
+      titulos: plan.titulos,
+      columnas: plan.columnas,
+      ignoradas: plan.ignoradas,
+      pausadas: plan.pausadas,
+      choques: plan.choques,
+      vaciados: plan.vaciados,
+      faltan: plan.faltan,
+    },
+  };
 }

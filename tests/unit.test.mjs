@@ -139,20 +139,21 @@ test('reimportar detecta nuevos, cambiados, desaparecidos y respeta lo editado a
   assert.equal(diff.desaparecidos.length, 1);
   assert.equal(diff.desaparecidos[0].nombre, 'Panadería Ana');
 
+  // Subir un Excel nunca borra un cliente (aunque se pida, como hacía la pantalla antigua)
   const res = applyImport(clients, diff, { removeMissing: new Set([diff.desaparecidos[0].id]) });
   const c = res.clients;
   assert.equal(c[pepe.id].telefono, '600000000');
   assert.equal(c[pepe.id].notas.length, 1);
   assert.equal(c[lopez.id].direccion, 'Calle Sol 9');
   assert.equal(c[lopez.id].geo, 'pendiente', 'dirección cambiada: hay que volver a ubicarla');
-  assert.ok(c[diff.desaparecidos[0].id].borrado);
-  assert.equal(Object.values(c).filter((x) => !x.borrado).length, 3);
+  assert.ok(!c[diff.desaparecidos[0].id].borrado);
+  assert.equal(Object.values(c).filter((x) => !x.borrado).length, 4);
 
-  // Una tercera importación igual no propone nada
+  // Una tercera importación igual no propone nada (el que falta sigue faltando y se queda)
   const again = importAoa(v2, c).diff;
   assert.equal(again.nuevos.length, 0);
   assert.equal(again.cambiados.length, 0);
-  assert.equal(again.desaparecidos.length, 0);
+  assert.equal(again.desaparecidos.length, 1);
 });
 
 test('reimportar sin código empareja por nombre y dirección', () => {
@@ -317,15 +318,25 @@ test('Por revisar se limpia si el Excel vuelve al valor de la app', () => {
   assert.equal(cl[id].revisar, undefined);
 });
 
-test('volver a cargar el Excel que saca la app no mete las visitas como datos (las notas del móvil, con la hoja escondida, en la Tarea 4)', () => {
+test('volver a cargar el Excel que saca la app no mete las notas ni las visitas como datos ni duplica nada', () => {
   let cl = imp([['Nombre', 'Teléfono', 'Población'], ['Bar', '600000001', 'Getafe']], {}, undefined, '2026-01-01T00:00:00.000Z').res.clients;
   const id = Object.keys(cl)[0];
-  cl[id] = { ...cl[id], visitas: [{ id: 'v1', fecha: '2026-02-02T10:00:00.000Z' }] };
-  const out = exportWorkbook(Object.values(cl), XLSX, sheetFromImport(['Nombre', 'Teléfono', 'Población'], { nombre: 0, telefono: 1, poblacion: 2 }, 0, [], 'x'));
+  cl[id] = { ...cl[id], notas: [{ id: 'n1', fecha: '2026-02-01T10:00:00.000Z', texto: 'pedido jueves' }], visitas: [{ id: 'v1', fecha: '2026-02-02T10:00:00.000Z' }] };
+  const hoja = sheetFromImport(['Nombre', 'Teléfono', 'Población'], { nombre: 0, telefono: 1, poblacion: 2 }, 0, [], 'x');
+  const out = exportWorkbook(Object.values(cl), XLSX, hoja);
   const s = readWorkbook(new Uint8Array(out), XLSX)[0];
   const a = analyzeSheet(s);
   const diff = diffImport(cl, buildRecords(s, a, a.mapping));
   assert.equal(diff.cambiados.length, 0);
+  // Por el camino de la subida (hoja escondida y notas separadas): nada cambia ni se duplica
+  const plan = planUpload({ data: new Uint8Array(out), XLSX }, { clients: cl, hoja, now: '2026-03-01T00:00:00.000Z' });
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(plan.resumen.nuevos, 0);
+  const res = applyUpload(cl, plan, '2026-03-01T00:00:00.000Z');
+  assert.equal(Object.keys(res.clients).length, 1);
+  assert.deepEqual(res.clients[id].notas.map((n) => [n.id, !!n.borrada]), [['n1', false]]);
+  assert.equal(res.clients[id].observaciones, '');
+  assert.equal(res.clients[id].visitas.length, 1);
 });
 
 test('la foto del Excel de los clientes sin cambios no vuelve atrás al unir con el otro aparato', () => {
@@ -804,4 +815,388 @@ test('mergeAvisos: une sin duplicar, ordena por fecha y se queda con los 50 últ
   assert.equal(m[49].id, 'i59');
   assert.deepEqual(mergeAvisos(m, a).map((x) => x.id), m.map((x) => x.id));
   assert.deepEqual(mergeAvisos(undefined, null), []);
+});
+
+// ---------- Subir un Excel, aunque sea viejo (Tarea 4) ----------
+import { planUpload, applyUpload, uploadAviso, decideReview } from '../js/importer.js';
+
+const D1 = '2026-12-01T09:00:00.000Z'; // primera carga
+const D2 = '2026-12-02T09:00:00.000Z'; // descarga del Excel
+const D3 = '2026-12-03T09:00:00.000Z'; // cambio en la app
+const D4 = '2026-12-04T09:00:00.000Z'; // subida
+const D5 = '2026-12-05T09:00:00.000Z';
+
+const planDe = (buf, st, now = D4, ctx = {}) => planUpload({ data: new Uint8Array(buf), XLSX }, { clients: st.clients, hoja: st.hoja, now, ...ctx });
+
+function subir(buf, st, now = D4) {
+  const plan = planDe(buf, st, now);
+  assert.equal(plan.parar, null, JSON.stringify(plan.parar));
+  const res = applyUpload(st.clients, plan, now);
+  return { plan, res, st: { clients: res.clients, hoja: res.hoja || st.hoja } };
+}
+
+function libro(aoa, ref = null, name = 'Hoja1') {
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  if (ref) ws['!ref'] = ref;
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, name);
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+}
+
+const primeraCarga = (aoa, ref = null) => subir(libro(aoa, ref), { clients: {}, hoja: null }, D1).st;
+const primeraTerr = () => primeraCarga(TERR, 'A1:I6');
+const porNombre = (clients, n) => Object.values(clients).find((c) => c.nombre === n && !c.borrado);
+const descargar = (st, t = D2) => exportWorkbook(Object.values(st.clients), XLSX, st.hoja, t, 'Territorio');
+
+// Lo que hace la tabla al escribir en una celda: el dato y su fecha
+function cambiarEnApp(c, patch, t = D3) {
+  for (const [k, v] of Object.entries(patch)) {
+    if (k.startsWith('extra:')) c.extra = { ...(c.extra || {}), [k.slice(6)]: v };
+    else c[k] = v;
+  }
+  touch(c, Object.keys(patch), t);
+}
+
+// Lo que hace su padre en Excel: cambiar una celda (fila por el nombre, columna por el título)
+function editarCelda(buf, titulo, nombre, valor) {
+  const wb = XLSX.read(buf, { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+  const hr = rows.findIndex((r) => r.includes(titulo));
+  const c = rows[hr].indexOf(titulo);
+  const r = rows.findIndex((x, i) => i > hr && x.includes(nombre));
+  assert.ok(hr >= 0 && c >= 0 && r > hr, `celda ${titulo}/${nombre}`);
+  XLSX.utils.sheet_add_aoa(ws, [[valor]], { origin: { r, c } });
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+}
+
+const NOTA_LUIS = 'Abre tarde, llamar antes de ir porque cierra a mediodía y el dueño no siempre está';
+
+test('T4 (a): subir el Excel descargado sin tocar no cambia nada; lo cambiado después en la app se queda', () => {
+  const st = primeraTerr();
+  assert.equal(Object.keys(st.clients).length, 3);
+  assert.ok(st.hoja && st.hoja.cols.length === 9);
+  const buf = descargar(st);
+  cambiarEnApp(porNombre(st.clients, 'Bar Luis'), { telefono: '699999999', 'extra:Columna A': '20' });
+  const { plan, st: st2 } = subir(buf, st);
+  assert.equal(plan.conBase, true);
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(plan.resumen.nuevos, 0);
+  assert.equal(plan.choques.length, 0);
+  assert.equal(plan.hoja, null);
+  assert.deepEqual(plan.faltan, []);
+  const luis = porNombre(st2.clients, 'Bar Luis');
+  assert.equal(luis.telefono, '699999999');
+  assert.equal(luis.extra['Columna A'], '20');
+  assert.equal(uploadAviso(plan), null, 'nada que contar a Samuel');
+});
+
+test('T4 (b): lo cambiado en su Excel entra y lo cambiado en la app se queda', () => {
+  const st = primeraTerr();
+  let buf = descargar(st);
+  buf = editarCelda(buf, 'Phone Number', 'Ferretería Ana', '916999999');
+  cambiarEnApp(porNombre(st.clients, 'Ferretería Ana'), { telefono: '600000009' });
+  const { plan, st: st2 } = subir(buf, st);
+  assert.equal(plan.resumen.cambiados, 1);
+  assert.equal(plan.choques.length, 0);
+  const ana = porNombre(st2.clients, 'Ferretería Ana');
+  assert.equal(ana.telefono2, '916999999');
+  assert.equal(ana.telefono, '600000009');
+  assert.equal(ana.revisar, undefined);
+});
+
+test('T4 (c): la misma celda cambiada en los dos sitios: entra la del Excel y queda para revisar con la antigua', () => {
+  const st = primeraTerr();
+  let buf = descargar(st);
+  buf = editarCelda(buf, 'TELÉFONO', 'Bar Luis', '688888888');
+  const id = porNombre(st.clients, 'Bar Luis').id;
+  cambiarEnApp(st.clients[id], { telefono: '699999999' });
+  const { plan, st: st2 } = subir(buf, st);
+  assert.deepEqual(plan.choques, [{
+    id, nombre: 'Bar Luis', direccion: 'Calle Sol 4', poblacion: 'Getafe',
+    campo: 'telefono', columna: 'TELÉFONO', antiguo: '699999999', cambiado: D3, nuevo: '688888888',
+  }]);
+  const luis = st2.clients[id];
+  assert.equal(luis.telefono, '688888888');
+  const items = reviewItems(luis);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].aplicado, true);
+  assert.equal(items[0].nuevo, '688888888');
+  assert.equal(items[0].antiguo, '699999999');
+  // «Con el antiguo» devuelve lo de la app; «Con el nuevo» deja lo del Excel
+  assert.deepEqual(decideReview(luis, 'mio'), { changes: [{ field: 'telefono', despues: '699999999' }], coords: null, borrarNotas: [], revisar: null });
+  assert.deepEqual(decideReview(luis, 'excel'), { changes: [], coords: null, borrarNotas: [], revisar: null });
+  // Solo otro dato: no se decide nada y sigue pendiente
+  const otro = decideReview(luis, 'mio', ['direccion']);
+  assert.deepEqual(otro.changes, []);
+  assert.equal(otro.revisar.cambios.length, 1);
+  // Para Samuel: los choques van al informe
+  const av = uploadAviso(plan);
+  assert.equal(av.detalles.choques.length, 1);
+  assert.equal(av.detalles.choques[0].antiguo, '699999999');
+});
+
+test('T4 (d): su Excel de siempre (sin hoja escondida) tras cambiar una celda en la app: la de la app se queda', () => {
+  const st = primeraTerr();
+  cambiarEnApp(porNombre(st.clients, 'Bar Luis'), { telefono: '699999999' });
+  const terr2 = TERR.map((r) => r.slice());
+  terr2[4][3] = 'Leganés Centro'; // en su Excel cambió la población de Ana
+  const { plan, st: st2 } = subir(libro(terr2, 'A1:I6'), st);
+  assert.equal(plan.conBase, false);
+  assert.equal(plan.choques.length, 0);
+  assert.equal(plan.hoja, null, 'mismas columnas: la hoja no cambia');
+  assert.equal(porNombre(st2.clients, 'Bar Luis').telefono, '699999999');
+  assert.equal(porNombre(st2.clients, 'Ferretería Ana').poblacion, 'Leganés Centro');
+});
+
+test('T4 (e): columna renombrada en la app después de descargar: se reconoce por la hoja escondida', () => {
+  const st = primeraTerr();
+  const { hoja, col } = addColumn(st.hoja, 'Zona', 'Primary City', D1);
+  st.hoja = hoja;
+  cambiarEnApp(porNombre(st.clients, 'Bar Luis'), { ['extra:' + col.id]: 'Sur' }, D1);
+  let buf = descargar(st);
+  st.hoja = renameColumn(st.hoja, col.id, 'Área', D3);
+  buf = editarCelda(buf, 'Zona', 'Bar Luis', 'Norte');
+  buf = editarCelda(buf, 'Zona', 'Ferretería Ana', 'Este');
+  const { plan, st: st2 } = subir(buf, st);
+  assert.equal(plan.hoja, null, 'no aparece una columna nueva');
+  assert.equal(plan.columnas.find((c) => c.titulo === 'Zona').id, col.id);
+  assert.equal(porNombre(st2.clients, 'Bar Luis').extra[col.id], 'Norte');
+  assert.equal(porNombre(st2.clients, 'Ferretería Ana').extra[col.id], 'Este');
+  assert.ok(Object.values(st2.clients).every((c) => !('Zona' in (c.extra || {}))));
+});
+
+test('T4 (f): la nota del móvil que va en la celda de notas no se duplica ni cambia las observaciones', () => {
+  const st = primeraTerr();
+  const luis = porNombre(st.clients, 'Bar Luis');
+  luis.notas = [{ id: 'n1', fecha: '2026-12-01T10:00:00.000Z', texto: 'Pedir catálogo' }];
+  const buf = descargar(st);
+  // Otra nota del móvil después de descargar: no está en el archivo y no se toca
+  luis.notas = [...luis.notas, { id: 'n2', fecha: D3, texto: 'Volver en enero' }];
+  let r = subir(buf, st);
+  assert.equal(r.plan.resumen.cambiados, 0);
+  let l2 = r.st.clients[luis.id];
+  assert.equal(l2.observaciones, NOTA_LUIS);
+  assert.deepEqual(l2.notas.map((n) => [n.id, !!n.borrada]), [['n1', false], ['n2', false]]);
+  // Su padre cambia su texto en Excel y deja la nota al final: entra su texto, las notas siguen
+  const editado = editarCelda(buf, LONG, 'Bar Luis', 'Abre tarde siempre. Pedir catálogo');
+  r = subir(editado, st);
+  l2 = r.st.clients[luis.id];
+  assert.equal(l2.observaciones, 'Abre tarde siempre');
+  assert.deepEqual(l2.notas.map((n) => [n.id, !!n.borrada]), [['n1', false], ['n2', false]]);
+});
+
+test('T4: un Excel viejo después de subir el descargado no deshace lo nuevo', () => {
+  let st = primeraTerr();
+  cambiarEnApp(porNombre(st.clients, 'Bar Luis'), { telefono: '699999999' });
+  st = subir(descargar(st, D3), st, D4).st; // el descargado, sin tocar
+  const r = subir(libro(TERR, 'A1:I6'), st, D5); // y luego su Excel de siempre
+  assert.equal(r.plan.resumen.cambiados, 0);
+  assert.equal(porNombre(r.st.clients, 'Bar Luis').telefono, '699999999');
+});
+
+test('T4: la posición que trae el Excel descargado no mueve al cliente', () => {
+  const st = primeraTerr();
+  Object.assign(porNombre(st.clients, 'Bar Luis'), { lat: 40.30, lng: -3.73, geo: 'exacta' });
+  const buf = descargar(st);
+  cambiarEnApp(porNombre(st.clients, 'Bar Luis'), { lat: 40.35, lng: -3.75, geo: 'manual' });
+  const { st: st2 } = subir(buf, st);
+  const l = porNombre(st2.clients, 'Bar Luis');
+  assert.deepEqual([l.lat, l.lng, l.geo], [40.35, -3.75, 'manual']);
+});
+
+test('T4: problema de columna: no se aplica nada y queda el informe', () => {
+  const st = primeraTerr();
+  const casos = [
+    [new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4, 5, 6]), 'no-se-lee'],
+    [libro([['Teléfono', 'Población'], ['600000001', 'Getafe']]), 'sin-nombre'],
+    [libro([['Nombre', 'Teléfono']]), 'sin-filas'],
+    [libro([['Nombre', 'Teléfono'], ['', '600000001'], ['', '600000002'], ['Bar', '600000003']]), 'nombres-vacios'],
+  ];
+  for (const [buf, motivo] of casos) {
+    const plan = planDe(buf, st);
+    assert.equal(plan.parar && plan.parar.motivo, motivo);
+    assert.equal(plan.frase, 'No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.');
+    assert.throws(() => applyUpload(st.clients, plan, D4));
+    const av = uploadAviso(plan, { archivo: 'x.xlsx' });
+    assert.equal(av.tipo, 'subida-parada');
+    assert.equal(av.detalles.problema.motivo, motivo);
+    assert.equal(av.detalles.archivo, 'x.xlsx');
+    assert.deepEqual(JSON.parse(JSON.stringify(makeAviso(av, D4, 'ordenador'))).detalles.problema.motivo, motivo);
+  }
+  const titulos = uploadAviso(planDe(libro([['Teléfono', 'Población'], ['600000001', 'Getafe']]), st)).detalles.titulos;
+  assert.deepEqual(titulos, ['Teléfono', 'Población']);
+});
+
+test('T4: filas con problema: solo esas quedan en pausa, con todos sus valores, y el resto se sube', () => {
+  const aoa = [
+    ['Nombre', 'Dirección', 'Teléfono'],
+    ['Bar Sol', 'C/ Sol 1', '600000001'],
+    ['', 'C/ Luna 2', '600000002'], // sin nombre
+    ['Kiosco Mar', 'C/ Mar 3', '600000003'],
+    ['Kiosco Mar', 'Calle Mar 3', '600000004'], // el mismo cliente dos veces
+    ['Taller Río', 'C/ Río 4', '600000005'],
+  ];
+  const plan = planDe(libro(aoa), { clients: {}, hoja: null }, D1);
+  assert.equal(plan.parar, null);
+  assert.deepEqual(plan.pausadas.map((p) => [p.fila, p.motivo]), [[3, 'sin-nombre'], [4, 'repetido'], [5, 'repetido']]);
+  assert.deepEqual(plan.pausadas[0].valores, [{ letra: 'B', columna: 'Dirección', valor: 'C/ Luna 2' }, { letra: 'C', columna: 'Teléfono', valor: '600000002' }]);
+  assert.deepEqual(plan.pausadas[1].con, [5]);
+  assert.equal(plan.frase, '3 filas se han quedado en pausa: avisa a Samuel.');
+  const res = applyUpload({}, plan, D1);
+  assert.deepEqual(Object.values(res.clients).map((c) => c.nombre).sort(), ['Bar Sol', 'Taller Río']);
+  const av = uploadAviso(plan);
+  assert.equal(av.tipo, 'subida-filas-en-pausa');
+  assert.equal(av.detalles.pausadas.length, 3);
+  assert.equal(av.detalles.pausadas[2].valores[2].valor, '600000004');
+  assert.deepEqual(av.detalles.columnas.map((c) => [c.letra, c.titulo, c.dato]), [['A', 'Nombre', 'nombre'], ['B', 'Dirección', 'direccion'], ['C', 'Teléfono', 'telefono']]);
+  // El mismo «ID de la app» en dos filas
+  const st = primeraCarga([['Nombre', 'Teléfono'], ['Bar', '600000001'], ['Tienda', '600000002']]);
+  const [a, b] = Object.values(st.clients);
+  const dup = planDe(libro([['Nombre', 'Teléfono', 'ID de la app'], ['Bar', '611111111', a.id], ['Tienda', '622222222', a.id], ['Tienda', '600000002', b.id]]), st);
+  assert.deepEqual(dup.pausadas.map((p) => [p.fila, p.motivo]), [[2, 'repetido'], [3, 'repetido']]);
+  assert.equal(dup.frase, '2 filas se han quedado en pausa: avisa a Samuel.');
+  const r2 = applyUpload(st.clients, dup, D4);
+  assert.equal(r2.clients[a.id].telefono, '600000001', 'la fila en pausa no se aplica');
+  assert.equal(dup.faltan.length, 0, 'el cliente de una fila en pausa no falta');
+});
+
+test('T4: un cliente que falta en el Excel se queda y se apunta en el informe', () => {
+  const st = primeraTerr();
+  const sinTaller = TERR.filter((r) => r[1] !== 'Taller Paco');
+  const { plan, st: st2 } = subir(libro(sinTaller, 'A1:I5'), st);
+  const taller = porNombre(st.clients, 'Taller Paco');
+  assert.deepEqual(plan.faltan, [{ id: taller.id, nombre: 'Taller Paco', direccion: 'Av. Madrid 10', poblacion: 'Fuenlabrada' }]);
+  assert.equal(plan.frase, null, 'no es un error: a su padre no se le dice nada');
+  assert.ok(!st2.clients[taller.id].borrado);
+  const av = uploadAviso(plan);
+  assert.equal(av.tipo, 'subida-informe');
+  assert.equal(av.detalles.faltan[0].nombre, 'Taller Paco');
+});
+
+test('T4: dos columnas con el mismo título tienen ids distintos y no se pisan', () => {
+  const h = sheetFromImport(['Zona', 'Nombre', 'Zona'], { nombre: 1 }, 0, [], D1);
+  assert.deepEqual(h.cols.map((c) => c.title), ['Zona', 'Nombre', 'Zona']);
+  assert.equal(new Set(h.cols.map((c) => c.id)).size, 3);
+  const st = primeraCarga([['Zona', 'Nombre', 'Zona'], ['Norte', 'Bar', 'Sur']]);
+  assert.deepEqual(st.hoja.cols.map((c) => c.title), ['Zona', 'Nombre', 'Zona']);
+  const c = porNombre(st.clients, 'Bar');
+  assert.deepEqual(st.hoja.cols.filter((x) => x.key.startsWith('extra:')).map((x) => cellValue(c, x)), ['Norte', 'Sur']);
+  const buf = exportWorkbook(Object.values(st.clients), XLSX, st.hoja, D2);
+  const rows = XLSX.utils.sheet_to_json(XLSX.read(buf, { type: 'array' }).Sheets.Hoja1, { header: 1, defval: '' });
+  assert.deepEqual(rows[0].slice(0, 3), ['Zona', 'Nombre', 'Zona']);
+  assert.deepEqual(rows[1].slice(0, 3), ['Norte', 'Bar', 'Sur']);
+  const { plan } = subir(buf, st);
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(plan.hoja, null);
+});
+
+test('T4: la columna «Notas» que añade la app lleva solo notas del móvil, nunca observaciones', () => {
+  const st = primeraCarga([['Nombre', 'Teléfono'], ['Bar', '600000001'], ['Tienda', '600000002']]);
+  assert.equal(notesColumn(st.hoja), null);
+  const bar = porNombre(st.clients, 'Bar');
+  bar.notas = [{ id: 'n', fecha: '2026-12-01T10:00:00.000Z', texto: 'Llamar el lunes' }];
+  const buf = descargar(st);
+  let r = subir(buf, st);
+  assert.equal(r.plan.resumen.cambiados, 0);
+  assert.equal(r.plan.hoja, null, 'la columna de la app no entra en su hoja');
+  assert.deepEqual(r.st.clients[bar.id].notas.map((n) => [n.texto, !!n.borrada]), [['Llamar el lunes', false]]);
+  // Escribe en la celda «Notas» en Excel: queda como nota del móvil, no en observaciones
+  let ed = editarCelda(buf, 'Notas', 'Bar', 'Llamar el lunes. Traer muestras');
+  ed = editarCelda(ed, 'Notas', 'Tienda', 'Cierra en agosto');
+  r = subir(ed, st);
+  const b2 = r.st.clients[bar.id];
+  const t2 = porNombre(r.st.clients, 'Tienda');
+  assert.equal(b2.observaciones, '');
+  assert.equal(t2.observaciones, '');
+  assert.equal(joinNotes('', b2.notas), 'Llamar el lunes. Traer muestras');
+  assert.equal(joinNotes('', t2.notas), 'Cierra en agosto');
+  // Y vuelve a salir igual
+  const again = subir(exportWorkbook(Object.values(r.st.clients), XLSX, r.st.hoja, D5), r.st, D5);
+  assert.equal(again.plan.resumen.cambiados, 0);
+});
+
+test('T4: choque en la celda de notas: las notas del móvil solo se borran al elegir «Con el nuevo»', () => {
+  const st = primeraTerr();
+  const luis = porNombre(st.clients, 'Bar Luis');
+  luis.notas = [{ id: 'n1', fecha: '2026-12-01T10:00:00.000Z', texto: 'Pedir catálogo' }];
+  let buf = descargar(st);
+  cambiarEnApp(luis, { observaciones: 'Cambiado en la app' });
+  buf = editarCelda(buf, LONG, 'Bar Luis', 'Abre tarde. Pedir catálogo ya'); // la nota editada dentro de su texto
+  const { plan, st: st2 } = subir(buf, st);
+  assert.equal(plan.choques.length, 1);
+  assert.equal(plan.choques[0].campo, 'observaciones');
+  assert.equal(plan.choques[0].antiguo, 'Cambiado en la app');
+  const l2 = st2.clients[luis.id];
+  assert.equal(l2.observaciones, 'Abre tarde. Pedir catálogo ya');
+  assert.equal(l2.notas[0].borrada, undefined, 'hasta decidir, la nota sigue');
+  assert.deepEqual(decideReview(l2, 'excel').borrarNotas, ['n1']);
+  const mio = decideReview(l2, 'mio');
+  assert.deepEqual(mio.changes, [{ field: 'observaciones', despues: 'Cambiado en la app' }]);
+  assert.deepEqual(mio.borrarNotas, []);
+});
+
+test('T4: su Excel de siempre con su texto de notas cambiado no borra las notas del móvil', () => {
+  const st = primeraTerr();
+  const luis = porNombre(st.clients, 'Bar Luis');
+  luis.notas = [{ id: 'n1', fecha: '2026-12-02T10:00:00.000Z', texto: 'Pedir catálogo' }];
+  const terr2 = TERR.map((r) => r.slice());
+  terr2[3][8] = 'Abre tarde, mejor llamar'; // en su Excel no están las notas del móvil
+  const { plan, st: st2 } = subir(libro(terr2, 'A1:I6'), st);
+  assert.equal(plan.choques.length, 0);
+  const l2 = st2.clients[luis.id];
+  assert.equal(l2.observaciones, 'Abre tarde, mejor llamar');
+  assert.deepEqual(l2.notas.map((n) => [n.id, !!n.borrada]), [['n1', false]]);
+});
+
+// Lo que hace su padre en Excel con columnas enteras (quitar, añadir, mover)
+function rehacer(buf, fn) {
+  const wb = XLSX.read(buf, { type: 'array' });
+  const name = wb.SheetNames[0];
+  const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: '', blankrows: true });
+  wb.Sheets[name] = XLSX.utils.aoa_to_sheet(fn(rows));
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+}
+
+test('T4: quita una columna y añade otra en su sitio en Excel: nada va a parar a la columna equivocada', () => {
+  const st = primeraTerr();
+  const { hoja, col } = addColumn(st.hoja, 'Zona', 'Primary City', D1);
+  st.hoja = hoja;
+  cambiarEnApp(porNombre(st.clients, 'Bar Luis'), { ['extra:' + col.id]: 'Sur' }, D1);
+  let buf = descargar(st);
+  st.hoja = renameColumn(st.hoja, col.id, 'Área', D3); // renombrada en la app después de descargar
+  buf = rehacer(buf, (rows) => {
+    const h = rows.findIndex((r) => r.includes('ID de la app'));
+    const cp = rows[h].indexOf('CP');
+    const zona = rows[h].indexOf('Zona');
+    return rows.map((r, i) => {
+      const x = r.slice();
+      if (i > h && x[1] === 'Bar Luis') x[zona] = 'Norte';
+      x.splice(cp, 1, i < h ? '' : i === h ? 'Comercial' : ({ 'Bar Luis': 'Juan', 'Ferretería Ana': 'Pepa' })[x[1]] || '');
+      return x;
+    });
+  });
+  const { plan, st: st2 } = subir(buf, st);
+  const luis = porNombre(st2.clients, 'Bar Luis');
+  assert.equal(luis.extra[col.id], 'Norte');
+  assert.equal(luis.cp, '28901', 'el código postal no se toca: su columna no viene');
+  assert.equal(porNombre(st2.clients, 'Ferretería Ana').cp, '28911');
+  const com = plan.columnas.find((c) => c.titulo === 'Comercial');
+  assert.equal(com.nueva, true);
+  assert.equal(luis.extra[com.id], 'Juan');
+  assert.deepEqual(plan.hoja.cols.map((c) => c.title).filter((t) => ['Área', 'CP', 'Comercial'].includes(t)), ['Área', 'Comercial', 'CP']);
+  assert.equal(plan.choques.length, 0);
+});
+
+test('T4: un cliente vaciado de la papelera no vuelve con un Excel viejo', () => {
+  const st = primeraTerr();
+  const buf = descargar(st);
+  const taller = porNombre(st.clients, 'Taller Paco');
+  delete st.clients[taller.id];
+  const plan = planDe(buf, st, D4, { purgados: { [taller.id]: D3 } });
+  assert.equal(plan.resumen.nuevos, 0);
+  assert.deepEqual(plan.vaciados.map((v) => v.nombre), ['Taller Paco']);
+  const res = applyUpload(st.clients, plan, D4);
+  assert.ok(!Object.values(res.clients).some((c) => c.nombre === 'Taller Paco'));
+  assert.equal(uploadAviso(plan).detalles.vaciados[0].appId, taller.id);
 });
