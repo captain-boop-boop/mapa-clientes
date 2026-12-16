@@ -329,17 +329,25 @@ function visibleValues(c, hoja) {
   const notes = notesColumn(hoja);
   return hoja.cols.map((col) => {
     const v = cellValue(c, col);
+    if (col.key === NOTES_APP) return joinNotes('', c.notas);
     if (col === notes) return joinNotes(v, c.notas);
     return col.key.startsWith('extra:') && /^[1-9]\d{0,6}$/.test(v) ? Number(v) : v;
   });
 }
 
+const NOTES_APP = 'notas-app';
+
 export function buildSheetRows(clients, hoja = null) {
-  const h = hoja || defaultSheet(clients);
+  let h = hoja || defaultSheet(clients);
   const list = orderClients(clients, h);
+  // Sin columna de notas en su Excel, las notas del móvil van en una columna «Notas» al final
+  if (!notesColumn(h) && list.some((c) => joinNotes('', c.notas))) {
+    h = { ...h, cols: [...h.cols, { id: NOTES_APP, title: 'Notas', key: NOTES_APP }] };
+  }
   return {
     headers: [...h.cols.map((col) => col.title), ...HIDDEN_COLUMNS.map((x) => x.label)],
     visible: h.cols.length,
+    hoja: h,
     clients: list,
     rows: list.map((c) => [...visibleValues(c, h), ...HIDDEN_COLUMNS.map((x) => x.get(c))]),
   };
@@ -365,8 +373,7 @@ export function buildExportRows(clients) {
 }
 
 export function exportWorkbook(clients, XLSX, hoja = null, now = new Date().toISOString(), sheetName = null) {
-  const h = hoja || defaultSheet(clients);
-  const { headers, rows, visible, clients: list } = buildSheetRows(clients, h);
+  const { headers, rows, visible, clients: list, hoja: h } = buildSheetRows(clients, hoja);
   const top = h.topRows || 0;
   const aoa = [...Array.from({ length: top }, () => []), headers, ...rows];
   const ws = XLSX.utils.aoa_to_sheet(aoa);

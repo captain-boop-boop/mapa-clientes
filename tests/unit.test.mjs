@@ -317,10 +317,10 @@ test('Por revisar se limpia si el Excel vuelve al valor de la app', () => {
   assert.equal(cl[id].revisar, undefined);
 });
 
-test('volver a cargar el Excel que saca la app no mete las notas como datos', () => {
+test('volver a cargar el Excel que saca la app no mete las visitas como datos (las notas del móvil, con la hoja escondida, en la Tarea 4)', () => {
   let cl = imp([['Nombre', 'Teléfono', 'Población'], ['Bar', '600000001', 'Getafe']], {}, undefined, '2026-01-01T00:00:00.000Z').res.clients;
   const id = Object.keys(cl)[0];
-  cl[id] = { ...cl[id], notas: [{ id: 'n1', fecha: '2026-02-01T10:00:00.000Z', texto: 'pedido jueves' }], visitas: [{ id: 'v1', fecha: '2026-02-02T10:00:00.000Z' }] };
+  cl[id] = { ...cl[id], visitas: [{ id: 'v1', fecha: '2026-02-02T10:00:00.000Z' }] };
   const out = exportWorkbook(Object.values(cl), XLSX, sheetFromImport(['Nombre', 'Teléfono', 'Población'], { nombre: 0, telefono: 1, poblacion: 2 }, 0, [], 'x'));
   const s = readWorkbook(new Uint8Array(out), XLSX)[0];
   const a = analyzeSheet(s);
@@ -741,4 +741,35 @@ test('sin hoja se usan las columnas de siempre', () => {
   const rows = XLSX.utils.sheet_to_json(wb.Sheets.Hoja1, { header: 1, raw: true, defval: '' });
   assert.ok(rows[0].includes('Nombre') && rows[0].includes('Notas'));
   assert.equal(rows[1][rows[0].indexOf('Notas')], 'Hola');
+});
+
+test('la celda de notas sin notas del móvil sale idéntica, también con espacios al final', () => {
+  const { clients, hoja } = territorio();
+  const ana = Object.values(clients).find((c) => c.nombre === 'Ferretería Ana');
+  const orig = 'Cliente de toda la vida, pide siempre lo mismo cada mes y no hace falta insistir ';
+  ana.observaciones = orig;
+  const buf = exportWorkbook(Object.values(clients), XLSX, hoja, 'x', 'T');
+  const rows = XLSX.utils.sheet_to_json(XLSX.read(buf, { type: 'array' }).Sheets.T, { header: 1, raw: true, defval: '', blankrows: true });
+  assert.equal(rows.find((x) => x[1] === 'Ferretería Ana')[8], orig);
+});
+
+test('sin columna de notas en su Excel, las notas del móvil van en una columna «Notas»; sin notas no se añade', () => {
+  const s = readWorkbook(workbook([['Nombre', 'Teléfono'], ['Bar', '600000001']]), XLSX)[0];
+  const a = analyzeSheet(s);
+  const clients = applyImport({}, diffImport({}, buildRecords(s, a, a.mapping)), {}).clients;
+  const hoja = sheetFromImport(a.headers, a.mapping, 0, [], 'x');
+  assert.equal(notesColumn(hoja), null);
+  const leer = (buf) => {
+    const wb = XLSX.read(buf, { type: 'array' });
+    return [XLSX.utils.sheet_to_json(wb.Sheets.Hoja1, { header: 1, defval: '' }), XLSX.utils.sheet_to_json(wb.Sheets._base, { header: 1, defval: '' })];
+  };
+  let [rows, base] = leer(exportWorkbook(Object.values(clients), XLSX, hoja, 'x'));
+  assert.deepEqual(rows[0], ['Nombre', 'Teléfono', 'Latitud', 'Longitud', 'ID de la app']);
+  const c = Object.values(clients)[0];
+  c.notas = [{ id: 'n', fecha: '2026-12-01T10:00:00Z', texto: 'Llamar el lunes' }];
+  [rows, base] = leer(exportWorkbook(Object.values(clients), XLSX, hoja, 'x'));
+  assert.deepEqual(rows[0], ['Nombre', 'Teléfono', 'Notas', 'Latitud', 'Longitud', 'ID de la app']);
+  assert.equal(rows[1][2], 'Llamar el lunes');
+  assert.deepEqual(base[1].slice(0, 4), ['id', 'Nombre', 'Teléfono', 'notas-app']);
+  assert.equal(base[2][3], 'Llamar el lunes');
 });

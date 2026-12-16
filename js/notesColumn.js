@@ -13,6 +13,7 @@ function ordered(notes) {
 const sepAfter = (prev) => (TERMINAL.test(prev) ? ' ' : '. ');
 
 export function joinNotes(base, notes) {
+  if (!ordered(notes).length) return String(base ?? ''); // sin notas del móvil, su celda tal cual
   let out = String(base ?? '').trimEnd();
   for (const n of ordered(notes)) out = out ? out + sepAfter(out) + n.texto : n.texto;
   return out;
