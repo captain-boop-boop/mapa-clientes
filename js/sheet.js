@@ -1,0 +1,68 @@
+// La «hoja»: cómo está montada la tabla de clientes (columnas, su orden y sus títulos).
+// Viaja cifrada junto a los clientes, así que ordenador y móvil la comparten.
+// Sin DOM: se puede probar en Node.
+//
+// Columna: { id, title, key }. `id` no cambia nunca (aunque se renombre la columna);
+// `key` dice a qué dato apunta: un campo del cliente ('nombre', 'observaciones'…)
+// o una columna propia ('extra:<id>').
+import { uid } from './model.js';
+
+// Datos que no son una columna de la tabla: van dentro de la dirección o los pone la app
+const NOT_COLUMNS = ['numero', 'lat', 'lng', 'appId'];
+const UNNAMED = /^Columna [A-Z]+$/;
+
+export function sheetFromImport(headers, mapping, topRows, widths, now) {
+  const fieldOfCol = {};
+  for (const [k, col] of Object.entries(mapping || {})) {
+    if (col !== undefined && col !== null && col !== '') fieldOfCol[col] = k;
+  }
+  const cols = [];
+  headers.forEach((h, i) => {
+    const field = fieldOfCol[i];
+    if (field && NOT_COLUMNS.includes(field)) return;
+    cols.push({ id: h, title: UNNAMED.test(h) ? '' : h, key: field || 'extra:' + h });
+  });
+  return { cols, topRows: topRows || 0, widths: widths || [], mod: now };
+}
+
+export function addColumn(hoja, title, afterId, now) {
+  const id = 'c' + uid();
+  const col = { id, title, key: 'extra:' + id };
+  const cols = hoja.cols.slice();
+  const at = afterId === null || afterId === undefined ? -1 : cols.findIndex((c) => c.id === afterId);
+  if (at < 0) cols.push(col);
+  else cols.splice(at + 1, 0, col);
+  return { hoja: { ...hoja, cols, mod: now }, col };
+}
+
+export function renameColumn(hoja, id, title, now) {
+  return { ...hoja, cols: hoja.cols.map((c) => (c.id === id ? { ...c, title } : c)), mod: now };
+}
+
+export function removeColumn(hoja, id, now) {
+  return { ...hoja, cols: hoja.cols.filter((c) => c.id !== id), mod: now };
+}
+
+export function notesColumn(hoja) {
+  return (hoja && hoja.cols.find((c) => c.key === 'observaciones')) || null;
+}
+
+// Gana la más nueva; si coinciden, la de JSON mayor (así todos los aparatos eligen la misma)
+export function mergeSheet(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  if ((a.mod || '') !== (b.mod || '')) return (a.mod || '') > (b.mod || '') ? a : b;
+  return JSON.stringify(a) >= JSON.stringify(b) ? a : b;
+}
+
+const extraName = (col) => col.key.slice('extra:'.length);
+
+export function cellValue(c, col) {
+  if (col.key.startsWith('extra:')) return (c.extra || {})[extraName(col)] || '';
+  return c[col.key] || '';
+}
+
+export function cellPatch(c, col, value) {
+  if (col.key.startsWith('extra:')) return { extra: { ...(c.extra || {}), [extraName(col)]: value } };
+  return { [col.key]: value };
+}

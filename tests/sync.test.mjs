@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newKey, encryptJSON, decryptJSON, githubClient, syncOnce, mergeSync, parsePairing, pairingPayload,
-  parseRepo, hashOf, stableStringify, SyncError,
+  parseRepo, hashOf, stableStringify, SyncError, payloadOf,
 } from '../js/syncCore.js';
+import { sheetFromImport, renameColumn } from '../js/sheet.js';
 
 // GitHub falso: contenidos de un repositorio privado con control de sha y etag
 function fakeGitHub({ isPrivate = true, token = 'tok' } = {}) {
@@ -338,4 +339,40 @@ test('columnas propias cambiadas en dos aparatos a la vez: no se pisan', async (
   const m2 = mergeOne(movil, pc);
   assert.deepEqual(m1.extra, { Zona: 'Sur', Tipo: 'B' });
   assert.deepEqual(m2.extra, { Zona: 'Sur', Tipo: 'B' });
+});
+
+test('mergeSync lleva la hoja: la más nueva gana y si solo hay una se conserva', () => {
+  const a = sheetFromImport(['A'], {}, 0, [], '2026-01-01T00:00:00.000Z');
+  const b = renameColumn(a, 'A', 'B', '2026-01-02T00:00:00.000Z');
+  assert.equal(mergeSync({ clients: {}, purgados: {}, hoja: a }, { clients: {}, purgados: {}, hoja: b }).hoja, b);
+  assert.deepEqual(mergeSync({ clients: {}, purgados: {}, hoja: a }, { clients: {}, purgados: {} }).hoja, a);
+  assert.deepEqual(mergeSync({ clients: {}, purgados: {} }, { clients: {}, purgados: {}, hoja: a }).hoja, a);
+  assert.equal('hoja' in payloadOf(mergeSync({ clients: {}, purgados: {} }, { clients: {}, purgados: {} })), false);
+  assert.deepEqual(payloadOf({ clients: {}, hoja: a }).hoja, a);
+});
+
+test('el ordenador cambia una celda y el móvil escribe una nota a la vez: están las dos cosas', async () => {
+  const base = cliente('a', 'Ana', '2026-01-01T00:00:00.000Z', { extra: { Zona: 'norte' } });
+  const pc = JSON.parse(JSON.stringify(base));
+  pc.extra = { Zona: 'sur' };
+  touch(pc, ['extra:Zona'], '2026-02-01T10:00:00.000Z');
+  const movil = JSON.parse(JSON.stringify(base));
+  movil.notas = [{ id: 'n1', texto: 'Llamar el lunes', fecha: '2026-02-01T10:00:05.000Z' }];
+  touch(movil, ['notas'], '2026-02-01T10:00:05.000Z');
+  const gh = fakeGitHub();
+  const key = newKey();
+  await syncOnce({ client: cli(gh), key, local: { clients: { a: movil }, purgados: {} }, label: 'móvil' });
+  const r = await syncOnce({ client: cli(gh), key, local: { clients: { a: pc }, purgados: {} }, label: 'ordenador' });
+  const c = r.merged.clients.a;
+  assert.equal(c.extra.Zona, 'sur');
+  assert.deepEqual(c.notas.map((n) => n.texto), ['Llamar el lunes']);
+});
+
+test('syncOnce sube y baja la hoja con los clientes', async () => {
+  const hoja = sheetFromImport(['A', 'B'], {}, 0, [], '2026-01-01T00:00:00.000Z');
+  const gh = fakeGitHub();
+  const key = newKey();
+  await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {}, hoja }, label: 'ordenador' });
+  const r = await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {} }, label: 'móvil' });
+  assert.deepEqual(r.merged.hoja, hoja);
 });

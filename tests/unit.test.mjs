@@ -12,6 +12,7 @@ import { parseCartoCiudad, parseNominatim, geocodeText } from '../js/geocode.js'
 import { googleRouteUrl, googleNavigateUrl, optimizeOrder } from '../js/routing.js';
 import { pendingPastRoute, dayLabel, visitDateFor, dayKey } from '../js/pastRoute.js';
 import { diffVersions, restoreClients, deviceOf } from '../js/history.js';
+import { sheetFromImport, addColumn, renameColumn, removeColumn, notesColumn, mergeSheet, cellValue, cellPatch } from '../js/sheet.js';
 
 const require = createRequire(import.meta.url);
 const XLSX = require('../vendor/xlsx.full.min.js'); // la misma versión que usa la app
@@ -521,4 +522,62 @@ test('buscar un cliente: se descarta otra calle parecida o la misma en otro pueb
     'Calle CAPITAN HAYA, Madrid': pt('calle', 'CAPITAN HAYA', 'Madrid'),
   }));
   assert.equal(r.calidad, 'calle'); // la buena, aunque sin portal
+});
+
+// ---------- Definición de la hoja ----------
+
+const HEADERS_T = ['Columna A', 'Account Name', 'Dirección', 'CP', 'Población', 'TELÉFONO', 'Cliente nº', 'Nº', 'Nada: pero creo que es perro de presa'];
+const MAP_T = { nombre: 1, direccion: 2, cp: 3, poblacion: 4, telefono: 5, codigo: 6, numero: 7, observaciones: 8 };
+
+test('sheetFromImport: una columna por cabecera, en su orden', () => {
+  const h = sheetFromImport(HEADERS_T, MAP_T, 1, [10, 20], '2026-12-12T10:00:00.000Z');
+  assert.equal(h.cols.length, 8); // «Nº» va dentro de la dirección y no es columna
+  assert.equal(h.cols[0].title, '');
+  assert.equal(h.cols[0].id, 'Columna A');
+  assert.equal(h.cols[0].key, 'extra:Columna A');
+  assert.deepEqual(h.cols.slice(1, 3).map((c) => [c.id, c.key]), [['Account Name', 'nombre'], ['Dirección', 'direccion']]);
+  assert.equal(h.cols[7].key, 'observaciones');
+  assert.equal(notesColumn(h).title, 'Nada: pero creo que es perro de presa');
+  assert.equal(h.topRows, 1);
+  assert.deepEqual(h.widths, [10, 20]);
+  assert.equal(h.mod, '2026-12-12T10:00:00.000Z');
+});
+
+test('hoja: renombrar, quitar y añadir columnas', () => {
+  const h0 = sheetFromImport(HEADERS_T, MAP_T, 0, [], '2026-01-01T00:00:00.000Z');
+  const h1 = renameColumn(h0, 'Account Name', 'Cliente', '2026-01-02T00:00:00.000Z');
+  assert.equal(h1.cols[1].title, 'Cliente');
+  assert.equal(h1.cols[1].id, 'Account Name');
+  assert.equal(h1.cols[1].key, 'nombre');
+  assert.equal(h1.mod, '2026-01-02T00:00:00.000Z');
+  assert.equal(h0.cols[1].title, 'Account Name'); // no toca la anterior
+  const h2 = removeColumn(h1, 'CP', '2026-01-03T00:00:00.000Z');
+  assert.equal(h2.cols.length, h1.cols.length - 1);
+  assert.ok(!h2.cols.some((c) => c.id === 'CP'));
+  const { hoja: h3, col } = addColumn(h2, 'Zona', 'Dirección', '2026-01-04T00:00:00.000Z');
+  assert.equal(col.title, 'Zona');
+  assert.equal(col.key, 'extra:' + col.id);
+  assert.equal(h3.cols[h3.cols.findIndex((c) => c.id === 'Dirección') + 1].id, col.id);
+  const { hoja: h4 } = addColumn(h3, 'Fin', null, '2026-01-05T00:00:00.000Z');
+  assert.equal(h4.cols[h4.cols.length - 1].title, 'Fin');
+});
+
+test('mergeSheet: gana la más nueva', () => {
+  const a = sheetFromImport(['A'], {}, 0, [], '2026-01-01T00:00:00.000Z');
+  const b = renameColumn(a, 'A', 'B', '2026-01-02T00:00:00.000Z');
+  assert.equal(mergeSheet(a, b), b);
+  assert.equal(mergeSheet(b, a), b);
+  assert.equal(mergeSheet(null, a), a);
+  assert.equal(mergeSheet(a, undefined), a);
+  assert.equal(mergeSheet(null, null), null);
+});
+
+test('cellValue y cellPatch leen y escriben campos y columnas propias', () => {
+  const h = sheetFromImport(HEADERS_T, MAP_T, 0, [], '2026-01-01T00:00:00.000Z');
+  const c = { nombre: 'Ana', extra: { 'Columna A': 'x' } };
+  assert.equal(cellValue(c, h.cols[1]), 'Ana');
+  assert.equal(cellValue(c, h.cols[0]), 'x');
+  assert.equal(cellValue(c, h.cols[2]), '');
+  assert.deepEqual(cellPatch(c, h.cols[1], 'Bea'), { nombre: 'Bea' });
+  assert.deepEqual(cellPatch(c, h.cols[0], 'y'), { extra: { 'Columna A': 'y' } });
 });

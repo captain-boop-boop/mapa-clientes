@@ -98,6 +98,8 @@ async function main() {
     if (cur.status !== 'ok') throw new Error('No he podido leer los datos de ahora.');
     const now = await decryptJSON(cur.text, cfg.key);
     const restored = restoreClients(now.clients || {}, old.clients || {});
+    // Si la versión trae su hoja (columnas), vuelve también, con fecha de ahora para que gane
+    const hoja = old.hoja ? { ...old.hoja, mod: new Date().toISOString() } : now.hoja;
     const purgados = { ...(now.purgados || {}) };
     for (const id of Object.keys(restored)) delete purgados[id];
     const d = diffVersions(now, { clients: restored });
@@ -108,7 +110,7 @@ async function main() {
     const ans = (await rl.question('¿Seguro? Escribe «sí» para hacerlo: ')).trim().toLowerCase();
     rl.close();
     if (ans !== 'sí' && ans !== 'si') { console.log('No he cambiado nada.'); return; }
-    const text = await encryptJSON(payloadOf({ clients: restored, purgados }), cfg.key);
+    const text = await encryptJSON(payloadOf({ clients: restored, purgados, hoja }), cfg.key);
     await gh.put(text, cur.sha, `Vuelta atrás al ${v.fecha} (vuelta atrás hecha por Samuel)`);
     console.log('Hecho. Los aparatos lo recogerán la próxima vez que se sincronicen. También ha quedado en el historial.');
   }

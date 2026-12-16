@@ -12,6 +12,7 @@
 
 import { mergeClients } from './merge.js';
 import { lastChange } from './model.js';
+import { mergeSheet } from './sheet.js';
 
 export const FILE_FORMAT = 'mis-clientes-cifrado';
 export const DEFAULT_PATH = 'mis-clientes.datos';
@@ -102,8 +103,10 @@ export async function decryptJSON(fileText, keyB64url) {
 
 // ---------- Datos que viajan ----------
 
-export function payloadOf({ clients, purgados }) {
-  return { app: 'mis-clientes', v: 1, clients: clients || {}, purgados: purgados || {} };
+export function payloadOf({ clients, purgados, hoja }) {
+  const p = { app: 'mis-clientes', v: 1, clients: clients || {}, purgados: purgados || {} };
+  if (hoja) p.hoja = hoja; // la definición de la tabla (columnas); solo si existe
+  return p;
 }
 
 // JSON con las claves ordenadas, para comparar contenidos sin importar el orden
@@ -135,7 +138,8 @@ export function mergeSync(local, remote) {
     if (f >= lastChange(c)) delete merged[id];
     else delete purgados[id];
   }
-  return { clients: merged, purgados, stats };
+  const hoja = mergeSheet(local.hoja, remote && remote.hoja);
+  return { clients: merged, purgados, hoja, stats };
 }
 
 // ---------- GitHub ----------
@@ -255,7 +259,7 @@ export function githubClient({ token, repo, path = DEFAULT_PATH, fetchFn = globa
 }
 
 // Una vuelta completa: bajar, unir, subir si hace falta.
-// local: {clients, purgados}. cache: {sha, etag, hash} de la última vuelta buena.
+// local: {clients, purgados, hoja}. cache: {sha, etag, hash} de la última vuelta buena.
 // Devuelve {changed, merged, cache, pushed, stats}.
 export async function syncOnce({ client, key, local, cache = {}, label = 'aparato', maxTries = 4 }) {
   let useEtag = cache.etag || null;
@@ -277,7 +281,7 @@ export async function syncOnce({ client, key, local, cache = {}, label = 'aparat
       sha = remote.sha;
       etag = remote.etag;
     }
-    const merged = remoteData ? mergeSync(local, remoteData) : { clients: { ...(local.clients || {}) }, purgados: { ...(local.purgados || {}) }, stats: null };
+    const merged = remoteData ? mergeSync(local, remoteData) : { clients: { ...(local.clients || {}) }, purgados: { ...(local.purgados || {}) }, hoja: local.hoja || null, stats: null };
     const mergedPayload = payloadOf(merged);
     const mergedHash = await hashOf(mergedPayload);
     const localHash = await hashOf(payloadOf(local));
@@ -295,7 +299,7 @@ export async function syncOnce({ client, key, local, cache = {}, label = 'aparat
     } catch (e) {
       if (e.kind !== 'conflicto') throw e;
       // Otro aparato subió justo antes: se vuelve a bajar y a unir
-      local = { clients: merged.clients, purgados: merged.purgados };
+      local = { clients: merged.clients, purgados: merged.purgados, hoja: merged.hoja };
       useEtag = null;
     }
   }

@@ -1,5 +1,6 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
 import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange, extraChanges } from './model.js';
+import { sheetFromImport } from './sheet.js';
 import { applyChanges, reviewItems } from './importer.js';
 
 const DB_NAME = 'mis-clientes';
@@ -11,6 +12,7 @@ function defaults() {
     version: 1,
     clients: {},
     purgados: {}, // id -> fecha: clientes vaciados de la papelera (para que no vuelvan al sincronizar)
+    hoja: null, // definición de la tabla (columnas); viaja con los clientes. Ver sheet.js
     settings: {
       font: 'normal',
       saludo: 'Fernandito', // cómo le saluda la app al abrirla
@@ -85,6 +87,11 @@ export async function load() {
       state.settings = { ...d.settings, ...(saved.settings || {}) };
       state.route = { ...d.route, ...(saved.route || {}) };
       state.meta = { ...d.meta, ...(saved.meta || {}) };
+      state.hoja = saved.hoja || null;
+      // Instalaciones que importaron antes de que existiera la hoja: se monta con la última carga
+      if (!state.hoja && Array.isArray(state.meta.importHeaders) && state.meta.importMapping) {
+        state.hoja = sheetFromImport(state.meta.importHeaders, state.meta.importMapping, 0, [], state.meta.lastImport || state.meta.created);
+      }
     }
   } catch (e) {
     console.error('No se pudieron leer los datos', e);
@@ -273,8 +280,10 @@ export function deleteVisit(id, visitId) {
   save('clients');
 }
 
-export function replaceClients(clients) {
+export function replaceClients(clients, hoja = null) {
   state.clients = clients;
+  // Al volver a una versión también vuelven sus columnas (con fecha de ahora para que llegue a todos)
+  if (hoja) state.hoja = { ...hoja, mod: after(state.hoja && state.hoja.mod > now() ? state.hoja.mod : now()) };
   // Un cliente que vuelve (por ejemplo, desde una copia) deja de estar vaciado,
   // y se marca como cambiado ahora para que tampoco lo borre el otro aparato
   for (const id of Object.keys(clients)) {
@@ -414,6 +423,10 @@ export function setSetting(key, value) {
   state.settings[key] = value;
   save('settings');
 }
+export function setSheet(hoja) {
+  state.hoja = hoja;
+  save('hoja');
+}
 export function setMeta(key, value) {
   state.meta[key] = value;
   save('meta');
@@ -435,6 +448,7 @@ export async function wipeAll() {
   const d = defaults();
   state.clients = {};
   state.purgados = {};
+  state.hoja = null;
   state.route = d.route;
   state.meta = { ...d.meta, created: state.meta.created };
   await flush();
@@ -442,9 +456,10 @@ export async function wipeAll() {
 }
 
 // Aplica lo que llega de la sincronización sin pisar cambios hechos mientras tanto
-export function applySynced(clients, purgados) {
+export function applySynced(clients, purgados, hoja) {
   state.clients = clients;
   state.purgados = purgados || {};
+  if (hoja) state.hoja = hoja;
   state.route.stops = state.route.stops.filter((id) => clients[id] && !clients[id].borrado);
   save('clients');
 }

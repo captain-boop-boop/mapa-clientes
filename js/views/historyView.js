@@ -91,7 +91,7 @@ export default function historyView() {
       await sync.syncNow(); // lo pendiente de subir queda guardado antes de deshacerlo
       const data = v.data || await sync.loadVersion(v.sha);
       if (!data) throw new Error('No encuentro esa versión.');
-      store.replaceClients(restoreClients(state.clients, data.clients || {}));
+      store.replaceClients(restoreClients(state.clients, data.clients || {}), data.hoja || null);
       await sync.syncNow();
       toast(`Hecho: los clientes están como ${when}.`, { duration: 6000 });
       versions = []; page = 0; more = true;
