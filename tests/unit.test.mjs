@@ -597,3 +597,46 @@ test('sheetFromMeta monta la hoja de una instalación anterior', () => {
   assert.equal(h.mod, '2026-03-01T00:00:00.000Z');
   assert.equal(sheetFromMeta({ importHeaders: ['A'], importMapping: {} }, 'ahora').mod, 'ahora');
 });
+
+// ---- Notas del móvil unidas a su columna de notas ----
+import { joinNotes, splitNotes } from '../js/notesColumn.js';
+
+const nn = (id, texto, fecha, extra = {}) => ({ id, texto, fecha, ...extra });
+
+test('joinNotes: base + nota con punto, sin fecha', () => {
+  assert.equal(joinNotes('Tienen 2 Kyocera', [nn('a', 'Llamar en enero', '2026-01-01')]), 'Tienen 2 Kyocera. Llamar en enero');
+});
+test('joinNotes: base que ya acaba en puntuación usa espacio', () => {
+  for (const e of ['.', '!', '?', '…']) assert.equal(joinNotes('Hola' + e, [nn('a', 'x', '1')]), 'Hola' + e + ' x');
+});
+test('joinNotes: base vacía, orden por fecha, borradas fuera y texto recortado', () => {
+  const ns = [nn('b', ' segunda ', '2026-02-01'), nn('a', 'primera', '2026-01-01'), nn('c', 'no', '2026-03-01', { borrada: true })];
+  assert.equal(joinNotes('', ns), 'primera. segunda');
+  assert.equal(joinNotes('  ', ns), 'primera. segunda');
+  assert.equal(joinNotes('Base', []), 'Base');
+  assert.equal(joinNotes('Base', undefined), 'Base');
+});
+test('splitNotes: ida y vuelta', () => {
+  const ns = [nn('a', 'Llamar en enero', '1'), nn('b', 'Ya pagó.', '2'), nn('c', 'Otra', '3')];
+  for (const b of ['Tienen 2 Kyocera', '', 'Cierra en agosto?']) {
+    const r = splitNotes(joinNotes(b, ns), ns);
+    assert.deepEqual(r, { base: b, borrar: [] });
+  }
+});
+test('splitNotes: nota del medio editada en la celda no se duplica', () => {
+  const ns = [nn('a', 'uno', '1'), nn('b', 'dos', '2'), nn('c', 'tres', '3')];
+  const r = splitNotes('Base. uno. dos cambiado. tres', ns);
+  assert.equal(r.base, 'Base. uno. dos cambiado');
+  assert.deepEqual(r.borrar.sort(), ['a', 'b']);
+});
+test('splitNotes: última nota borrada de la celda va a borrar', () => {
+  const ns = [nn('a', 'uno', '1'), nn('b', 'dos', '2')];
+  const r = splitNotes('Base. uno', ns);
+  assert.equal(r.base, 'Base. uno'); // su texto sigue en la celda: ya es parte de la base
+  assert.deepEqual(r.borrar.sort(), ['a', 'b']);
+});
+test('splitNotes: borradas ignoradas, sin notas, espacios finales', () => {
+  assert.deepEqual(splitNotes('Base  ', []), { base: 'Base', borrar: [] });
+  const ns = [nn('a', 'uno', '1'), nn('z', 'zzz', '2', { borrada: true })];
+  assert.deepEqual(splitNotes('Base. uno ', ns), { base: 'Base', borrar: [] });
+});
