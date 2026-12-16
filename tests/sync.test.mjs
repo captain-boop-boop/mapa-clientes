@@ -376,3 +376,31 @@ test('syncOnce sube y baja la hoja con los clientes', async () => {
   const r = await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {} }, label: 'móvil' });
   assert.deepEqual(r.merged.hoja, hoja);
 });
+
+// ---------- Avisos viajan con los datos ----------
+import { makeAviso } from '../js/avisos.js';
+
+test('payloadOf sin avisos no cambia el payload; con avisos los lleva', () => {
+  const base = payloadOf({ clients: {}, purgados: {} });
+  assert.deepEqual(Object.keys(base).sort(), ['app', 'clients', 'purgados', 'v']);
+  assert.deepEqual(payloadOf({ clients: {}, purgados: {}, avisos: [] }), base);
+  const av = makeAviso({ tipo: 'excel', mensaje: 'm' }, '2026-12-16T10:00:00.000Z');
+  assert.deepEqual(payloadOf({ clients: {}, purgados: {}, avisos: [av] }).avisos, [av]);
+});
+
+test('mergeSync conserva los avisos de los dos lados', () => {
+  const a1 = makeAviso({ tipo: 'excel', mensaje: 'uno' }, '2026-12-16T10:00:00.000Z', 'ordenador');
+  const a2 = makeAviso({ tipo: 'excel', mensaje: 'dos' }, '2026-12-16T11:00:00.000Z', 'móvil');
+  const m = mergeSync({ clients: {}, purgados: {}, avisos: [a1] }, { clients: {}, purgados: {}, avisos: [a2] });
+  assert.deepEqual(m.avisos.map((x) => x.mensaje), ['uno', 'dos']);
+  assert.deepEqual(mergeSync({ clients: {}, purgados: {} }, { clients: {}, purgados: {}, avisos: [a2] }).avisos, [a2]);
+});
+
+test('syncOnce: un aviso hecho en un aparato llega al otro cifrado', async () => {
+  const gh = fakeGitHub();
+  const key = newKey();
+  const av = makeAviso({ tipo: 'excel', mensaje: 'falla' }, '2026-12-16T10:00:00.000Z', 'ordenador');
+  await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {}, avisos: [av] } });
+  const res = await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {} } });
+  assert.deepEqual(res.merged.avisos, [av]);
+});

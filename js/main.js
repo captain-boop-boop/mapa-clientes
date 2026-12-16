@@ -242,9 +242,9 @@ async function start() {
   }
   // La app abierta dos veces (instalada y en una pestaña): se unen los datos
   store.onOtherWindowSaved((saved) => {
-    const current = { clients: state.clients, purgados: state.purgados || {}, hoja: state.hoja || null };
-    const m = mergeSync(current, { clients: saved.clients || {}, purgados: saved.purgados || {}, hoja: saved.hoja || null });
-    if (stableStringify(payloadOf(m)) !== stableStringify(payloadOf(current))) store.applySynced(m.clients, m.purgados, m.hoja);
+    const current = { clients: state.clients, purgados: state.purgados || {}, hoja: state.hoja || null, avisos: state.avisos || [] };
+    const m = mergeSync(current, { clients: saved.clients || {}, purgados: saved.purgados || {}, hoja: saved.hoja || null, avisos: saved.avisos || [] });
+    if (stableStringify(payloadOf(m)) !== stableStringify(payloadOf(current))) store.applySynced(m.clients, m.purgados, m.hoja, m.avisos);
   });
   // Pide que el navegador no borre nunca los datos aunque falte espacio
   store.askPersistence();

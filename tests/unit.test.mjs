@@ -773,3 +773,35 @@ test('sin columna de notas en su Excel, las notas del móvil van en una columna 
   assert.deepEqual(base[1].slice(0, 4), ['id', 'Nombre', 'Teléfono', 'notas-app']);
   assert.equal(base[2][3], 'Llamar el lunes');
 });
+
+// ---------- Avisos (informes de errores para Samuel) ----------
+import { makeAviso, mergeAvisos, MAX_AVISOS, MAX_DETALLES } from '../js/avisos.js';
+
+test('makeAviso: campos, aparato y detalles pequeños intactos', () => {
+  const a = makeAviso({ tipo: 'excel', mensaje: 'Falta la columna del nombre', detalles: { titulos: ['A', 'B'], filas: [3] } }, '2026-12-16T10:00:00.000Z', 'ordenador');
+  assert.ok(a.id);
+  assert.equal(a.fecha, '2026-12-16T10:00:00.000Z');
+  assert.equal(a.tipo, 'excel');
+  assert.equal(a.aparato, 'ordenador');
+  assert.deepEqual(a.detalles, { titulos: ['A', 'B'], filas: [3] });
+});
+
+test('makeAviso: recorta detalles de más de 50 KB y sigue siendo JSON', () => {
+  const a = makeAviso({ tipo: 'excel', mensaje: 'x', detalles: { filas: 'ñ'.repeat(200000) } }, '2026-12-16T10:00:00.000Z');
+  assert.equal(a.detalles.recortado, true);
+  assert.ok(new TextEncoder().encode(JSON.stringify(a.detalles)).length <= MAX_DETALLES);
+  assert.ok(a.detalles.bytesOriginales > MAX_DETALLES);
+  assert.deepEqual(JSON.parse(JSON.stringify(a)), a);
+});
+
+test('mergeAvisos: une sin duplicar, ordena por fecha y se queda con los 50 últimos', () => {
+  const mk = (i) => ({ id: 'i' + i, fecha: new Date(2026, 0, 1, 0, i).toISOString(), tipo: 't', mensaje: 'm', detalles: {}, aparato: 'móvil' });
+  const a = Array.from({ length: 40 }, (_, i) => mk(i));
+  const b = Array.from({ length: 40 }, (_, i) => mk(i + 20)); // 20..59, 20 repetidos
+  const m = mergeAvisos(a, b);
+  assert.equal(m.length, MAX_AVISOS);
+  assert.equal(m[0].id, 'i10');
+  assert.equal(m[49].id, 'i59');
+  assert.deepEqual(mergeAvisos(m, a).map((x) => x.id), m.map((x) => x.id));
+  assert.deepEqual(mergeAvisos(undefined, null), []);
+});

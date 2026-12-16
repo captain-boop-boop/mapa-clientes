@@ -1,6 +1,7 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
 import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange, extraChanges } from './model.js';
 import { sheetFromMeta } from './sheet.js';
+import { makeAviso, mergeAvisos } from './avisos.js';
 import { applyChanges, reviewItems } from './importer.js';
 
 const DB_NAME = 'mis-clientes';
@@ -12,6 +13,7 @@ function defaults() {
     version: 1,
     clients: {},
     purgados: {}, // id -> fecha: clientes vaciados de la papelera (para que no vuelvan al sincronizar)
+    avisos: [], // informes de errores para Samuel (sin pantalla); viajan cifrados. Ver avisos.js
     hoja: null, // definición de la tabla (columnas); viaja con los clientes. Ver sheet.js
     settings: {
       font: 'normal',
@@ -88,6 +90,7 @@ export async function load() {
       state.route = { ...d.route, ...(saved.route || {}) };
       state.meta = { ...d.meta, ...(saved.meta || {}) };
       state.hoja = saved.hoja || null;
+      state.avisos = saved.avisos || [];
       // Instalaciones que importaron antes de que existiera la hoja: se monta con la última carga
       if (!state.hoja) state.hoja = sheetFromMeta(state.meta, new Date().toISOString());
     }
@@ -421,6 +424,13 @@ export function setSetting(key, value) {
   state.settings[key] = value;
   save('settings');
 }
+// Guarda un informe técnico para Samuel; su padre no lo ve. `aparato`: 'ordenador' o 'móvil'
+export function addAviso(info, aparato = 'aparato') {
+  const aviso = makeAviso(info, now(), aparato);
+  state.avisos = mergeAvisos(state.avisos, [aviso]);
+  save('avisos');
+  return aviso;
+}
 export function setSheet(hoja) {
   state.hoja = hoja;
   save('hoja');
@@ -447,6 +457,7 @@ export async function wipeAll() {
   state.clients = {};
   state.purgados = {};
   state.hoja = null;
+  state.avisos = [];
   state.route = d.route;
   state.meta = { ...d.meta, created: state.meta.created };
   await flush();
@@ -454,10 +465,11 @@ export async function wipeAll() {
 }
 
 // Aplica lo que llega de la sincronización sin pisar cambios hechos mientras tanto
-export function applySynced(clients, purgados, hoja) {
+export function applySynced(clients, purgados, hoja, avisos) {
   state.clients = clients;
   state.purgados = purgados || {};
   if (hoja) state.hoja = hoja;
+  if (avisos) state.avisos = mergeAvisos(state.avisos, avisos);
   state.route.stops = state.route.stops.filter((id) => clients[id] && !clients[id].borrado);
   save('clients');
 }
