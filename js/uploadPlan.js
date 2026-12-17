@@ -5,9 +5,9 @@
 // Problema de columna: no se aplica nada. Problema de fila: solo esa fila queda en pausa, con
 // todos sus valores en el informe. Nunca se borra un cliente. Nunca lanza un error.
 // La comparación de cada cliente con su fila está en importer.js.
-import { norm, normAddress } from './model.js';
+import { norm, normAddress, stampAfter } from './model.js';
 import { readWorkbook, analyzeSheet, readRecords, rowCells, columnLetter, NOTES_APP } from './excel.js';
-import { NOT_COLUMNS, UNNAMED } from './sheet.js';
+import { NOT_COLUMNS, UNNAMED, cellValue } from './sheet.js';
 import { diffImport, applyImport, indexBy, keyNameAddr } from './importer.js';
 
 export const FRASE_PARADA = 'No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.';
@@ -51,35 +51,67 @@ function notItsRow(r, c) {
   return !known('nombre', norm).has(norm(r.fields.nombre)) && !known('direccion', normAddress).has(normAddress(r.fields.direccion));
 }
 
-// La hoja (columnas de la tabla) después de subir: sin hoja, la de este Excel; con hoja, la misma
-// con las columnas nuevas de este Excel en su sitio. null si no cambia.
-function hojaAfter(hoja, sheet, a, now) {
+// La hoja (columnas de la tabla) después de subir, o null si no cambia:
+// - sin hoja, la de este Excel;
+// - con hoja, la misma con las columnas nuevas de este Excel en su sitio. Si es su Excel (no el
+//   que saca la app), además con sus filas de arriba y el ancho de cada columna suya; los títulos
+//   y el orden que tenga en la app no se tocan (pueden ser cambios hechos en la tabla);
+// - si la hoja nunca tuvo la forma de su Excel (`origen`: 'meta' de una instalación anterior o
+//   'defecto', la de siempre), al subir su Excel se monta con sus títulos, su orden y su forma.
+// La fecha va detrás de la de la hoja guardada (stampAfter), para que gane al unir.
+function hojaAfter(hoja, sheet, a, now, { own = false, clients = {} } = {}) {
   const isCol = (c) => c && c.key && c.key !== NOTES_APP && !NOT_COLUMNS.includes(c.key);
   const title = (i) => (UNNAMED.test(a.headers[i]) ? '' : a.headers[i]);
   const width = (i) => (sheet.widths || [])[i] || null;
+  const fileIdx = () => a.cols.map((c, i) => i).filter((i) => isCol(a.cols[i]));
   if (!hoja) {
-    const idx = a.cols.map((c, i) => i).filter((i) => isCol(a.cols[i]));
-    return { cols: idx.map((i) => ({ id: a.cols[i].id, title: title(i), key: a.cols[i].key })), topRows: a.headerIdx, widths: idx.map(width), mod: now };
+    const idx = fileIdx();
+    return { cols: idx.map((i) => ({ id: a.cols[i].id, title: title(i), key: a.cols[i].key })), topRows: a.headerIdx, widths: idx.map(width), mod: stampAfter(null, now) };
   }
+  if (own && (hoja.origen === 'meta' || hoja.origen === 'defecto')) return shapedByFile(hoja, a, now, clients, { fileIdx, title, width });
   const cols = hoja.cols.slice();
   const widths = cols.map((_, i) => (hoja.widths || [])[i] || null);
+  const topRows = own ? a.headerIdx : hoja.topRows || 0;
+  const before = JSON.stringify([cols, widths, hoja.topRows || 0]);
   const hasData = (i) => a.dataRows.some((r) => String((sheet.text[r] || [])[i] ?? '').trim());
   let after = -1;
-  let added = false;
   a.cols.forEach((c, i) => {
     if (!isCol(c)) return;
     if (!c.nueva) {
       const at = cols.findIndex((x) => x.id === c.id);
-      if (at >= 0) after = at;
+      if (at >= 0) {
+        after = at;
+        if (own) widths[at] = width(i);
+      }
       return;
     }
     if (!title(i) && !hasData(i)) return; // columna vacía y sin título: nada que guardar
     cols.splice(after + 1, 0, { id: c.id, title: title(i), key: c.key });
     widths.splice(after + 1, 0, width(i));
     after++;
-    added = true;
   });
-  return added ? { ...hoja, cols, widths, mod: now } : null;
+  if (JSON.stringify([cols, widths, topRows]) === before) return null;
+  return { ...hoja, cols, widths, topRows, mod: stampAfter(hoja.mod, now) };
+}
+
+// La hoja montada con su Excel: sus columnas con sus títulos, en su orden y con sus anchos. Las
+// columnas que solo están en la app se quedan detrás de la columna que tenían delante (o al
+// final); las de un dato que no está en su Excel y nadie ha rellenado, no.
+function shapedByFile(hoja, a, now, clients, { fileIdx, title, width }) {
+  const list = fileIdx().map((i) => ({ col: { id: a.cols[i].id, title: title(i), key: a.cols[i].key }, w: width(i) }));
+  const placed = (id) => list.findIndex((x) => x.col.id === id);
+  const used = (col) => Object.values(clients).some((c) => !c.borrado && String(cellValue(c, col) ?? '').trim());
+  hoja.cols.forEach((col, j) => {
+    if (placed(col.id) >= 0) return;
+    if (!col.key.startsWith('extra:') && !used(col)) return;
+    let at = -1;
+    for (let k = j - 1; k >= 0 && at < 0; k--) at = placed(hoja.cols[k].id);
+    const item = { col, w: (hoja.widths || [])[j] || null };
+    if (at < 0) list.push(item);
+    else list.splice(at + 1, 0, item);
+  });
+  const { origen, ...rest } = hoja;
+  return { ...rest, cols: list.map((x) => x.col), widths: list.map((x) => x.w), topRows: a.headerIdx, mod: stampAfter(hoja.mod, now) };
 }
 
 function emptyPlan(now) {
@@ -203,7 +235,9 @@ function buildPlan(plan, source, ctx) {
   const enPausa = new Set(pausadas.map((p) => p.appId).filter(Boolean));
   plan.faltan = diff.faltan.filter((f) => !enPausa.has(f.id));
   plan.vaciados = diff.vaciados.map((r) => ({ fila: r.row, appId: r.appId, nombre: r.fields.nombre }));
-  plan.hoja = hojaAfter(hoja, s, a, now);
+  // Su Excel: no el que saca la app (sin hoja escondida ni columna «ID de la app»)
+  const own = !base && a.mapping.appId === undefined;
+  plan.hoja = hojaAfter(hoja, s, a, now, { own, clients });
   plan.resumen = {
     filas: plan.resumen.filas, nuevos: diff.nuevos.length, cambiados: diff.cambiados.length, iguales: diff.iguales.length,
     papelera: diff.enPapelera.length, pausadas: plan.pausadas.length, choques: plan.choques.length, faltan: plan.faltan.length,

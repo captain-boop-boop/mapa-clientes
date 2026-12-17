@@ -1940,3 +1940,97 @@ test('letras: agrupar con «Otros» primero, Ñ tras N y cada grupo de la A a la
   assert.equal(LETRAS.indexOf('Ñ'), LETRAS.indexOf('N') + 1);
   assert.equal(LETRAS.length, 28);
 });
+
+// ---------- Revisión final de la tabla: arreglos ----------
+import { defaultSheet } from '../js/excel.js';
+import { restoredSheet } from '../js/history.js';
+
+// Su Excel con anchos de columna, como el de verdad
+const ANCHOS = [4, 34, 30, 14, 8, 14, 12, 16, 60];
+function libroConAnchos(aoa, ref) {
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  if (ref) ws['!ref'] = ref;
+  ws['!cols'] = ANCHOS.map((wch) => ({ wch }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Hoja1');
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+}
+function filasDe(buf) {
+  const wb = XLSX.read(buf, { type: 'array', cellStyles: true });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  return { ws, rows: XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true }) };
+}
+const TITULOS_TERR = ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', LONG];
+
+test('I-1: instalación anterior (hoja de la última carga): al subir su Excel, el descargado sale con sus filas de arriba y sus anchos', () => {
+  // Lo que tiene una instalación que cargó su Excel antes de que existiera la hoja
+  const { clients } = primeraTerr();
+  const a = analyzeSheet(readWorkbook(libro(TERR, 'A1:I6'), XLSX)[0]);
+  const hoja = sheetFromMeta({ importHeaders: a.headers, importMapping: a.mapping, lastImport: D1 }, D1);
+  assert.equal(hoja.origen, 'meta');
+  assert.equal(hoja.topRows, 0);
+  const { plan, st } = subir(libroConAnchos(TERR, 'A1:I6'), { clients, hoja });
+  assert.ok(plan.hoja, 'la hoja toma la forma de su Excel');
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(st.hoja.topRows, 2);
+  assert.equal(st.hoja.origen, undefined, 'ya tiene la forma de su Excel');
+  assert.ok(st.hoja.mod > hoja.mod);
+  const { ws, rows } = filasDe(descargar(st));
+  assert.ok(rows[0].every((v) => v === '') && rows[1].every((v) => v === ''));
+  assert.deepEqual(rows[2].slice(0, 9), TITULOS_TERR, 'la fila de títulos en la 3');
+  assert.deepEqual(ws['!cols'].slice(0, 9).map((c) => c.wch), ANCHOS, 'con sus anchos');
+  // El mismo archivo otra vez: nada que cambiar
+  assert.equal(subir(libroConAnchos(TERR, 'A1:I6'), st, D5).plan.hoja, null);
+});
+
+test('I-1: hoja de siempre (columnas tocadas antes de cargar su Excel): su Excel pone sus títulos y su orden; la columna de la app se queda en su sitio', () => {
+  const { clients } = primeraTerr();
+  const hoja = defaultSheet(Object.values(clients));
+  assert.equal(hoja.origen, 'defecto');
+  const { hoja: conZona, col } = addColumn(hoja, 'Zona', 'poblacion', D2);
+  assert.equal(conZona.origen, 'defecto');
+  cambiarEnApp(porNombre(clients, 'Bar Luis'), { ['extra:' + col.id]: 'Sur' }, D2);
+  const { plan, st } = subir(libroConAnchos(TERR, 'A1:I6'), { clients, hoja: conZona });
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(st.hoja.origen, undefined);
+  assert.equal(st.hoja.topRows, 2);
+  // Sus columnas con sus títulos y en su orden; «Zona» detrás de la población, como estaba.
+  // «Código», «Persona de contacto» y «Correo» no están en su Excel ni tienen nada: fuera.
+  assert.deepEqual(st.hoja.cols.map((c) => c.title), [...TITULOS_TERR.slice(0, 4), 'Zona', ...TITULOS_TERR.slice(4)]);
+  assert.deepEqual(st.hoja.widths.map((w) => w && w.wch), [...ANCHOS.slice(0, 4), null, ...ANCHOS.slice(4)]);
+  const { rows } = filasDe(descargar(st));
+  assert.deepEqual(rows[2].slice(0, 10), st.hoja.cols.map((c) => c.title));
+  assert.equal(rows.find((r) => r[1] === 'Bar Luis')[4], 'Sur', 'lo escrito en la columna de la app sigue ahí');
+});
+
+test('I-1: hoja que ya tiene la forma de su Excel: su Excel trae las filas de arriba y los anchos, sin deshacer un título cambiado en la app', () => {
+  const st0 = primeraTerr(); // su Excel sin anchos
+  const ciudad = st0.hoja.cols.find((c) => c.title === 'Primary City');
+  const hoja = renameColumn(st0.hoja, ciudad.id, 'Ciudad', D2);
+  const terr = [[], ...TERR]; // ahora con tres filas encima de los títulos
+  const { plan, st } = subir(libroConAnchos(terr, 'A1:I7'), { clients: st0.clients, hoja });
+  assert.ok(plan.hoja);
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(st.hoja.topRows, 3);
+  assert.deepEqual(st.hoja.cols.map((c) => c.title), hoja.cols.map((c) => c.title), 'el título de la app se queda');
+  assert.deepEqual(st.hoja.widths.map((w) => w && w.wch), ANCHOS);
+  assert.ok(st.hoja.mod > hoja.mod);
+  // El Excel que saca la app (con su hoja escondida) no cambia la forma
+  assert.equal(subir(descargar(st, D5), st, D6).plan.hoja, null);
+});
+
+test('M-4: la hoja después de subir va detrás de la guardada aunque esa venga de un reloj adelantado', () => {
+  const st = primeraTerr();
+  st.hoja = { ...st.hoja, mod: '2027-01-01T00:00:00.000Z' };
+  const terr = TERR.map((r, i) => (i === 2 ? [...r, 'Zona'] : i > 2 ? [...r, 'Norte'] : r));
+  const { plan } = subir(libro(terr, 'A1:J6'), st);
+  assert.ok(plan.hoja.cols.some((c) => c.title === 'Zona'));
+  assert.ok(plan.hoja.mod > st.hoja.mod, 'gana al unir con la de antes');
+  // `datos volver`: la hoja de esa versión vuelve detrás de la de ahora
+  const ahora = { cols: [], mod: '2027-01-01T00:00:00.000Z' };
+  const vuelta = restoredSheet({ cols: [{ id: 'a', title: 'A', key: 'extra:a' }], mod: D1 }, ahora, D4);
+  assert.deepEqual(vuelta.cols, [{ id: 'a', title: 'A', key: 'extra:a' }]);
+  assert.ok(vuelta.mod > ahora.mod);
+  assert.equal(restoredSheet({ cols: [], mod: D1 }, { cols: [], mod: D1 }, D4).mod, D4);
+  assert.equal(restoredSheet(null, ahora, D4), ahora, 'una versión sin hoja deja la de ahora');
+});

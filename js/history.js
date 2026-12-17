@@ -135,6 +135,13 @@ export function restoreClients(current, old, now = new Date().toISOString()) {
   return out;
 }
 
+// La hoja (columnas) de la versión a la que se vuelve, con fecha de ahora (o justo después de la
+// de la hoja actual, si esa viene de un aparato con la hora adelantada) para que gane al unir.
+// Si la versión no trae hoja, se queda la actual.
+export function restoredSheet(was, cur, now = new Date().toISOString()) {
+  return was ? { ...was, mod: stampAfter(cur && cur.mod, now) } : cur || null;
+}
+
 // «(móvil)» / «(ordenador)» del mensaje con que se guardó la versión
 export function deviceOf(message) {
   const m = /\(([^)]+)\)\s*$/.exec(message || '');

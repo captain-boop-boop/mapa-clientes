@@ -18,7 +18,7 @@ import { createInterface } from 'node:readline/promises';
 import { writeFileSync } from 'node:fs';
 import { githubClient, parsePairing, decryptJSON, encryptJSON, payloadOf } from '../js/syncCore.js';
 import { avisoText } from '../js/avisos.js';
-import { diffVersions, restoreClients, deviceText } from '../js/history.js';
+import { diffVersions, restoreClients, restoredSheet, deviceText } from '../js/history.js';
 
 const PREFIX = 'MISCLIENTES1:';
 
@@ -111,7 +111,7 @@ async function main() {
     const now = await decryptJSON(cur.text, cfg.key);
     const restored = restoreClients(now.clients || {}, old.clients || {});
     // Si la versión trae su hoja (columnas), vuelve también, con fecha de ahora para que gane
-    const hoja = old.hoja ? { ...old.hoja, mod: new Date().toISOString() } : now.hoja;
+    const hoja = restoredSheet(old.hoja, now.hoja);
     const purgados = { ...(now.purgados || {}) };
     for (const id of Object.keys(restored)) delete purgados[id];
     const d = diffVersions(now, { clients: restored });

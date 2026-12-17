@@ -467,7 +467,8 @@ const HIDDEN_COLUMNS = [
   { label: 'ID de la app', get: (c) => c.id },
 ];
 
-// La hoja de quien nunca cargó un Excel: las columnas de siempre y las propias que haya
+// La hoja de quien nunca cargó un Excel: las columnas de siempre y las propias que haya.
+// `origen: 'defecto'`: no tiene la forma de su Excel; la tomará cuando suba el suyo (hojaAfter)
 export function defaultSheet(clients) {
   const cols = Object.entries(EXPORT_HEADERS).map(([k, label]) => ({ id: k, title: k === 'observaciones' ? 'Notas' : label, key: k }));
   const seen = new Set();
@@ -476,7 +477,7 @@ export function defaultSheet(clients) {
     seen.add(k);
     cols.push({ id: k, title: UNNAMED.test(k) ? '' : k, key: 'extra:' + k });
   }
-  return { cols, topRows: 0, widths: [], mod: '' };
+  return { cols, topRows: 0, widths: [], mod: '', origen: 'defecto' };
 }
 
 // Orden de las filas: por el número de su primera columna sin título si lo hay; si no, por alta

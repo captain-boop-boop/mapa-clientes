@@ -43,10 +43,12 @@ export function sheetFromImport(headers, mapping, topRows, widths, now) {
   return { cols, topRows: topRows || 0, widths: widths || [], mod: now };
 }
 
-// La hoja de una instalación que importó antes de que existiera la hoja (o null)
+// La hoja de una instalación que importó antes de que existiera la hoja (o null). Sin sus filas
+// de arriba ni sus anchos: `origen: 'meta'` hace que la próxima vez que suba su Excel la hoja
+// tome su forma (ver hojaAfter en uploadPlan.js)
 export function sheetFromMeta(meta, now) {
   if (!meta || !Array.isArray(meta.importHeaders) || !meta.importMapping) return null;
-  return sheetFromImport(meta.importHeaders, meta.importMapping, 0, [], meta.lastImport || meta.created || now);
+  return { ...sheetFromImport(meta.importHeaders, meta.importMapping, 0, [], meta.lastImport || meta.created || now), origen: 'meta' };
 }
 
 // Los anchos van en el mismo orden que las columnas: al añadir o quitar una se mueven con ellas
