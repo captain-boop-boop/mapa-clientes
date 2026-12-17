@@ -28,7 +28,7 @@ function defaults() {
       routeEnd: 'ultimo', // 'ultimo' | 'casa' | 'salida'
     },
     route: { stops: [], started: false, current: 0, visited: [], skipped: [], fecha: null, usada: null },
-    meta: { created: new Date().toISOString(), lastBackup: null, lastImport: null, importSig: null, importMapping: null, importSheet: null },
+    meta: { created: new Date().toISOString(), lastBackup: null, lastImport: null, importMapping: null, importSheet: null },
   };
 }
 

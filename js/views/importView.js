@@ -7,7 +7,6 @@ import * as store from '../store.js';
 import { state } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
 import { planUpload, applyUpload, uploadAviso, FRASE_PARADA } from '../uploadPlan.js';
-import { NOTES_APP } from '../excel.js';
 import { runGeocoding } from '../geoqueue.js';
 import { VERSION } from '../version.js';
 import { header } from './common.js';
@@ -101,15 +100,6 @@ export default function importView(ctx) {
     paso('datos de la subida', () => {
       store.setMeta('importSheet', plan.hojaExcel);
       store.setMeta('lastImport', plan.now);
-      // La tabla de ahora todavía se monta con los títulos de su propio Excel
-      if (!plan.conBase) {
-        const mapping = {};
-        plan.columnas.forEach((c, i) => {
-          if (c.dato && !c.dato.startsWith('extra:') && c.dato !== NOTES_APP && mapping[c.dato] === undefined) mapping[c.dato] = i;
-        });
-        store.setMeta('importHeaders', plan.titulos);
-        store.setMeta('importMapping', mapping);
-      }
     });
     paso('informe', () => { const av = uploadAviso(plan, extra); if (av) store.addAviso(av, aparato()); });
     paso('no borrar los datos', () => { store.askPersistence(); });

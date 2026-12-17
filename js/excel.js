@@ -338,23 +338,6 @@ export function analyzeSheet(sheet, opts = {}) {
   return { headerIdx, headers, mapping, dataRows, cols };
 }
 
-function sample(sheet, analysis, col) {
-  for (const i of analysis.dataRows) {
-    const v = cleanText(sheet.text[i][col]);
-    if (v) return v;
-  }
-  return '';
-}
-
-export function columnSamples(sheet, analysis) {
-  return analysis.headers.map((h, col) => sample(sheet, analysis, col));
-}
-
-// Una firma de las cabeceras para reconocer el mismo formato de Excel otra vez.
-export function headersSignature(headers) {
-  return headers.map((h) => norm(h)).join('|');
-}
-
 // A qué dato va cada columna al comparar: 'telefono'…, 'extra:<id>', NOTES_APP, o null
 function columnKeys(analysis, mapping) {
   const fieldAt = {};
