@@ -1,9 +1,10 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
 import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, after, lastChange, extraChanges, keepCell, stampAfter } from './model.js';
-import { sheetFromMeta, cellValue, cellPatch, addColumn, renameColumn, removeColumn } from './sheet.js';
+import { sheetFromMeta, cellValue, cellPatch, addColumn, renameColumn, removeColumn, mergeSheet } from './sheet.js';
 import { joinNotes, splitNotes } from './notesColumn.js';
 import { defaultSheet, NOTES_APP } from './excel.js';
 import { makeAviso, mergeAvisos } from './avisos.js';
+import { mergeClients } from './merge.js';
 import { applyChanges } from './importer.js';
 import { reviewItems, decideReview, undoDecision } from './review.js';
 import { notesAfter } from './importNotes.js';
@@ -539,8 +540,22 @@ export function backupData() {
     version: 1,
     exportado: now(),
     clients: state.clients,
+    ...(state.hoja ? { hoja: state.hoja } : {}), // las columnas de la tabla (títulos y orden)
     settings: { casa: state.settings.casa },
   };
+}
+
+// Une una copia (ya validada con validateBackup) con lo que hay aquí, sin borrar nada: los
+// clientes dato a dato y la hoja, la más nueva. Las copias de antes no traen hoja: se queda la
+// de aquí. Devuelve las cuentas de mergeClients ({ nuevos, actualizados }).
+export function mergeBackup(data) {
+  const { clients, stats } = mergeClients(state.clients, data.clients);
+  replaceClients(clients);
+  if (data.hoja && Array.isArray(data.hoja.cols)) {
+    const hoja = mergeSheet(state.hoja, data.hoja);
+    if (hoja !== state.hoja) setSheet(hoja);
+  }
+  return stats;
 }
 
 export async function wipeAll() {

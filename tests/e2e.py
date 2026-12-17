@@ -793,6 +793,7 @@ def scenario_backup(pw):
     app = App(pw)
     app.open()
     load_demo(app)
+    app.page.evaluate("() => window.__app.store.addSheetColumn('Zona')")  # una columna de la tabla
     app.page.goto(BASE + '#/mas')
     app.page.wait_for_timeout(300)
     with app.page.expect_download() as dl:
@@ -801,6 +802,7 @@ def scenario_backup(pw):
     dl.value.save_as(path)
     data = json.load(open(path))
     check(data['app'] == 'mis-clientes' and len(data['clients']) == 24, 'la copia tiene los 24 clientes')
+    check('Zona' in [c['title'] for c in (data.get('hoja') or {}).get('cols', [])], 'la copia lleva las columnas de la tabla')
     check(app.page.get_by_text('Sacar un Excel con todo').count() == 0, 'en el móvil no aparece la parte del Excel')
     app.close()
     # En "otro aparato": cliente propio + unir copia
@@ -818,6 +820,7 @@ def scenario_backup(pw):
     app2.page.wait_for_timeout(600)
     st = app2.state()
     check(len([c for c in st['clients'].values() if not c.get('borrado')]) == 25, 'tras unir hay 25 clientes')
+    check('Zona' in [c['title'] for c in (st.get('hoja') or {}).get('cols', [])], 'al unir la copia vuelven sus columnas')
     app2.page.goto(BASE + '#/mas')
     app2.page.wait_for_timeout(300)
     with app2.page.expect_download() as dl2:

@@ -2068,3 +2068,31 @@ test('I-3: volver atrás en el historial devuelve todas las columnas propias cam
   const r2 = restoreClients(conNueva, old, D3);
   assert.deepEqual(mergeClients(conNueva, r2).clients.bar.extra, { Zona: 'Norte', Ruta: 'Z' });
 });
+
+test('M-3: la copia de seguridad lleva la hoja; al unirla vuelven sus columnas y una copia antigua sin hoja se sigue uniendo', async () => {
+  const store = await storeForTests();
+  const c = newClient({ nombre: 'Bar' }, D1);
+  const hoja = sheetFromImport(['Cliente', 'Zona'], { nombre: 0 }, 2, [{ wch: 30 }, { wch: 12 }], D2);
+  store.state.clients = { [c.id]: c };
+  store.state.hoja = hoja;
+  const copia = JSON.parse(JSON.stringify(store.backupData()));
+  assert.deepEqual(copia.hoja, hoja);
+  // Otro aparato sin sincronizar: con la copia salen sus columnas
+  store.state.clients = {};
+  store.state.hoja = null;
+  let stats = store.mergeBackup(copia);
+  assert.equal(stats.nuevos, 1);
+  assert.equal(store.state.clients[c.id].nombre, 'Bar');
+  assert.deepEqual(store.state.hoja, hoja);
+  // Una hoja más nueva aquí no se pisa con la de la copia
+  const nueva = renameColumn(hoja, 'Zona', 'Área', D4);
+  store.state.hoja = nueva;
+  store.mergeBackup(copia);
+  assert.equal(store.state.hoja, nueva);
+  // Copia de antes (sin hoja): se unen los clientes y la hoja se queda
+  const otro = newClient({ nombre: 'Taller' }, D1);
+  stats = store.mergeBackup({ app: 'mis-clientes', version: 1, clients: { [otro.id]: otro } });
+  assert.equal(stats.nuevos, 1);
+  assert.ok(store.state.clients[otro.id] && store.state.clients[c.id]);
+  assert.equal(store.state.hoja, nueva);
+});

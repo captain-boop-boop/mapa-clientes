@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { state, activeClients, deletedClients, reviewClients } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
 import { exportWorkbook } from '../excel.js';
-import { mergeClients, validateBackup } from '../merge.js';
+import { validateBackup } from '../merge.js';
 import { formatRelative, formatDateLong, byName } from '../model.js';
 import { header, logo } from './common.js';
 import { runGeocoding } from '../geoqueue.js';
@@ -42,8 +42,7 @@ export async function restoreBackup() {
     ok: 'Unir la copia',
   });
   if (!ok) return;
-  const { clients, stats } = mergeClients(state.clients, data.clients);
-  store.replaceClients(clients);
+  const stats = store.mergeBackup(data);
   if (!state.settings.casa && data.settings && data.settings.casa) store.setSetting('casa', data.settings.casa);
   store.askPersistence();
   runGeocoding();
