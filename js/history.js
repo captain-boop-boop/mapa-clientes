@@ -1,7 +1,7 @@
 // Historial de cambios: cada vez que un aparato sube los datos a GitHub queda
 // una versión guardada. Aquí se compara una versión con la anterior (qué
 // cambió) y se prepara la vuelta atrás. Sin DOM: se prueba en Node.
-import { MERGE_GROUPS, groupKeys, touch, stampAfter } from './model.js';
+import { MERGE_GROUPS, groupKeys, touch, stampAfter, extraChanges } from './model.js';
 
 const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 const vals = (c, g) => JSON.stringify(groupKeys(g).map((k) => (c[k] === undefined ? null : c[k])));
@@ -116,6 +116,9 @@ export function restoreClients(current, old, now = new Date().toISOString()) {
           else c[k] = clone(was[k]);
         }
         changed.push(g);
+        // Cada columna propia lleva también su fecha: si no, al unir con el otro aparato solo
+        // contaría esa y la vuelta atrás podría perder en alguna columna
+        if (g === 'extra') changed.push(...extraChanges(cur.extra, was.extra));
       }
       const sub = restoredSubido(cur.subido, was.subido, now);
       if (sub) { c.subido = sub; changed.push('subido'); }

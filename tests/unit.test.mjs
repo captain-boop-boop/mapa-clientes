@@ -2052,3 +2052,19 @@ test('I-2: renombrar una columna en la app y subir su Excel viejo no la duplica'
   assert.equal(r2.plan.resumen.cambiados, 1);
   assert.equal(porNombre(r2.st.clients, 'Bar Luis').extra[col.id], 'Oeste');
 });
+
+test('I-3: volver atrás en el historial devuelve todas las columnas propias cambiadas, sea cual sea el orden de sus textos', () => {
+  const old = { bar: { ...cli('bar', {}, D1), extra: { Zona: 'Norte', Ruta: 'Z' } } };
+  const current = JSON.parse(JSON.stringify(old));
+  cambiarEnApp(current.bar, { 'extra:Zona': 'Sur', 'extra:Ruta': 'A' }, D2); // desde la tabla
+  const r = restoreClients(current, old, D3);
+  assert.deepEqual(r.bar.extra, { Zona: 'Norte', Ruta: 'Z' });
+  // Al unir con el otro aparato, que aún tiene lo de antes de volver atrás, gana la vuelta atrás
+  assert.deepEqual(mergeClients(current, r).clients.bar.extra, { Zona: 'Norte', Ruta: 'Z' });
+  assert.deepEqual(mergeClients(r, current).clients.bar.extra, { Zona: 'Norte', Ruta: 'Z' });
+  // Una columna que no existía entonces se vacía también en el otro aparato
+  const conNueva = JSON.parse(JSON.stringify(current));
+  cambiarEnApp(conNueva.bar, { 'extra:Nueva': 'x' }, D2);
+  const r2 = restoreClients(conNueva, old, D3);
+  assert.deepEqual(mergeClients(conNueva, r2).clients.bar.extra, { Zona: 'Norte', Ruta: 'Z' });
+});
