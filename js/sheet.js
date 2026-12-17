@@ -97,3 +97,19 @@ export function cellPatch(c, col, value) {
   if (col.key.startsWith('extra:')) return { extra: { ...(c.extra || {}), [extraName(col)]: value } };
   return { [col.key]: value };
 }
+
+// Columnas propias de un cliente para su ficha: [título, valor] con el título actual de la
+// hoja y en su orden. Sin título: «Nº» si es un número, si no la letra de la columna.
+// Lo que no está en la hoja (columnas quitadas) no sale. Sin hoja devuelve null.
+export function fichaExtras(c, hoja) {
+  if (!hoja || !Array.isArray(hoja.cols)) return null;
+  const out = [];
+  for (const col of hoja.cols) {
+    if (!col.key.startsWith('extra:')) continue;
+    const v = String(cellValue(c, col) ?? '').trim();
+    if (!v) continue;
+    const title = col.title || (/^-?\d+([.,]\d+)?$/.test(v) ? 'Nº' : col.id.replace(/^Columna /, ''));
+    out.push([title, v]);
+  }
+  return out;
+}

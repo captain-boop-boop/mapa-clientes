@@ -10,6 +10,7 @@ import {
   lastVisit, daysAgo, activeNotes, formatDistance, formatDriveTime,
 } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
+import { fichaExtras } from '../sheet.js';
 import { header, distanceTo, phoneAttrs, notesSection, dotClass } from './common.js';
 import { runGeocoding } from '../geoqueue.js';
 
@@ -172,9 +173,8 @@ export default function clientView(ctx) {
     body.append(notesSection(c.id, { editable: pc, hintEmpty: pc ? '' : 'Sin notas. Para escribir una, pulsa «Editar contacto».' }));
 
     // Datos (las columnas propias, con su título de la tabla)
-    const titles = Object.fromEntries(((store.state.hoja && store.state.hoja.cols) || [])
-      .filter((col) => col.key.startsWith('extra:') && col.title).map((col) => [col.key.slice('extra:'.length), col.title]));
-    const extra = Object.entries(c.extra || {}).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => [titles[k] || k, v]);
+    const extra = fichaExtras(c, store.state.hoja)
+      || Object.entries(c.extra || {}).filter(([, v]) => String(v ?? '').trim());
     body.append(h('section',
       h('h2.section-title', 'Datos'),
       h('div.info',

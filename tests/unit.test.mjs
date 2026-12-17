@@ -12,7 +12,7 @@ import { parseCartoCiudad, parseNominatim, geocodeText } from '../js/geocode.js'
 import { googleRouteUrl, googleNavigateUrl, optimizeOrder } from '../js/routing.js';
 import { pendingPastRoute, dayLabel, visitDateFor, dayKey } from '../js/pastRoute.js';
 import { diffVersions, restoreClients, deviceOf } from '../js/history.js';
-import { sheetFromImport, sheetFromMeta, addColumn, renameColumn, removeColumn, notesColumn, mergeSheet, cellValue, cellPatch } from '../js/sheet.js';
+import { sheetFromImport, sheetFromMeta, addColumn, renameColumn, removeColumn, notesColumn, mergeSheet, cellValue, cellPatch, fichaExtras } from '../js/sheet.js';
 
 const require = createRequire(import.meta.url);
 const XLSX = require('../vendor/xlsx.full.min.js'); // la misma versión que usa la app
@@ -1888,4 +1888,17 @@ test('tabla (store): añadir un cliente vacío', async () => {
   assert.equal(c.origen, 'manual');
   assert.equal(c.geo, 'fallo'); // sin dirección todavía: no se busca en el mapa
   assert.ok(!c.borrado);
+});
+
+test('ficha: columnas propias con el título actual de la hoja y en su orden', () => {
+  const hoja = { cols: [
+    { id: 'Columna A', title: '', key: 'extra:Columna A' },
+    { id: 'Nombre', title: 'Cliente', key: 'nombre' },
+    { id: 'z', title: 'Área', key: 'extra:z' },
+    { id: 'Columna C', title: '', key: 'extra:Columna C' },
+    { id: 'y', title: 'Vacía', key: 'extra:y' },
+  ] };
+  const c = { extra: { z: 'Sur', 'Columna A': '12', 'Columna C': 'texto', y: '', quitada: 'x' } };
+  assert.deepEqual(fichaExtras(c, hoja), [['Nº', '12'], ['Área', 'Sur'], ['C', 'texto']]);
+  assert.equal(fichaExtras(c, null), null);
 });
