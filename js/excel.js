@@ -203,7 +203,8 @@ function hiddenStart(headers) {
 //   nueva: no está en su hoja. por: 'id', 'titulo', 'detectado', 'nueva', 'app' o 'quitada'.
 // Se reconocen así, por orden: 1) si el archivo lo sacó la app, por la hoja escondida: la columna
 // que al descargar tenía ese título (aunque él la mueva o se renombre después en la app);
-// 2) por los títulos de su hoja; 3) por lo que dice el título (sinónimos); 4) columna nueva.
+// 2) por los títulos de su hoja (o por su id, el título que tenía en su Excel); 3) por lo que dice
+// el título (sinónimos); 4) columna nueva.
 function recognize(headers, detect, hoja, base) {
   const hojaCols = hoja ? hoja.cols : [];
   const out = headers.map(() => null);
@@ -244,13 +245,15 @@ function recognize(headers, detect, hoja, base) {
   } else if (base && sameHoja && hs === base.colIds.length) {
     base.colIds.forEach((id, i) => byBaseId(i, id)); // sin títulos: por su sitio, si no cambió nada
   }
-  // 2) Por los títulos de su hoja (las columnas sin título, por su letra)
+  // 2) Por los títulos de su hoja (las columnas sin título, por su letra). Si ninguna columna
+  //    tiene ese título, por su id: el título que tenía en su Excel (renombrada en la app)
   if (hoja) {
     headers.forEach((h, i) => {
       if (out[i]) return;
       const free = hojaCols.filter((c) => !used.has(c.id));
       const col = free.find((c) => (c.title ? c.title === h : c.id === h))
-        || free.find((c) => c.title && norm(c.title) && norm(c.title) === norm(h));
+        || free.find((c) => c.title && norm(c.title) && norm(c.title) === norm(h))
+        || free.find((c) => c.id === h && !hojaCols.some((x) => x.title === h));
       if (col) take(i, col, 'titulo');
     });
   }

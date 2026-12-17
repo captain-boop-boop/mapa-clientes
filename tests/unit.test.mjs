@@ -2034,3 +2034,21 @@ test('M-4: la hoja después de subir va detrás de la guardada aunque esa venga 
   assert.equal(restoredSheet({ cols: [], mod: D1 }, { cols: [], mod: D1 }, D4).mod, D4);
   assert.equal(restoredSheet(null, ahora, D4), ahora, 'una versión sin hoja deja la de ahora');
 });
+
+test('I-2: renombrar una columna en la app y subir su Excel viejo no la duplica', () => {
+  const terr = TERR.map((r, i) => (i < 3 ? r : r.map((v, j) => (j === 6 ? ['Norte', 'Sur', 'Este'][i - 3] : v))));
+  const st0 = primeraCarga(terr, 'A1:I6');
+  const col = st0.hoja.cols.find((c) => c.title === 'Reference Field 1');
+  const st = { clients: st0.clients, hoja: renameColumn(st0.hoja, col.id, 'Zona', D2) };
+  const { plan, st: st2 } = subir(libro(terr, 'A1:I6'), st);
+  assert.equal(plan.hoja, null, 'no sale otra columna');
+  assert.equal(plan.resumen.cambiados, 0, 'ningún cliente cambiado');
+  assert.equal(plan.columnas.find((c) => c.titulo === 'Reference Field 1').id, col.id);
+  // Lo que cambie luego en esa columna de su Excel entra en la columna renombrada
+  const terr2 = terr.map((r) => r.slice());
+  terr2[3][6] = 'Oeste';
+  const r2 = subir(libro(terr2, 'A1:I6'), st2, D5);
+  assert.equal(r2.plan.hoja, null);
+  assert.equal(r2.plan.resumen.cambiados, 1);
+  assert.equal(porNombre(r2.st.clients, 'Bar Luis').extra[col.id], 'Oeste');
+});
