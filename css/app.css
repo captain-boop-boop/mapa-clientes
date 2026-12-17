@@ -1135,8 +1135,10 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 /* Móvil, Clientes: sin cabecera, el buscador va arriba del todo */
 .list-tools.at-top { top: 0; padding-top: calc(0.75rem + var(--safe-t)); }
 
-/* Ordenador: botones fijos sobre el mapa, aunque el panel cambie de pantalla (mapControls.js) */
-#map-controls { position: absolute; inset: 0; z-index: 1100; pointer-events: none; }
+/* Ordenador: botones fijos sobre el mapa, aunque el panel cambie de pantalla (mapControls.js).
+   Por encima de los controles de Leaflet (1000) y por debajo de #map-overlay (1100), así
+   nunca tapan una tarjeta o una barra de las pantallas que van sobre el mapa */
+#map-controls { position: absolute; inset: 0; z-index: 1050; pointer-events: none; }
 #map-controls .mc-slot { position: absolute; display: flex; gap: 0.6rem; pointer-events: none; }
 #map-controls .mc-slot > * { pointer-events: auto; }
 #map-controls .mc-top-left { top: 0.85rem; left: 0.85rem; }

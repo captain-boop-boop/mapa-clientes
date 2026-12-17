@@ -337,6 +337,14 @@ export function getMyPosition(timeoutMs = 15000) {
 
 // ---------- Punto para colocar a mano ----------
 
+// Avisa cuando empieza o acaba la colocación a mano (true / false), para que los
+// botones de encima del mapa del ordenador se aparten mientras tanto
+const pickListeners = new Set();
+export function onPickChange(fn) { pickListeners.add(fn); return () => pickListeners.delete(fn); }
+function pickChanged() {
+  for (const fn of pickListeners) { try { fn(!!pickMarker); } catch (e) { console.error(e); } }
+}
+
 // confirmTap: si se da, se pregunta antes de mover el punto con un toque en el mapa
 export function startPick(latlng, onChange, { confirmTap = null } = {}) {
   stopPick();
@@ -348,6 +356,7 @@ export function startPick(latlng, onChange, { confirmTap = null } = {}) {
   }).addTo(map);
   pickHandler = onChange;
   pickMarker.on('dragend', () => onChange && onChange(pickMarker.getLatLng()));
+  pickChanged();
   return pickMarker;
 }
 
@@ -356,5 +365,5 @@ export function movePick(latlng) {
 }
 
 export function stopPick() {
-  if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; pickHandler = null; }
+  if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; pickHandler = null; pickChanged(); }
 }

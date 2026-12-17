@@ -144,7 +144,7 @@ function route(force = false) {
     if (match) { view = v; break; }
   }
   if (!view) { navigate('#/mapa', { replace: true }); return; }
-  // En pantalla ancha el mapa siempre se ve: la pestaña Mapa muestra la lista (salvo «Ver en el
+  // En pantalla ancha el mapa siempre se ve: #/mapa muestra la lista (salvo «Ver en el
   // mapa» desde la tabla, que enseña el mapa entero con los clientes elegidos)
   if (view === mapView && isWide() && !params.tabla) view = listView;
 

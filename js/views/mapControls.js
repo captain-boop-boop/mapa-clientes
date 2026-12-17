@@ -8,12 +8,27 @@
 //
 // Huecos para poner botones: 'top-left', 'top-right' y 'bottom-right' (en
 // columna, de arriba abajo; «Añadir» va el último, abajo del todo).
+//
+// «Añadir» no sale al crear o editar un cliente ni mientras se coloca un punto
+// a mano en el mapa («Mover en el mapa», «Mi casa»). El contenedor lo dice con
+// data-editing y data-picking ('si' / 'no') por si otros botones también deben
+// apartarse.
 import { h } from '../ui.js';
+import { onPickChange, isPicking } from '../map.js';
 import { addButton } from './common.js';
 
 let box = null;
 let add = null;
+let editing = false;
+let picking = false;
 const slots = {};
+
+function refresh() {
+  if (!box) return;
+  box.dataset.editing = editing ? 'si' : 'no';
+  box.dataset.picking = picking ? 'si' : 'no';
+  add.hidden = editing || picking;
+}
 
 export function initMapControls(mapWrap) {
   if (box) return box;
@@ -23,6 +38,9 @@ export function initMapControls(mapWrap) {
   slots['bottom-right'] = h('div.mc-slot.mc-bottom-right', add);
   box = h('div#map-controls', slots['top-left'], slots['top-right'], slots['bottom-right']);
   mapWrap.appendChild(box);
+  picking = isPicking();
+  onPickChange((on) => { picking = on; refresh(); });
+  refresh();
   return box;
 }
 
@@ -39,8 +57,7 @@ export function addToMapControls(name, el) {
 }
 
 // Al crear o editar un cliente no sale «Añadir»
-export function setMapControlsEditing(editing) {
-  if (!box) return;
-  box.dataset.editing = editing ? 'si' : 'no';
-  add.hidden = !!editing;
+export function setMapControlsEditing(on) {
+  editing = !!on;
+  refresh();
 }

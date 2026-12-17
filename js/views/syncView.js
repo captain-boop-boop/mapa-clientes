@@ -178,7 +178,7 @@ export function syncView(ctx) {
                 h('li', 'Apunta a este código y toca el enlace que aparece.'),
                 h('li', 'En la app que se abre, toca «Sí, enlazar».'))
               : h('ol.qr-steps',
-                h('li', `En ${otro()}, abre Mis Clientes y entra en ${isDesktop() ? 'Ajustes (la rueda), Sincronizar con el ordenador' : 'Más, Sincronizar con el móvil'}.`),
+                h('li', `En ${otro()}, abre Mis Clientes y entra en Ajustes (los tres puntos junto al buscador), ${isDesktop() ? 'Sincronizar con el ordenador' : 'Sincronizar con el móvil'}.`),
                 h('li', 'Pulsa «Escanear el código» y apunta a este código.'),
                 h('li', 'Toca «Sí, enlazar».')),
             h('p.hint', 'Este código da acceso a los datos: no le hagas foto ni lo mandes a nadie.'),
@@ -263,7 +263,7 @@ export function syncView(ctx) {
             : h('section',
               h('h2.section-title', 'Cómo enlazar este móvil'),
               h('ol.qr-steps',
-                h('li', 'En el ordenador, abre Mis Clientes y ve a Más, Sincronizar, «Mostrar código para el móvil».'),
+                h('li', 'En el ordenador, abre Mis Clientes y ve a Ajustes (los tres puntos junto al buscador), Sincronizar con el móvil, «Mostrar código para el móvil».'),
                 h('li', 'Aquí, pulsa «Escanear el código» y apunta al código del ordenador.'),
                 h('li', 'Toca «Sí, enlazar».')),
               h('button.btn.btn-primary.btn-block', { type: 'button', style: { marginTop: '1rem', minHeight: '3.6rem' }, onclick: () => navigate('#/escanear') }, icon('camera'), 'Escanear el código')),

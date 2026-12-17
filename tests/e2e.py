@@ -1056,6 +1056,9 @@ def scenario_sync(pw):
     qr_text = pc.page.get_attribute('.qr', 'data-text')
     check(qr_text.startswith('MISCLIENTES1:') and 'http' not in qr_text, 'el código QR es solo texto (no un enlace que quede en el historial)')
     check(GH['token'] not in qr_text, 'el código no lleva la llave a la vista')
+    pasos = pc.page.inner_text('.qr-steps')
+    check('Ajustes (los tres puntos junto al buscador), Sincronizar con el ordenador' in pasos and 'Más' not in pasos and 'rueda' not in pasos,
+          'los pasos para el móvil dicen dónde está: Ajustes (los tres puntos), Sincronizar con el ordenador')
 
     # Plan B: código con enlace para móviles que no pueden escanear desde la app
     pc.click_text('El otro aparato no puede escanearlo')
@@ -1088,6 +1091,9 @@ def scenario_sync(pw):
     movil.page.goto(BASE + '#/sincronizar')
     movil.page.wait_for_timeout(400)
     movil.shot('62a-movil-sin-enlazar')
+    pasos = movil.page.inner_text('.qr-steps')
+    check('Ajustes (los tres puntos junto al buscador), Sincronizar con el móvil' in pasos and 'Más' not in pasos,
+          'en el móvil sin enlazar, los pasos del ordenador dicen Ajustes (los tres puntos), Sincronizar con el móvil')
     movil.page.get_by_role('button', name='Escanear el código').click()
     movil.page.wait_for_timeout(800)
     movil.shot('62b-escanear')
@@ -2222,6 +2228,16 @@ def scenario_formats(pw):
     app.page.locator('.client-row', has_text='Bar Pepe').click()
     app.page.wait_for_timeout(600)
     check(app.page.inner_text('#panel .view-header h1') == 'Bar Pepe' and app.page.locator('#map-controls .fab-add').is_visible(), 'con la ficha abierta, «Añadir» sigue sobre el mapa')
+    # Colocando un punto a mano en el mapa, «Añadir» se aparta
+    app.page.locator('#panel .btn', has_text='Mover en el mapa').click()
+    app.page.wait_for_timeout(400)
+    check(not app.page.locator('#map-controls .fab-add').is_visible() and app.page.get_attribute('#map-controls', 'data-picking') == 'si',
+          'mientras se mueve un cliente en el mapa no sale «Añadir»')
+    app.page.locator('#panel .btn', has_text='Cancelar').click()
+    app.page.wait_for_timeout(400)
+    check(app.page.locator('#map-controls .fab-add').is_visible(), 'al cancelar vuelve')
+    z = app.page.evaluate("() => ['map-controls', 'map-overlay'].map((i) => Number(getComputedStyle(document.getElementById(i)).zIndex))")
+    check(z[0] < z[1], 'los botones del mapa del ordenador quedan por debajo de lo que pone cada pantalla sobre el mapa (%s)' % z)
     app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
     app.page.wait_for_timeout(500)
     check(app.page.url.endswith('#/clientes'), 'y volver de la ficha lleva a la lista')
@@ -2232,6 +2248,16 @@ def scenario_formats(pw):
     app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
     app.page.wait_for_timeout(500)
     check(app.page.url.endswith('#/clientes') and app.page.locator('.letter-head').count() > 0, 'volver de la ruta lleva a la lista')
+    app.page.goto(BASE + '#/casa')
+    app.page.wait_for_timeout(400)
+    app.page.fill('#casa-dir', 'Calle Sol 3, Leganés')
+    app.page.locator('#panel .btn', has_text='Buscar').click()
+    app.page.wait_for_timeout(800)
+    check(app.page.get_attribute('#map-controls', 'data-picking') == 'si' and not app.page.locator('#map-controls .fab-add').is_visible(),
+          'en «Mi casa», con el punto en el mapa, tampoco sale')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('#map-controls .fab-add').is_visible(), 'y al salir vuelve')
     app.page.locator('#map-controls .fab-add').click()
     app.page.wait_for_timeout(600)
     check(app.page.url.endswith('#/nuevo') and not app.page.locator('#map-controls .fab-add').is_visible(), '«Añadir» abre «Nuevo cliente» y se esconde mientras se crea')
