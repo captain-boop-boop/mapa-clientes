@@ -26,6 +26,7 @@ function defaults() {
       casa: null, // {lat, lng, label}
       routeStart: 'ubicacion', // 'ubicacion' | 'casa'
       routeEnd: 'ultimo', // 'ultimo' | 'casa' | 'salida'
+      ocultarVisitados: false, // el ojo del mapa: esconde los pines verdes (solo en este aparato)
     },
     route: { stops: [], started: false, current: 0, visited: [], skipped: [], fecha: null, usada: null },
     meta: { created: new Date().toISOString(), lastBackup: null, lastImport: null, importMapping: null, importSheet: null },

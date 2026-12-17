@@ -2,6 +2,7 @@
 import { pinWithFace } from './avatar.js';
 import { MADRID_CENTER, hasLocation, daysAgo, lastVisit } from './model.js';
 import { ICONS } from './icons-data.js';
+import { needsReview } from './store.js';
 import { buildStyle, shieldImage } from './mapstyle.js';
 
 const L = window.L;
@@ -54,11 +55,19 @@ const INNER_DOT = '<circle cx="17" cy="16.5" r="5.6" fill="#fff"/>';
 const INNER_Q = '<text x="17" y="22.5" text-anchor="middle" font-family="Figtree, sans-serif" font-size="17" font-weight="700" fill="#fff">?</text>';
 const INNER_CHECK = '<path d="M11 17l4 4 8-8.5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>';
 
+// Naranja de «por revisar»: oklch(0.68 0.19 50), más hondo que las autovías del mapa (#ffcf70)
+export const PIN_REVIEW = '#ee6a1c';
+export const PIN_VISITED = '#2ba376';
+export function isVisitedPin(c) { return daysAgo(lastVisit(c)) === 0; }
+
 function clientIcon(c) {
   const approx = c.geo === 'pueblo' || c.geo === 'fallo' || c.geo === 'pendiente';
   const today = daysAgo(lastVisit(c)) === 0;
   // Pin con la cara del cliente; gris con «?» si la posición es aproximada; verde con ✓ si se visitó hoy
-  const html = pinWithFace(c, { color: approx ? '#87929d' : today ? '#2ba376' : '#e2546a', badge: today ? 'check' : approx ? '?' : null });
+  // Prioridad de color: aproximado (gris) < por revisar (naranja, con «!») < visitado hoy (verde)
+  const review = needsReview(c);
+  const color = today ? PIN_VISITED : review ? PIN_REVIEW : approx ? '#87929d' : '#e2546a';
+  const html = pinWithFace(c, { color, badge: today ? 'check' : review ? '!' : approx ? '?' : null });
   return L.divIcon({ html, className: 'pin pin-face', iconSize: [42, 54], iconAnchor: [21, 53], tooltipAnchor: [16, -32] });
 }
 

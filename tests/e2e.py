@@ -1702,7 +1702,65 @@ def scenario_table(pw):
     app.close()
 
 
+def scenario_map_filter(pw):
+    print('Escenario: mapa, «Por revisar» en naranja y ojo para ocultar visitados')
+    app = App(pw)
+    app.open()
+    load_demo(app)
+    ids = app.page.evaluate("""() => {
+      const s = window.__app.store;
+      const all = Object.values(s.state.clients).filter((c) => c.lat && c.geo === 'exacta');
+      const [visto, revisar, normal] = all;
+      s.addVisit(visto.id);
+      revisar.revisar = { fecha: new Date().toISOString(), cambios: [{ field: 'telefono', label: 'Teléfono', despues: '600000002' }], coords: null };
+      s.save('clients');
+      return { visto: visto.id, revisar: revisar.id, normal: normal.id, v: visto.nombre, r: revisar.nombre, n: normal.nombre };
+    }""")
+    app.page.wait_for_timeout(600)
+    pts = app.page.evaluate("""(ids) => {
+      const s = window.__app.store;
+      const cs = [ids.visto, ids.revisar, ids.normal].map((i) => s.state.clients[i]);
+      return cs.map((c) => [c.lat, c.lng]);
+    }""", ids)
+    app.page.evaluate("""async (pts) => {
+      const m = await import('./js/map.js');
+      m.fitPoints(pts, 120);
+    }""", pts)
+    app.page.wait_for_timeout(1500)
+    fills = lambda: app.page.evaluate("() => [...document.querySelectorAll('.pin-face svg > path:first-child')].map((p) => p.getAttribute('fill'))")
+    f = fills()
+    check('#2ba376' in f and '#ee6a1c' in f and '#e2546a' in f, 'se ven el verde, el naranja y el coral: %s' % f)
+    check(app.page.locator('.pin-face svg text', has_text='!').count() == 1, 'el pin por revisar lleva un «!»')
+    app.shot('80-mapa-colores')
+    btn = app.page.locator('button.map-eye')
+    check(btn.count() == 1 and btn.get_attribute('aria-label') == 'Ocultar visitados', 'el botón del ojo dice «Ocultar visitados»')
+    check(btn.inner_text().strip() == '', 'el botón no lleva texto')
+    btn.click()
+    app.page.wait_for_timeout(900)
+    f = fills()
+    check('#2ba376' not in f and '#ee6a1c' in f and '#e2546a' in f, 'al pulsar desaparece el verde: %s' % f)
+    check(btn.get_attribute('aria-label') == 'Mostrar visitados', 'ahora dice «Mostrar visitados»')
+    check(app.state()['settings'].get('ocultarVisitados') is True, 'se guarda el ajuste')
+    app.shot('81-mapa-sin-visitados')
+    app.page.wait_for_timeout(500)
+    app.page.reload()
+    app.page.wait_for_selector('#tabs .tab', state='attached')
+    app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
+    app.page.wait_for_timeout(1500)
+    check(app.page.locator('button.map-eye').get_attribute('aria-label') == 'Mostrar visitados', 'tras recargar sigue oculto')
+    check('#2ba376' not in fills(), 'tras recargar no sale el verde')
+    app.page.locator('button.map-eye').click()
+    app.page.evaluate("async (pts) => { (await import('./js/map.js')).fitPoints(pts, 120); }", pts)
+    app.page.wait_for_timeout(1500)
+    check('#2ba376' in fills(), 'al pulsar otra vez vuelve el verde')
+    check(app.page.locator('button.map-eye').get_attribute('aria-label') == 'Ocultar visitados', 'y vuelve a decir «Ocultar visitados»')
+    app.shot('82-mapa-con-visitados')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
 SCENARIOS = {
+    'mapa-filtro': scenario_map_filter,
     'tabla': scenario_table,
     'extra': scenario_extra,
     'empty': scenario_empty,

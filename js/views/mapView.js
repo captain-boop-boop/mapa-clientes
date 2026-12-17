@@ -138,6 +138,18 @@ export default function mapView(ctx) {
     else toast('No se ha podido saber dónde estás. Prueba otra vez en un momento.');
   }
 
+  // ----- Ocultar visitados (solo icono, arriba a la derecha; se recuerda en este aparato) -----
+  const eyeBtn = h('button.map-eye', { type: 'button', onclick: () => { setSetting('ocultarVisitados', !state.settings.ocultarVisitados); renderEye(); } });
+  function renderEye() {
+    const off = !!state.settings.ocultarVisitados;
+    clear(eyeBtn);
+    eyeBtn.append(icon(off ? 'eye-off' : 'eye'));
+    eyeBtn.setAttribute('aria-label', off ? 'Mostrar visitados' : 'Ocultar visitados');
+    eyeBtn.setAttribute('title', off ? 'Mostrar visitados' : 'Ocultar visitados');
+    eyeBtn.setAttribute('aria-pressed', String(off));
+  }
+  renderEye();
+
   // ----- Vacío -----
   const empty = h('div', { style: { position: 'absolute', left: '0.75rem', right: '0.75rem', top: '5rem', maxWidth: '30rem', background: 'var(--page)', borderRadius: '1rem', boxShadow: '0 2px 12px rgba(0,0,0,.4)' } }, emptyClients());
 
@@ -192,6 +204,7 @@ export default function mapView(ctx) {
     empty.hidden = has;
     search.hidden = !has;
     chips.hidden = !has;
+    eyeBtn.hidden = !has;
     renderChips();
     renderBanner();
     if (selectedId) renderSheet();
@@ -200,7 +213,7 @@ export default function mapView(ctx) {
   if (tableIds) {
     fabs.hidden = true;
     overlay.append(fromTableBar(tableIds), sheetHolder);
-  } else overlay.append(search, chips, banner, empty, fabs, sheetHolder);
+  } else overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
   function fitAll() {
     const pts = activeClients().filter(hasLocation).map((c) => [c.lat, c.lng]);
     if (pts.length) { mapMod.fitPoints(pts, 50); fittedOnce = true; }

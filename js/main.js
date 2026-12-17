@@ -222,6 +222,8 @@ function refreshMarkers() {
     const only = mapIds() && new Set(mapIds());
     if (only) { mapMod.renderClients(activeClients().filter((c) => only.has(c.id))); return; }
     const hidden = new Set(state.route.stops);
+    // Con el ojo cerrado se quitan también los que se han visitado hoy (los verdes)
+    if (state.settings.ocultarVisitados) for (const c of activeClients()) if (mapMod.isVisitedPin(c)) hidden.add(c.id);
     mapMod.renderClients(activeClients(), hidden);
   }, 60);
 }
@@ -277,7 +279,7 @@ async function start() {
   });
 
   on((reason) => {
-    if (['clients', 'geo', 'geo-progress', 'route'].includes(reason)) refreshMarkers();
+    if (['clients', 'geo', 'geo-progress', 'route', 'settings'].includes(reason)) refreshMarkers();
     if (['clients', 'route', 'settings', 'geo'].includes(reason)) scheduleRoute();
     if (reason === 'route-geo' || reason === 'route') drawRouteLayer();
     if (reason === 'route' || reason === 'clients') { renderTabs(tabFor(parseHash().path)); updateTabsVisibility(parseHash().path); }
