@@ -1947,6 +1947,7 @@ import { defaultSheet } from '../js/excel.js';
 import { restoredSheet } from '../js/history.js';
 import { MAX_RUTINA, MAX_DETALLES_RUTINA } from '../js/avisos.js';
 import { saveOnLeave } from '../js/views/tableCells.js';
+import { planTiles, LIMIT_TILES } from '../js/tilePlan.js';
 
 // Su Excel con anchos de columna, como el de verdad
 const ANCHOS = [4, 34, 30, 14, 8, 14, 12, 16, 60];
@@ -2162,4 +2163,10 @@ test('M-8: los informes de subidas normales son pequeños y no echan a los de er
   assert.equal(lista.filter((x) => x.tipo === 'subida-informe').length, MAX_RUTINA);
   assert.equal(lista[lista.length - 1].id, 'subida-informe69', 'los normales que quedan son los últimos');
   assert.deepEqual(mergeAvisos(lista, errores).map((x) => x.id), lista.map((x) => x.id), 'unir otra vez no cambia nada');
+});
+
+test('M-10: el mapa sin conexión de toda la Comunidad cabe en una sola descarga', () => {
+  const n = planTiles().length;
+  assert.equal(LIMIT_TILES, 9000);
+  assert.ok(n > 5000 && n <= LIMIT_TILES, `${n} trozos`);
 });
