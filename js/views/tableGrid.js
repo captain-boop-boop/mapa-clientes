@@ -20,7 +20,8 @@ export function columnWidths(cols, hoja) {
   });
 }
 
-// El título que se ve: el suyo o, si la columna no tiene, su letra (como en Excel)
+// El nombre de la columna en los menús: su título o, si no tiene, su letra (como en Excel).
+// En la cabecera de la tabla se ve su título tal cual, también vacío, como en su Excel.
 export const shownTitle = (col, i) => col.title || columnLetter(i);
 
 /**
@@ -63,7 +64,7 @@ export function buildTable(m, on) {
       'aria-sort': sorted ? (sorted > 0 ? 'ascending' : 'descending') : 'none',
     }, h('div.th-in',
       h('button.th-title' + (col.title ? '' : '.letter'), { type: 'button', title: col.title ? `${col.title}. Pulsa para ordenar` : 'Pulsa para ordenar', onclick: () => on.sort(col) },
-        h('span.t', title), sorted ? h('span.arrow', { 'aria-hidden': 'true' }, sorted > 0 ? '▲' : '▼') : null),
+        h('span.t', col.title), sorted ? h('span.arrow', { 'aria-hidden': 'true' }, sorted > 0 ? '▲' : '▼') : null),
       filterBtn, moreBtn));
   });
 

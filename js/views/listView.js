@@ -37,6 +37,7 @@ export default function listView(ctx) {
     scroller,
     topOf: () => (tools ? tools.getBoundingClientRect().bottom : 0),
     onPick: (letra) => jumpTo(letra),
+    onReady: (on) => list.classList.toggle('with-alpha', on),
   });
 
   // Se enciende y se apaga; apagado, la lista va de la A a la Z
@@ -85,13 +86,14 @@ export default function listView(ctx) {
     chips.append(...[
       canNear() ? toggleChip('cerca', 'Más cerca') : null,
       anyVisits() ? toggleChip('visita', 'Hace más que no voy') : null].filter(Boolean));
-    const nRev = isDesktop() && !onlyBad ? reviewClients().length : 0;
-    if (nRev) {
-      chips.append(h('button.chip.review', { type: 'button', onclick: () => navigate('#/revisar') }, icon('file-spreadsheet'), `Por revisar (${nRev})`));
+    // Siempre a la vista, aunque no haya ninguno (con su 0); «Por revisar» solo en el ordenador
+    if (isDesktop() && !onlyBad) {
+      const nRev = reviewClients().length;
+      chips.append(h('button.chip.review' + (nRev ? '' : '.zero'), { type: 'button', onclick: () => navigate('#/revisar') }, icon('file-spreadsheet'), `Por revisar (${nRev})`));
     }
-    const bad = activeClients().filter((c) => c.geo === 'fallo' || c.geo === 'pueblo').length;
-    if (bad && !onlyBad) {
-      chips.append(h('button.chip.alert', { type: 'button', onclick: () => navigate('#/sin-ubicar') }, icon('triangle-alert'), `Sin ubicar (${bad})`));
+    if (!onlyBad) {
+      const bad = activeClients().filter((c) => c.geo === 'fallo' || c.geo === 'pueblo').length;
+      chips.append(h('button.chip.alert' + (bad ? '' : '.zero'), { type: 'button', onclick: () => navigate('#/sin-ubicar') }, icon('triangle-alert'), `Sin ubicar (${bad})`));
     }
     const arr = filtered();
     shown = arr;
@@ -101,6 +103,7 @@ export default function listView(ctx) {
     clear(more);
     const letters = mode() === 'nombre';
     index.setLetters(letters ? groupByLetter(arr).map((g) => g.letra) : []);
+    index.refresh(); // cuando la lista ya esté pintada (en el siguiente fotograma)
     if (!activeClients().length) { list.appendChild(h('li', emptyClients())); return; }
     if (!arr.length) {
       list.appendChild(h('li.empty', h('p', onlyBad ? 'Todos los clientes están bien colocados en el mapa.' : 'No hay ningún cliente que coincida con la búsqueda.')));

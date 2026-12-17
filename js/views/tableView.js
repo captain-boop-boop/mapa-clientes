@@ -12,7 +12,7 @@ import { selection, headState, showOnMap } from '../selection.js';
 import { runGeocoding } from '../geoqueue.js';
 import { header } from './common.js';
 import { exportExcel } from './moreView.js';
-import { buildTable, columnWidths, fillCell } from './tableGrid.js';
+import { buildTable, columnWidths, fillCell, shownTitle } from './tableGrid.js';
 import { cellEditor, saveOnLeave } from './tableCells.js';
 import { tableBar } from './tableBar.js';
 import { openFilter } from './tableFilter.js';
@@ -199,7 +199,7 @@ export default function tableView(ctx) {
       const i = model.byId[col.id];
       const others = model.clients.filter((c) => passesFilters(model.textOf(c), memo.filters, col.id));
       openFilter(btn, {
-        title: col.title || btn.closest('th').querySelector('.t').textContent,
+        title: shownTitle(col, model.byId[col.id]),
         options: filterOptions(others.map((c) => model.texts.get(c.id)[i])),
         hidden: memo.filters[col.id] || new Set(),
         onApply: (hidden) => {

@@ -624,7 +624,8 @@ a { color: var(--peach); }
 .tab { color: #8ea1b2; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.005em; }
 .tab .ico { width: 3.3rem; height: 1.95rem; padding: 0.25rem 0.95rem; border-radius: 1rem; }
 .tab[aria-current='page'] { color: var(--ink); }
-.tab[aria-current='page'] .ico { background: rgba(248, 177, 149, 0.24); color: var(--peach); }
+/* La elegida, como los botones de la cabecera («Tabla»): un poco más clara, sin tinte */
+.tab[aria-current='page'] .ico { background: rgba(255, 255, 255, 0.08); color: var(--peach); box-shadow: var(--highlight); }
 .tab-central { justify-content: center; padding-bottom: 0; gap: 0.15rem; color: var(--ink); font-size: 0.78rem; }
 .tab-add {
   margin-top: 0; width: 4rem; height: 2.45rem; border-radius: 1.25rem; border: 0;
@@ -636,7 +637,7 @@ a { color: var(--peach); }
 @media (min-width: 900px) {
   #tabs { box-shadow: 0 1px 0 var(--line); }
   .tab { border-radius: 0.8rem; font-size: 0.92rem; color: var(--muted); }
-  .tab[aria-current='page'] { background: var(--peach-soft); color: var(--ink); }
+  .tab[aria-current='page'] { background: rgba(255, 255, 255, 0.08); color: var(--ink); box-shadow: var(--shadow-1), var(--highlight); }
   .tab[aria-current='page'] .ico { color: var(--peach); background: none; }
 }
 
@@ -1098,17 +1099,11 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   .print-code .pc-text { font: 10.5pt/1.5 ui-monospace, 'Courier New', monospace; white-space: pre-wrap; word-break: break-all; border: 0.6pt solid #999; padding: 4mm; border-radius: 2mm; }
 }
 
-/* ---------- Pestañas: la elegida, levantada; «Más» solo con los tres puntos ---------- */
-.tab[aria-current='page'] .ico { box-shadow: 0 6px 12px -5px rgba(0, 0, 0, 0.9), 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
+/* ---------- Pestañas: la elegida, con la superficie de los botones; «Más» solo con los tres puntos ---------- */
 @media (min-width: 900px) {
   #tabs.pc { grid-template-columns: 1fr 1fr 4.4rem; gap: 0.4rem; }
   body.layout-wide #tabs.pc, body.layout-mapa-tabla #tabs.pc { grid-template-columns: minmax(0, 12rem) minmax(0, 12rem) 4.4rem; }
-  .tab .ico, .tab[aria-current='page'] .ico { box-shadow: none; }
-  .tab[aria-current='page'] {
-    background: linear-gradient(180deg, rgba(248, 177, 149, 0.27), rgba(248, 177, 149, 0.17));
-    box-shadow: 0 10px 18px -8px rgba(0, 0, 0, 0.95), 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-    transform: translateY(-1px);
-  }
+  .tab .ico, .tab[aria-current='page'] .ico { box-shadow: none; background: none; }
   .tab.icon-only .ico { width: 1.75rem; height: 1.75rem; padding: 0; }
   /* Pantallas con flecha de volver: fuera las pestañas de arriba; su título sube a su sitio */
   #app:has(#panel .view-header.has-back) #tabs { display: none; }
@@ -1125,33 +1120,26 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line);
 }
 
-/* ---------- Abecedario a la izquierda (como el del iPhone) ---------- */
+/* ---------- Abecedario a la izquierda (como el del iPhone), en su propia franja ---------- */
+:root { --alpha-w: 1.55rem; }
 .alpha-index {
-  position: fixed; z-index: 6; width: 1.9rem; padding-left: 0.3rem;
-  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
-  opacity: 0; pointer-events: none; transition: opacity 0.35s ease;
+  position: fixed; z-index: 6; width: var(--alpha-w);
+  display: flex; flex-direction: column; justify-content: center;
+  visibility: hidden; opacity: 0; pointer-events: none; transition: opacity 0.35s ease, visibility 0.35s;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.alpha-index.on { opacity: 1; transition-duration: 0.12s; }
-/* Solo la barra de letras recoge toques: junto a ella se llega a la fila del cliente */
-.alpha-index.on .alpha-rail { pointer-events: auto; touch-action: none; }
-.alpha-rail {
-  position: relative; width: 1.6rem; padding: 0.3rem 0; border-radius: 0.8rem;
-  display: flex; flex-direction: column; align-items: stretch;
-  background: var(--glass); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
-  border: 1px solid var(--line-strong); box-shadow: var(--shadow-1);
-}
+.alpha-index.ready { visibility: visible; opacity: 0.5; }
+.alpha-index.ready.on { opacity: 1; transition-duration: 0.12s; }
+.alpha-index.ready .alpha-rail { pointer-events: auto; touch-action: none; cursor: pointer; }
+.alpha-rail { display: flex; flex-direction: column; align-items: stretch; padding: 0.2rem 0; }
 .alpha-item {
-  display: block; height: var(--step, 20px); line-height: var(--step, 20px); text-align: center;
-  font-size: min(0.74rem, calc(var(--step, 20px) * 0.7)); font-weight: 800; color: var(--peach);
-  transition: transform 0.12s ease-out, color 0.12s ease-out; will-change: transform;
+  display: block; height: var(--step, 20px); line-height: var(--step, 20px); margin: 0 0.12rem; text-align: center;
+  font-size: min(0.72rem, calc(var(--step, 20px) * 0.7)); font-weight: 800; color: var(--peach); border-radius: 0.45rem;
 }
-.alpha-item.on { color: #ffffff; }
-.alpha-bubble {
-  position: absolute; left: 4.2rem; top: 0; transform: translateY(-50%);
-  width: 4.8rem; height: 4.8rem; border-radius: 50%; display: grid; place-items: center; pointer-events: none;
-  background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
-  border: 1px solid var(--line-strong); box-shadow: var(--shadow-2);
-  color: var(--peach); font-size: 2.5rem; font-weight: 800; line-height: 1;
-}
-.alpha-bubble.word { font-size: 1.15rem; letter-spacing: 0.01em; }
+.alpha-item.on { color: var(--ink); background: var(--surface); }
+/* La lista deja sitio al abecedario: no tapa ningún avatar */
+.client-list.with-alpha .client-row { padding-left: calc(var(--alpha-w) + 0.45rem); }
+.client-list.with-alpha .letter-head { padding-left: calc(var(--alpha-w) + 0.45rem + 46px + 0.85rem); }
+
+/* «Por revisar» y «Sin ubicar» con 0: a la vista, pero tranquilos */
+.chip.zero, .chip.alert.zero, .chip.review.zero { background: var(--surface); color: var(--muted); box-shadow: var(--highlight); border-color: transparent; }
