@@ -174,9 +174,13 @@ export function readWorkbook(data, XLSX) {
   for (const name of wb.SheetNames) {
     const ws = wb.Sheets[name];
     if (!ws || !ws['!ref']) continue;
-    const text = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true, dateNF: 'dd/mm/yyyy' });
+    // Desde A1 aunque el archivo diga que empieza más abajo (su Excel empieza en A3: las dos
+    // filas vacías de arriba son suyas y tienen que volver al descargarlo)
+    const range = XLSX.utils.decode_range(ws['!ref']);
+    range.s = { r: 0, c: 0 };
+    const text = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '', blankrows: true, dateNF: 'dd/mm/yyyy', range });
     if (String((text[0] || [])[0] ?? '').trim() === BASE_MARK) { base = base || parseBase(text); continue; }
-    const raw = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+    const raw = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true, range });
     const nonEmpty = text.filter((r) => !isEmptyRow(r)).length;
     if (nonEmpty > 0) sheets.push({ name, text, raw, rows: nonEmpty, widths: widthsOf(ws) });
   }
@@ -564,10 +568,14 @@ export function exportWorkbook(clients, XLSX, hoja = null, now = new Date().toIS
   const width = headers.length;
   // Sin esto las filas vacías de arriba se perderían y la cabecera subiría al principio
   ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: width - 1 } });
+  // Con los anchos de su Excel, las columnas que en el suyo no tienen ancho se quedan sin él
+  // (el de siempre de Excel); sin ninguno suyo, unos anchos para que se lea bien
+  const hisWidths = (h.widths || []).some(Boolean);
   ws['!cols'] = headers.map((t, i) => {
     if (i >= visible) return { wch: i === width - 1 ? 38 : 12, hidden: true };
     const w = (h.widths || [])[i];
     if (w && typeof w === 'object') return w;
+    if (!w && hisWidths) return {};
     return { wch: w || (h.cols[i].key === 'observaciones' ? 50 : 16) };
   });
   ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: top, c: 0 }, e: { r: aoa.length - 1, c: width - 1 } }) };

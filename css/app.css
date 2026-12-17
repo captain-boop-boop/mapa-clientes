@@ -1121,25 +1121,32 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 }
 
 /* ---------- Abecedario a la izquierda (como el del iPhone), en su propia franja ---------- */
-:root { --alpha-w: 1.55rem; }
+:root { --alpha-w: 1.95rem; }
 .alpha-index {
-  position: fixed; z-index: 6; width: var(--alpha-w);
-  display: flex; flex-direction: column; justify-content: center;
-  visibility: hidden; opacity: 0; pointer-events: none; transition: opacity 0.35s ease, visibility 0.35s;
+  position: fixed; z-index: 6; width: var(--alpha-w); padding-left: 0.2rem;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+  opacity: 0; pointer-events: none; transition: opacity 0.35s ease;
   user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.alpha-index.ready { visibility: visible; opacity: 0.5; }
-.alpha-index.ready.on { opacity: 1; transition-duration: 0.12s; }
-.alpha-index.ready .alpha-rail { pointer-events: auto; touch-action: none; cursor: pointer; }
-.alpha-rail { display: flex; flex-direction: column; align-items: stretch; padding: 0.2rem 0; }
-.alpha-item {
-  display: block; height: var(--step, 20px); line-height: var(--step, 20px); margin: 0 0.12rem; text-align: center;
-  font-size: min(0.72rem, calc(var(--step, 20px) * 0.7)); font-weight: 800; color: var(--peach); border-radius: 0.45rem;
+.alpha-index.on { opacity: 1; transition-duration: 0.12s; }
+.alpha-index.on .alpha-rail { pointer-events: auto; touch-action: none; }
+.alpha-rail {
+  position: relative; width: 1.6rem; padding: 0.3rem 0; border-radius: 0.8rem;
+  display: flex; flex-direction: column; align-items: stretch;
+  background: var(--glass); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow-1);
 }
-.alpha-item.on { color: var(--ink); background: var(--surface); }
-/* La lista deja sitio al abecedario: no tapa ningún avatar */
-.client-list.with-alpha .client-row { padding-left: calc(var(--alpha-w) + 0.45rem); }
-.client-list.with-alpha .letter-head { padding-left: calc(var(--alpha-w) + 0.45rem + 46px + 0.85rem); }
+.alpha-item {
+  display: block; height: var(--step, 20px); line-height: var(--step, 20px); text-align: center;
+  font-size: min(0.74rem, calc(var(--step, 20px) * 0.7)); font-weight: 800; color: var(--peach);
+  transition: transform 0.12s ease-out, color 0.12s ease-out; will-change: transform;
+}
+.alpha-item.on { color: #ffffff; }
+/* La lista le deja su franja: las filas, sus rayas y las cabeceras de letra empiezan después,
+   así el abecedario no tapa ningún cliente ni se le cruzan las rayas por detrás */
+.client-list.with-alpha > li { margin-left: var(--alpha-w); }
+.client-list.with-alpha .client-row { padding-left: 0.6rem; }
+.client-list.with-alpha .letter-head { padding-left: calc(0.6rem + 46px + 0.85rem); }
 
 /* «Por revisar» y «Sin ubicar» con 0: a la vista, pero tranquilos */
 .chip.zero, .chip.alert.zero, .chip.review.zero { background: var(--surface); color: var(--muted); box-shadow: var(--highlight); border-color: transparent; }

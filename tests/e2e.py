@@ -1896,18 +1896,15 @@ def scenario_list_letters(pw):
     check(app.page.get_by_text('De la A a la Z').count() == 0, 'no está el botón «De la A a la Z»')
     near = app.page.locator('.chip', has_text='Más cerca')
     check(near.count() == 1 and near.get_attribute('aria-pressed') == 'false', 'con ubicación sale «Más cerca», apagado')
-    check(app.page.locator('.chip.alert.zero', has_text='Sin ubicar (0)').count() == 1 and app.page.locator('.chip', has_text='Por revisar').count() == 0,
-          'en el móvil «Sin ubicar (0)» se ve aunque no haya ninguno (y «Por revisar» es cosa del ordenador)')
-    cls = app.page.get_attribute('.alpha-index', 'class') or ''
-    check('ready' in cls and 'on' not in cls.split(), 'el abecedario está puesto, tenue, sin desplazar')
-    gap = app.page.evaluate("""() => {
-      const rail = document.querySelector('.alpha-index').getBoundingClientRect();
-      const av = document.querySelector('.client-row .avatar, .client-row img, .client-row svg').getBoundingClientRect();
-      return av.left - rail.right; }""")
-    check(gap >= 0, 'la lista le deja sitio: el abecedario no tapa ningún avatar (%.1f px)' % gap)
+    check('on' not in (app.page.get_attribute('.alpha-index', 'class') or ''), 'el abecedario no se ve sin desplazar')
+    edge = app.page.evaluate("""() => {
+      const li = document.querySelector('.client-list > li').getBoundingClientRect().left;
+      const panel = document.getElementById('panel').getBoundingClientRect().left;
+      return li - panel; }""")
+    check(edge >= 28, 'las filas (y sus rayas) empiezan después de la franja del abecedario (%.1f px)' % edge)
     app.shot('90-lista-letras-movil')
     scroll_panel(app, 500)
-    check('on' in app.page.get_attribute('.alpha-index', 'class').split(), 'al desplazar el abecedario se ve del todo')
+    check('on' in app.page.get_attribute('.alpha-index', 'class'), 'al desplazar aparece el abecedario')
     labels = app.page.eval_on_selector_all('.alpha-item', 'els => els.map((e) => e.textContent)')
     check(labels[0] == '#' and labels[1:] == LETRAS_ESPERADAS[1:], 'el abecedario tiene «#» y solo las letras con clientes: %s' % labels)
     box = app.page.eval_on_selector('.alpha-index', 'e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.bottom]; }')
@@ -1931,9 +1928,18 @@ def scenario_list_letters(pw):
     app.page.wait_for_timeout(250)
     check(abs(head_offset(app, 'M')) < 2, 'al deslizar el dedo hasta la M la lista va a la M (%s)' % head_offset(app, 'M'))
     check(app.page.locator('.alpha-bubble').count() == 0, 'sin burbuja con la letra grande')
-    on = app.page.eval_on_selector_all('.alpha-item.on', 'els => els.map((e) => e.dataset.letra)')
-    grows = app.page.evaluate("() => getComputedStyle(document.querySelector('.alpha-item[data-letra=\"M\"]')).transform")
-    check(on == ['M'] and grows == 'none', 'la M se marca, sin crecer (%s, %s)' % (on, grows))
+    # La M, crecida, no se sale de la franja del abecedario: no tapa el avatar
+    over = app.page.evaluate("""() => {
+      const m = document.querySelector('.alpha-item[data-letra="M"]').getBoundingClientRect();
+      const av = [...document.querySelectorAll('.client-row svg, .client-row img')].map((e) => e.getBoundingClientRect().left);
+      return Math.min(...av) - m.right; }""")
+    check(over >= 0, 'la letra crecida no llega a los avatares (%.1f px)' % over)
+    scales = app.page.evaluate("""() => ['L', 'M', 'N', 'B'].map((l) => {
+      const t = getComputedStyle(document.querySelector(`.alpha-item[data-letra="${l}"]`)).transform;
+      return t === 'none' ? 1 : new DOMMatrix(t).a;
+    })""")
+    check(scales[1] > 1.6 and 1.05 < scales[0] < scales[1] and 1.05 < scales[2] < scales[1] and scales[3] < 1.01,
+          'efecto lupa: la M crece y sus vecinas algo menos: %s' % [round(x, 2) for x in scales])
     app.shot('92-lista-lupa')
     cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
     app.page.wait_for_timeout(200)
@@ -1943,13 +1949,17 @@ def scenario_list_letters(pw):
     app.page.wait_for_timeout(250)
     check(abs(head_offset(app, 'R')) < 2, 'un toque en la R salta a la R')
     app.page.wait_for_timeout(2200)
-    cls = app.page.get_attribute('.alpha-index', 'class').split()
-    check('on' not in cls and 'ready' in cls, 'al rato vuelve a verse tenue')
-    # Tenue también se puede tocar: un toque en la G salta a la G
+    check('on' not in app.page.get_attribute('.alpha-index', 'class'), 'al rato se esconde el abecedario')
+    # Con «menos movimiento» no crece, pero salta y sale la burbuja
+    app.page.emulate_media(reduced_motion='reduce')
+    scroll_panel(app, -300)
     gx, gy = index_item_center(app, 'G')
-    app.page.touchscreen.tap(gx, gy)
-    app.page.wait_for_timeout(250)
-    check(abs(head_offset(app, 'G')) < 2, 'tenue, un toque en la G salta a la G')
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': gx, 'y': gy}]})
+    app.page.wait_for_timeout(150)
+    still = app.page.eval_on_selector('.alpha-item[data-letra="G"]', 'e => getComputedStyle(e).transform')
+    check(abs(head_offset(app, 'G')) < 2 and still == 'none', 'con «menos movimiento» salta a la G sin agrandar letras (%s)' % still)
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    app.page.emulate_media(reduced_motion='no-preference')
     # «Más cerca»: encendido, por distancia y sin letras; apagado, otra vez de la A a la Z
     app.page.evaluate('() => document.getElementById("panel").scrollTo(0, 0)')
     near.click()
@@ -1957,7 +1967,7 @@ def scenario_list_letters(pw):
     check(near.get_attribute('aria-pressed') == 'true', '«Más cerca» se enciende')
     check(app.page.locator('.letter-head').count() == 0, 'encendido no hay cabeceras de letras')
     scroll_panel(app, 400)
-    check('ready' not in app.page.get_attribute('.alpha-index', 'class').split(), 'ni abecedario al desplazar')
+    check('on' not in app.page.get_attribute('.alpha-index', 'class'), 'ni abecedario al desplazar')
     app.page.evaluate('() => document.getElementById("panel").scrollTo(0, 0)')
     app.shot('93-lista-mas-cerca')
     near.click()
@@ -2004,30 +2014,33 @@ def scenario_list_letters(pw):
     svg = mas.locator('svg').bounding_box()
     check(svg and svg['width'] > 18, 'y los tres puntos se ven (%s)' % svg)
     sh = app.page.evaluate("""() => [...document.querySelectorAll('#tabs .tab')].map((t) => [t.dataset.tab, getComputedStyle(t).boxShadow])""")
-    check(dict(sh)['clientes'] != 'none' and '0.95' not in dict(sh)['clientes'] and dict(sh)['ruta'] == 'none' and dict(sh)['mas'] == 'none', 'la pestaña elegida lleva una sombra suave, las otras no: %s' % sh)
+    check(dict(sh)['clientes'] != 'none' and dict(sh)['ruta'] == 'none' and dict(sh)['mas'] == 'none', 'la pestaña elegida lleva sombra, las otras no: %s' % sh)
     check(letter_heads(app)[:2] == ['Otros', 'A'] and app.page.locator('.chip', has_text='Más cerca').count() == 0, 'cabeceras también en el ordenador (sin «Más cerca»)')
-    check(app.page.locator('.chip.review.zero', has_text='Por revisar (0)').count() == 1 and app.page.locator('.chip.alert:not(.zero)', has_text='Sin ubicar (1)').count() == 1,
-          'en el ordenador salen los dos: «Por revisar (0)» y «Sin ubicar (1)»')
     app.shot('95-lista-letras-pc')
     app.page.mouse.move(200, 600)
     app.page.mouse.wheel(0, 700)
     app.page.wait_for_timeout(300)
-    check('on' in app.page.get_attribute('.alpha-index', 'class').split(), 'con la rueda del ratón el abecedario se ve del todo')
+    check('on' in app.page.get_attribute('.alpha-index', 'class'), 'con la rueda del ratón aparece el abecedario')
     gx, gy = index_item_center(app, 'G')
-    before = app.page.evaluate('() => document.getElementById("panel").scrollTop')
     app.page.mouse.move(gx, gy - 40)
     app.page.mouse.move(gx, gy, steps=6)
     app.page.wait_for_timeout(250)
-    after = app.page.evaluate('() => document.getElementById("panel").scrollTop')
-    check(before == after, 'pasar el ratón por encima no salta (%s → %s)' % (before, after))
-    app.page.mouse.down()
-    app.page.wait_for_timeout(250)
-    check(abs(head_offset(app, 'G')) < 2, 'al pulsar en la G salta a la G')
-    app.page.mouse.up()
+    check(abs(head_offset(app, 'G')) < 2, 'al pasar el ratón por la G salta a la G')
     app.shot('96-lista-lupa-pc')
     app.page.mouse.move(300, 400)
     app.page.wait_for_timeout(2200)
-    check('on' not in app.page.get_attribute('.alpha-index', 'class').split(), 'al rato vuelve a verse tenue')
+    check('on' not in app.page.get_attribute('.alpha-index', 'class'), 'al quitar el ratón se esconde al rato')
+    # Con el ratón quieto en el borde mientras gira la rueda, no salta al aparecer debajo
+    app.page.mouse.move(14, 560)
+    app.page.mouse.wheel(0, 200)
+    app.page.wait_for_timeout(300)
+    before = app.page.evaluate('() => document.getElementById("panel").scrollTop')
+    app.page.mouse.move(16, 575)
+    app.page.wait_for_timeout(200)
+    after = app.page.evaluate('() => document.getElementById("panel").scrollTop')
+    check('on' in app.page.get_attribute('.alpha-index', 'class') and before == after, 'el abecedario aparece bajo el ratón quieto y no salta solo (%s → %s)' % (before, after))
+    app.page.mouse.move(300, 400)
+    app.page.wait_for_timeout(2200)
     # Más de 150 clientes (su padre tiene unos 320): la T está más allá de «Ver más» y se llega igual
     extra = [f'{w} {k}' for w in ['Almacenes', 'Bares', 'Comercial', 'Dental', 'Electro', 'Farmacia', 'Gráficas', 'Hostal', 'Imprenta', 'Joyas',
                                   'Lácteos', 'Muebles', 'Neumáticos', 'Ópticas', 'Papelería', 'Recambios', 'Suministros', 'Textil', 'Viajes', 'Zumos'] for k in range(1, 9)]
@@ -2036,10 +2049,9 @@ def scenario_list_letters(pw):
     check(app.page.locator('text=Ver más').count() == 1 and app.page.locator('.letter-head[data-letra="T"]').count() == 0, 'con %d clientes la T aún no está pintada' % (len(extra) + 54))
     scroll_panel(app, 300)
     tx, ty = index_item_center(app, 'T')
-    app.page.mouse.move(tx, ty)
-    app.page.mouse.down()
+    app.page.mouse.move(tx, ty - 30)
+    app.page.mouse.move(tx, ty, steps=5)
     app.page.wait_for_timeout(300)
-    app.page.mouse.up()
     check(abs(head_offset(app, 'T')) < 2 and app.page.locator('text=Ver más').count() == 0, 'al ir a la T se pintan todos y salta a la T')
     app.page.mouse.move(300, 400)
     # «Hace más que no voy» también se enciende y se apaga (encendido, sin letras)

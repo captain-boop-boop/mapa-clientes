@@ -2170,3 +2170,30 @@ test('M-10: el mapa sin conexión de toda la Comunidad cabe en una sola descarga
   assert.equal(LIMIT_TILES, 9000);
   assert.ok(n > 5000 && n <= LIMIT_TILES, `${n} trozos`);
 });
+
+test('su Excel tal cual viene (la hoja dice que empieza en A3): las dos filas vacías de arriba vuelven al descargarlo', () => {
+  // Por la carga de verdad: subir su Excel con el rango como en su archivo
+  const st = primeraCarga(TERR, 'A3:I6');
+  assert.equal(st.hoja.topRows, 2);
+  const { rows } = filasDe(descargar(st));
+  assert.ok(rows[0].every((v) => v === '') && rows[1].every((v) => v === ''), 'las dos filas vacías de arriba');
+  assert.deepEqual(rows[2].slice(0, 9), TITULOS_TERR);
+  // Los anchos: los que tiene el suyo se copian; donde el suyo no tiene, el de siempre de Excel
+  const ws0 = XLSX.utils.aoa_to_sheet(TERR);
+  ws0['!ref'] = 'A3:I6';
+  ws0['!cols'] = [undefined, { wch: 34 }, { wch: 30 }];
+  const wb0 = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb0, ws0, 'Hoja1');
+  const s = readWorkbook(XLSX.write(wb0, { bookType: 'xlsx', type: 'array' }), XLSX)[0];
+  const a = analyzeSheet(s);
+  assert.equal(a.headerIdx, 2);
+  assert.equal(a.headers[1], 'Account Name', 'la columna A sigue siendo la A');
+  const clients = applyImport({}, diffImport({}, buildRecords(s, a, a.mapping)), {}).clients;
+  const hoja = sheetFromImport(a.headers, a.mapping, a.headerIdx, s.widths, D1);
+  const ws = XLSX.read(exportWorkbook(Object.values(clients), XLSX, hoja, D2, 'Hoja1'), { type: 'array', cellStyles: true }).Sheets.Hoja1;
+  const cols = ws['!cols'] || [];
+  assert.ok(!(cols[0] && (cols[0].wch || cols[0].width)), 'la A sin ancho, como en el suyo');
+  assert.equal(Math.round(cols[1].wch), 34);
+  assert.equal(Math.round(cols[2].wch), 30);
+  assert.ok(!(cols[3] && (cols[3].wch || cols[3].width)));
+});
