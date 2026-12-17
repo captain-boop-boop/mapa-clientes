@@ -1,7 +1,7 @@
 // Menú «⋯» de una columna: cambiarle el nombre, añadir otra a su derecha y quitarla.
 import { h, icon, openModal, confirmDialog, toast } from '../ui.js';
 import * as store from '../store.js';
-import { activeClients, state } from '../store.js';
+import { activeClients } from '../store.js';
 import { cellValue } from '../sheet.js';
 import { popover, closePopover } from './tablePopover.js';
 
@@ -52,7 +52,6 @@ async function removeColumn(col, name) {
 
 // name: el título que se ve (o la letra si la columna no tiene título)
 export function openColumnMenu(anchor, col, name, { onAdded, onClose = null } = {}) {
-  const real = state.hoja && state.hoja.cols.some((c) => c.id === col.id);
   const item = (ic, text, fn, cls = '') => h('button.pop-item' + cls, { type: 'button', onclick: () => { closePopover(); fn(); } }, icon(ic), text);
   const content = h('div.pop-menu',
     item('pencil', 'Cambiar el nombre', async () => {
@@ -62,7 +61,7 @@ export function openColumnMenu(anchor, col, name, { onAdded, onClose = null } = 
     item('plus', 'Añadir columna a la derecha', async () => {
       const v = await askName({ title: 'Columna nueva', ok: 'Añadir columna' });
       if (v === null) return;
-      const added = store.addSheetColumn(v, real ? col.id : null);
+      const added = store.addSheetColumn(v, col.id);
       if (onAdded) onAdded(added);
     }),
     KEEP.includes(col.key) ? null : item('trash-2', 'Quitar la columna', () => removeColumn(col, name), '.danger'));
