@@ -6,35 +6,45 @@ import { uid } from './model.js';
 
 export const MAX_AVISOS = 50;
 export const MAX_DETALLES = 50 * 1024; // bytes
+// Informes de rutina (una subida que salió bien pero con algo que contar): más pequeños y como
+// mucho 20, para que no echen de la lista a los de errores ni engorden lo que baja el móvil
+export const RUTINA = ['subida-informe'];
+export const MAX_RUTINA = 20;
+export const MAX_DETALLES_RUTINA = 12 * 1024; // bytes
 
 const bytes = (s) => new TextEncoder().encode(s).length;
 
+const isRutina = (x) => RUTINA.includes(x && x.tipo);
+
 // Si los detalles no caben, se guarda el principio y se dice cuánto había
-function trimDetalles(detalles) {
+function trimDetalles(detalles, max = MAX_DETALLES) {
   if (detalles === undefined || detalles === null) return {};
   let text;
   try { text = JSON.stringify(detalles); } catch { return { recortado: true, motivo: 'no se pudo leer' }; }
-  if (text === undefined || bytes(text) <= MAX_DETALLES) return JSON.parse(text === undefined ? '{}' : text);
+  if (text === undefined || bytes(text) <= max) return JSON.parse(text === undefined ? '{}' : text);
   const total = bytes(text);
-  let n = MAX_DETALLES - 512;
+  let n = max - 512;
   let out;
   do {
     out = { recortado: true, bytesOriginales: total, inicio: text.slice(0, n) };
     n = Math.floor(n / 2);
-  } while (bytes(JSON.stringify(out)) > MAX_DETALLES && n > 0);
+  } while (bytes(JSON.stringify(out)) > max && n > 0);
   return out;
 }
 
 export function makeAviso({ tipo, mensaje, detalles }, now, aparato = 'aparato') {
-  return { id: uid(), fecha: now, tipo: tipo || 'error', mensaje: mensaje || '', detalles: trimDetalles(detalles), aparato };
+  const t = tipo || 'error';
+  return { id: uid(), fecha: now, tipo: t, mensaje: mensaje || '', detalles: trimDetalles(detalles, isRutina({ tipo: t }) ? MAX_DETALLES_RUTINA : MAX_DETALLES), aparato };
 }
 
-// Unión por id, de más antiguo a más nuevo, como mucho los 50 últimos
+// Unión por id, de más antiguo a más nuevo, como mucho los 50 últimos y de ellos como mucho 20
+// de rutina (se van antes los más antiguos)
 export function mergeAvisos(a, b) {
   const byId = new Map();
   for (const x of [...(a || []), ...(b || [])]) if (x && x.id && !byId.has(x.id)) byId.set(x.id, x);
   const list = [...byId.values()].sort((x, y) => (x.fecha || '').localeCompare(y.fecha || '') || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
-  return list.slice(-MAX_AVISOS);
+  let rutina = list.filter(isRutina).length;
+  return list.filter((x) => !(isRutina(x) && rutina-- > MAX_RUTINA)).slice(-MAX_AVISOS);
 }
 
 // Un aviso como texto legible (para la herramienta de Samuel)

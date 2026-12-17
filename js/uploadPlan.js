@@ -291,6 +291,8 @@ export function uploadAviso(plan, extra = {}) {
     plan.faltan.length ? `${plan.faltan.length} clientes no están en el Excel (se quedan)` : '',
   ].filter(Boolean);
   if (!plan.parar && extras.length) mensaje += '. ' + extras.join('. ');
+  // En un informe de rutina, de los que faltan basta con cuántos y cuáles (sus datos están en la app)
+  const faltan = tipo === 'subida-informe' ? { n: plan.faltan.length, ids: plan.faltan.map((f) => f.id) } : plan.faltan;
   return {
     tipo,
     mensaje,
@@ -309,7 +311,7 @@ export function uploadAviso(plan, extra = {}) {
       pausadas: plan.pausadas,
       choques: plan.choques,
       vaciados: plan.vaciados,
-      faltan: plan.faltan,
+      faltan,
     },
   };
 }

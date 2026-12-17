@@ -452,7 +452,7 @@ def scenario_import(pw):
     check(not any(c.get('revisar') for c in st['clients'].values()), 'nada por revisar')
     av = st['avisos'][-1]
     check(av['tipo'] == 'subida-informe' and av['aparato'] == 'ordenador', 'queda un informe para Samuel (no es un error)')
-    check([f['nombre'] for f in av['detalles']['faltan']] == ['Constructora Móstoles Sur'], 'el informe apunta el cliente que falta')
+    check(av['detalles']['faltan'] == {'n': 1, 'ids': [by_code(st, 'C004')['id']]}, 'el informe apunta el cliente que falta (cuántos y cuáles)')
     check(av['detalles']['archivo'] == 'clientes_v2.xlsx' and av['detalles']['version'] == app_version(), 'el informe lleva el archivo y la versión de la app')
     # Tabla tipo Excel con las columnas del Excel del padre
     app.page.goto(BASE + '#/tabla')

@@ -1080,7 +1080,7 @@ test('T4: un cliente que falta en el Excel se queda y se apunta en el informe', 
   assert.ok(!st2.clients[taller.id].borrado);
   const av = uploadAviso(plan);
   assert.equal(av.tipo, 'subida-informe');
-  assert.equal(av.detalles.faltan[0].nombre, 'Taller Paco');
+  assert.deepEqual(av.detalles.faltan, { n: 1, ids: [taller.id] }); // informe de rutina: cuántos y cuáles
 });
 
 test('T4: dos columnas con el mismo título tienen ids distintos y no se pisan', () => {
@@ -1945,6 +1945,7 @@ test('letras: agrupar con «Otros» primero, Ñ tras N y cada grupo de la A a la
 import { readFileSync } from 'node:fs';
 import { defaultSheet } from '../js/excel.js';
 import { restoredSheet } from '../js/history.js';
+import { MAX_RUTINA, MAX_DETALLES_RUTINA } from '../js/avisos.js';
 import { saveOnLeave } from '../js/views/tableCells.js';
 
 // Su Excel con anchos de columna, como el de verdad
@@ -2129,4 +2130,36 @@ test('M-7: los textos no prometen lo que la app ya no hace', () => {
   assert.ok(!leer('js/views/moreView.js').includes('notas, visitas y posiciones'));
   assert.ok(!leer('js/views/importView.js').includes('tus notas y visitas no se tocan'));
   assert.ok(!leer('README.md').includes('más notas, última visita y posición'));
+});
+
+test('M-8: los informes de subidas normales son pequeños y no echan a los de errores', () => {
+  const st = primeraTerr();
+  const taller = porNombre(st.clients, 'Taller Paco');
+  const sinTaller = TERR.filter((r) => r[1] !== 'Taller Paco');
+  // Subida normal: de los que faltan, solo cuántos y sus ids
+  const av = uploadAviso(subir(libro(sinTaller, 'A1:I5'), st).plan);
+  assert.equal(av.tipo, 'subida-informe');
+  assert.deepEqual(av.detalles.faltan, { n: 1, ids: [taller.id] });
+  // Con filas en pausa el informe sigue con todo
+  const conPausa = [...sinTaller, [9, '', 'Calle Nueva 9', 'Getafe', '28901', '', '', '', '']];
+  const plan = planDe(libro(conPausa, 'A1:I6'), st);
+  const av2 = uploadAviso(plan);
+  assert.equal(av2.tipo, 'subida-filas-en-pausa');
+  assert.equal(av2.detalles.faltan[0].nombre, 'Taller Paco');
+  assert.ok(av2.detalles.pausadas[0].valores.some((v) => v.valor === 'Calle Nueva 9'));
+  // Tope más bajo para los informes normales que para los de errores
+  const bytes = (x) => new TextEncoder().encode(JSON.stringify(x)).length;
+  const grande = { filas: 'x'.repeat(30000) };
+  assert.ok(MAX_DETALLES_RUTINA < MAX_DETALLES);
+  assert.ok(bytes(makeAviso({ tipo: 'subida-informe', mensaje: 'x', detalles: grande }, D4).detalles) <= MAX_DETALLES_RUTINA);
+  assert.deepEqual(makeAviso({ tipo: 'subida-filas-en-pausa', mensaje: 'x', detalles: grande }, D4).detalles, grande);
+  // 5 errores y luego 60 subidas normales: los errores siguen ahí
+  const mk = (i, tipo) => ({ id: tipo + i, fecha: new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString(), tipo, mensaje: 'm', detalles: {}, aparato: 'ordenador' });
+  const errores = Array.from({ length: 5 }, (_, i) => mk(i, 'subida-parada'));
+  let lista = errores;
+  for (let i = 10; i < 70; i++) lista = mergeAvisos(lista, [mk(i, 'subida-informe')]);
+  assert.deepEqual(lista.filter((x) => x.tipo === 'subida-parada').map((x) => x.id), errores.map((x) => x.id));
+  assert.equal(lista.filter((x) => x.tipo === 'subida-informe').length, MAX_RUTINA);
+  assert.equal(lista[lista.length - 1].id, 'subida-informe69', 'los normales que quedan son los últimos');
+  assert.deepEqual(mergeAvisos(lista, errores).map((x) => x.id), lista.map((x) => x.id), 'unir otra vez no cambia nada');
 });
