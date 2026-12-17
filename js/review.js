@@ -3,6 +3,7 @@
 //   sin aplicar («Decidir más tarde» de antes): { field, label, despues, notas? }
 //   choque ya aplicado con lo del Excel: { field, label, despues, antes, aplicado: true, cambiado, notas? }
 //   (antes: lo que había en la app; notas: notas del móvil que se borran si elige lo nuevo)
+import { LOC_KEYS } from './model.js';
 
 // El valor de un dato en la app. key: 'telefono'… o 'extra:<id>'
 export function appValue(c, key) {
@@ -103,4 +104,51 @@ export function decideReview(c, choice, fields = null) {
   const keepCoords = coordsPicked ? null : pendingCoords;
   const revisar = rest.length || keepCoords ? { ...c.revisar, cambios: rest, coords: keepCoords } : null;
   return { changes, coords, borrarNotas, revisar };
+}
+
+/**
+ * Deshacer una decisión (lo usa store.undoReview): solo los datos de esa decisión. Lo decidido
+ * después en otros datos del mismo cliente se queda como está.
+ * @param c el cliente ahora
+ * @param undo lo que devolvió store.resolveReview: { before (el cliente antes de decidir),
+ *   fields (los datos decididos; null: todos los que había pendientes), touched }
+ * @returns {{ patch, revisar, touched }} patch: claves del cliente que vuelven (undefined: se
+ *   quita); revisar: lo pendiente después de deshacer (o null); touched: para model.touch
+ */
+export function undoDecision(c, undo) {
+  const before = undo.before || {};
+  const prev = before.revisar || null;
+  const prevItems = (prev && prev.cambios) || [];
+  const fields = undo.fields || [...prevItems.map((x) => x.field), ...(prev && prev.coords ? ['coords'] : [])];
+  const changed = new Set(undo.touched || []);
+  const patch = {};
+  const touched = ['revisar'];
+  let extra = null;
+  // Solo vuelve lo que cambió esa decisión (si no, se pisaría lo escrito después)
+  for (const f of fields) {
+    if (f === 'coords' || !changed.has(f)) continue;
+    if (f.startsWith('extra:')) {
+      const k = f.slice(6);
+      extra = extra || { ...(c.extra || {}) };
+      const v = (before.extra || {})[k];
+      if (v === undefined) delete extra[k]; else extra[k] = v;
+      touched.push(f);
+    } else {
+      patch[f] = before[f];
+      touched.push(f);
+    }
+  }
+  if (extra) patch.extra = extra;
+  // La posición (la del Excel, o la dirección que volvió a buscarse en el mapa)
+  if (changed.has('loc')) {
+    for (const k of LOC_KEYS) patch[k] = before[k];
+    touched.push('loc');
+  }
+  // Lo pendiente: vuelven las preguntas de esos datos; las demás, como estén ahora
+  const cur = c.revisar || null;
+  const keep = ((cur && cur.cambios) || []).filter((x) => !fields.includes(x.field));
+  const back = prevItems.filter((x) => fields.includes(x.field));
+  const coords = fields.includes('coords') ? (prev && prev.coords) || null : (cur && cur.coords) || null;
+  const revisar = keep.length || back.length || coords ? { ...(prev || {}), ...(cur || {}), cambios: [...keep, ...back], coords } : null;
+  return { patch, revisar, touched };
 }

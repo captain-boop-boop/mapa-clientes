@@ -17,13 +17,17 @@ const ACCEPT = '.xlsx,.xls,.xlsm,.ods,.csv,application/vnd.openxmlformats-office
 const aparato = () => (isDesktop() ? 'ordenador' : 'móvil');
 const pl = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
-// «Excel cargado: 3 nuevos, 5 cambiados»
-function summary(res) {
+// «Excel cargado: 3 nuevos, 5 cambiados, 1 dato por decidir, 1 fila en pausa»
+function summary(res, plan) {
   const parts = [];
   if (res.added.length) parts.push(pl(res.added.length, 'nuevo', 'nuevos'));
   if (res.updated.length) parts.push(pl(res.updated.length, 'cambiado', 'cambiados'));
+  if (res.choques.length) parts.push(pl(res.choques.length, 'dato por decidir', 'datos por decidir'));
+  if (plan.pausadas.length) parts.push(pl(plan.pausadas.length, 'fila en pausa', 'filas en pausa'));
   return parts.length ? 'Excel cargado: ' + parts.join(', ') : 'Excel cargado: no había cambios';
 }
+
+const fallo = (paso, e) => ({ paso, error: (e && e.stack) || String(e) });
 
 export default function importView(ctx) {
   const el = h('div.view');
@@ -40,7 +44,7 @@ export default function importView(ctx) {
 
   function show(...nodes) {
     clear(body);
-    body.append(...nodes);
+    body.append(...nodes.filter(Boolean));
     const panel = document.getElementById('panel');
     if (panel) panel.scrollTop = 0;
   }
@@ -67,35 +71,53 @@ export default function importView(ctx) {
       fase = 'aplicar';
       res = applyUpload(state.clients, plan);
       if (!res.ok) { stopped(plan, extra); return; }
-      commit(plan, res);
-      fase = 'informe';
-      const av = uploadAviso(plan, extra);
-      if (av) store.addAviso(av, aparato());
-      fase = 'pantalla';
-      finish(plan, res);
+      fase = 'guardar';
+      store.replaceClients(res.clients);
     } catch (e) {
-      // ¿Llegó a aplicarse? (todo lo de arriba va seguido, sin esperas, desde planUpload)
-      const aplicado = !!(res && res.ok && state.clients === res.clients);
-      failed(e, { extra, plan, fase, aplicado });
+      // Si los clientes llegaron a guardarse, la subida está hecha (y el fallo va al informe)
+      if (res && res.ok && state.clients === res.clients) { saved(plan, res, extra, [fallo('guardar', e)]); return; }
+      failed(e, { extra, plan, fase });
+      return;
     }
+    saved(plan, res, extra, []);
   }
 
-  function commit(plan, res) {
-    store.replaceClients(res.clients);
-    if (res.hoja) store.setSheet(res.hoja);
-    store.setMeta('importSheet', plan.hojaExcel);
-    store.setMeta('lastImport', plan.now);
-    // La tabla de ahora todavía se monta con los títulos de su propio Excel
-    if (!plan.conBase) {
-      const mapping = {};
-      plan.columnas.forEach((c, i) => {
-        if (c.dato && !c.dato.startsWith('extra:') && c.dato !== NOTES_APP && mapping[c.dato] === undefined) mapping[c.dato] = i;
-      });
-      store.setMeta('importHeaders', plan.titulos);
-      store.setMeta('importMapping', mapping);
-    }
-    store.askPersistence();
-    runGeocoding();
+  // Los clientes ya están guardados: su padre ve la subida hecha (con sus filas en pausa y sus
+  // preguntas, como siempre). Lo que falle desde aquí solo va al informe para Samuel.
+  function saved(plan, res, extra, fallos) {
+    const report = (list) => {
+      try {
+        store.addAviso({
+          tipo: 'subida-fallo-despues',
+          mensaje: 'Subida hecha (los clientes están guardados), pero ha fallado: ' + list.map((f) => f.paso).join(', '),
+          detalles: { ...extra, aplicado: true, fallos: list, resumen: plan.resumen, pausadas: plan.pausadas, choques: plan.choques },
+        }, aparato());
+      } catch (e) { console.error(e); }
+    };
+    const paso = (nombre, fn) => {
+      try { fn(); } catch (e) { console.error(e); fallos.push(fallo(nombre, e)); }
+    };
+    paso('hoja', () => { if (res.hoja) store.setSheet(res.hoja); });
+    paso('datos de la subida', () => {
+      store.setMeta('importSheet', plan.hojaExcel);
+      store.setMeta('lastImport', plan.now);
+      // La tabla de ahora todavía se monta con los títulos de su propio Excel
+      if (!plan.conBase) {
+        const mapping = {};
+        plan.columnas.forEach((c, i) => {
+          if (c.dato && !c.dato.startsWith('extra:') && c.dato !== NOTES_APP && mapping[c.dato] === undefined) mapping[c.dato] = i;
+        });
+        store.setMeta('importHeaders', plan.titulos);
+        store.setMeta('importMapping', mapping);
+      }
+    });
+    paso('informe', () => { const av = uploadAviso(plan, extra); if (av) store.addAviso(av, aparato()); });
+    paso('no borrar los datos', () => { store.askPersistence(); });
+    paso('ubicar', () => { runGeocoding().catch((e) => { console.error(e); report([fallo('ubicar', e)]); }); });
+    paso('pantalla', () => finish(plan, res));
+    // La pantalla normal no ha podido salir: una sencilla, sin tarjetas (lo pendiente está en «Por revisar»)
+    if (fallos.some((f) => f.paso === 'pantalla')) paso('pantalla sencilla', () => renderSaved(plan, res));
+    if (fallos.length) report(fallos);
   }
 
   // Problema de columna: no se ha aplicado nada
@@ -104,18 +126,17 @@ export default function importView(ctx) {
     renderStopped(plan.frase || FRASE_PARADA);
   }
 
-  // Un fallo que nadie esperaba: lo mismo que un problema de columna, con la pila en el informe
-  function failed(e, { extra, plan, fase, aplicado }) {
+  // Un fallo que nadie esperaba antes de guardar los clientes: lo mismo que un problema de
+  // columna (no se ha subido nada), con la pila en el informe
+  function failed(e, { extra, plan, fase }) {
     console.error(e);
     const msg = (e && e.message) || String(e);
     try {
       store.addAviso({
-        tipo: aplicado ? 'subida-fallo-pantalla' : 'subida-parada',
-        mensaje: aplicado
-          ? 'La subida se aplicó, pero falló la pantalla de después: ' + msg
-          : 'No se ha subido nada: fallo inesperado en la pantalla de subir: ' + msg,
+        tipo: 'subida-parada',
+        mensaje: 'No se ha subido nada: fallo inesperado en la pantalla de subir: ' + msg,
         detalles: {
-          ...extra, fase, aplicado, error: (e && e.stack) || msg,
+          ...extra, fase, aplicado: false, error: (e && e.stack) || msg,
           problema: plan ? plan.parar : null, resumen: plan ? plan.resumen : null,
           pausadas: plan ? plan.pausadas : null, choques: plan ? plan.choques : null,
         },
@@ -125,7 +146,7 @@ export default function importView(ctx) {
   }
 
   function finish(plan, res) {
-    const resumen = summary(res);
+    const resumen = summary(res, plan);
     if (!plan.frase && !res.choques.length) {
       toast(resumen);
       navigate('#/mapa', { replace: true });
@@ -159,6 +180,15 @@ export default function importView(ctx) {
       h('div.stack',
         h('button.btn.btn-primary.btn-block.big', { type: 'button', onclick: () => navigate('#/mapa', { replace: true }) }, 'Entendido'),
         h('button.btn.btn-ghost.btn-block', { type: 'button', onclick: choose }, icon('file-spreadsheet'), 'Elegir otro archivo')));
+  }
+
+  function renderSaved(plan, res) {
+    board = null;
+    show(
+      plan.frase ? h('div.upload-alert.pause', { role: 'alert' }, icon('triangle-alert'), h('div', h('p.frase', plan.frase))) : null,
+      h('p.upload-summary', icon('circle-check'), h('span', summary(res, plan) + '.')),
+      res.choques.length ? h('p.hint', 'Lo que hay que decidir está en «Por revisar».') : null,
+      h('div.stack', h('button.btn.btn-primary.btn-block.big', { type: 'button', onclick: () => navigate('#/mapa', { replace: true }) }, icon('check'), 'Entendido')));
   }
 
   function renderResult(plan, res, resumen) {

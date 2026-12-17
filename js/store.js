@@ -1,9 +1,9 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
-import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange, extraChanges } from './model.js';
+import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, after, lastChange, extraChanges } from './model.js';
 import { sheetFromMeta } from './sheet.js';
 import { makeAviso, mergeAvisos } from './avisos.js';
 import { applyChanges } from './importer.js';
-import { reviewItems, decideReview } from './review.js';
+import { reviewItems, decideReview, undoDecision } from './review.js';
 import { notesAfter } from './importNotes.js';
 
 const DB_NAME = 'mis-clientes';
@@ -327,18 +327,19 @@ export function resolveReview(id, choice, fields = null) {
   if (d.revisar) c.revisar = d.revisar; else delete c.revisar;
   touch(c, touched);
   save('clients');
-  return { before, touched: [...new Set(touched)], notas: d.borrarNotas };
+  return { before, fields, touched: [...new Set(touched)], notas: d.borrarNotas };
 }
 
-// Deshace solo lo que tocó resolveReview (no pisa otros datos)
+// Deshace solo esa decisión: sus datos y su pregunta (ver undoDecision). Lo decidido después en
+// otros datos del mismo cliente no se toca.
 export function undoReview(undo) {
   const c = undo && state.clients[undo.before.id];
   if (!c) return;
-  for (const g of undo.touched) {
-    for (const k of groupKeys(groupOf(g))) {
-      if (undo.before[k] === undefined) delete c[k]; else c[k] = undo.before[k];
-    }
+  const r = undoDecision(c, undo);
+  for (const [k, v] of Object.entries(r.patch)) {
+    if (v === undefined) delete c[k]; else c[k] = v;
   }
+  if (r.revisar) c.revisar = r.revisar; else delete c.revisar;
   // Las notas del móvil que se borraron al decidir vuelven
   const back = new Set(undo.notas || []);
   if (back.size) {
@@ -348,7 +349,7 @@ export function undoReview(undo) {
       return { ...rest, restaurada: now() };
     });
   }
-  touch(c, undo.touched);
+  touch(c, r.touched);
   save('clients');
 }
 

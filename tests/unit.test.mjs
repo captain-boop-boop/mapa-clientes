@@ -1582,3 +1582,114 @@ test('T4b: Por revisar: la posición en el mapa se decide aparte de los datos (f
   assert.deepEqual(todo.coords, { lat: 40.3, lng: -3.7 });
   assert.equal(todo.revisar, null);
 });
+
+// store.js en Node: sin BroadcastChannel (dejaría el proceso abierto) y sin IndexedDB (load falla,
+// así que no se guarda nada)
+async function storeForTests() {
+  delete globalThis.BroadcastChannel;
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const store = await import('../js/store.js');
+    await store.load();
+    return store;
+  } finally {
+    console.error = quiet;
+  }
+}
+
+test('T4b revisión: deshacer una decisión solo devuelve ese dato; las demás del mismo cliente siguen decididas', async () => {
+  const store = await storeForTests();
+  const D = '2026-12-10T10:00:00.000Z';
+  const c = {
+    ...newClient({ nombre: 'Bar', telefono: '688888888', observaciones: 'Abre tarde' }, '2026-12-01T00:00:00.000Z'),
+    extra: { Zona: 'Norte', Ruta: 'R2' },
+    notas: [{ id: 'n1', fecha: '2026-12-05T00:00:00.000Z', texto: 'Pedir catálogo' }],
+    revisar: {
+      fecha: D,
+      cambios: [
+        { field: 'telefono', label: 'TELÉFONO', despues: '688888888', antes: '699999999', aplicado: true, cambiado: D },
+        { field: 'extra:Zona', label: 'Zona', despues: 'Norte', antes: 'Sur', aplicado: true, cambiado: D },
+        { field: 'extra:Ruta', label: 'Ruta', despues: 'R2', antes: 'R1', aplicado: true, cambiado: D },
+        { field: 'observaciones', label: 'OBS', despues: 'Abre tarde', antes: 'Abre pronto', aplicado: true, cambiado: D, notas: ['n1'] },
+      ],
+      coords: null,
+    },
+  };
+  store.state.clients = { [c.id]: c };
+  const pend = () => reviewItems(store.state.clients[c.id]).map((x) => x.field).sort();
+  const vivas = () => store.state.clients[c.id].notas.filter((n) => !n.borrada).map((n) => n.id);
+  // A: Zona con el antiguo; B: Ruta con el antiguo; C: teléfono con el nuevo; D: notas con el nuevo
+  const undoA = store.resolveReview(c.id, 'mio', ['extra:Zona']);
+  const undoB = store.resolveReview(c.id, 'mio', ['extra:Ruta']);
+  store.resolveReview(c.id, 'excel', ['telefono']);
+  const undoD = store.resolveReview(c.id, 'excel', ['observaciones']);
+  let x = store.state.clients[c.id];
+  assert.deepEqual(x.extra, { Zona: 'Sur', Ruta: 'R1' });
+  assert.deepEqual(vivas(), []);
+  assert.equal(x.revisar, undefined);
+  // Deshacer A: solo vuelve la Zona (con lo del Excel) y su pregunta; B, C y D siguen decididos
+  store.undoReview(undoA);
+  x = store.state.clients[c.id];
+  assert.deepEqual(x.extra, { Zona: 'Norte', Ruta: 'R1' });
+  assert.equal(x.telefono, '688888888');
+  assert.deepEqual(pend(), ['extra:Zona']);
+  const a = reviewItems(x).find((i) => i.field === 'extra:Zona');
+  assert.equal(a.antiguo, 'Sur');
+  assert.equal(a.nuevo, 'Norte');
+  assert.deepEqual(vivas(), []);
+  // Deshacer D: vuelve la nota borrada y su pregunta; A sigue pendiente, B decidido
+  store.undoReview(undoD);
+  x = store.state.clients[c.id];
+  assert.deepEqual(vivas(), ['n1']);
+  assert.deepEqual(pend(), ['extra:Zona', 'observaciones']);
+  assert.equal(x.extra.Ruta, 'R1');
+  // Deshacer B: la Ruta vuelve a lo del Excel y a preguntar
+  store.undoReview(undoB);
+  x = store.state.clients[c.id];
+  assert.deepEqual(x.extra, { Zona: 'Norte', Ruta: 'R2' });
+  assert.deepEqual(pend(), ['extra:Ruta', 'extra:Zona', 'observaciones']);
+  assert.equal(x.telefono, '688888888');
+  // Cada deshacer lleva su fecha, para que llegue al otro aparato
+  assert.ok(x.mod['extra:Ruta'] >= x.mod['extra:Zona']);
+  assert.ok(x.mod.revisar);
+});
+
+test('T4b revisión: deshacer no pisa un cambio hecho después en ese dato si la decisión no lo tocó', async () => {
+  const store = await storeForTests();
+  const D = '2026-12-10T10:00:00.000Z';
+  const c = {
+    ...newClient({ nombre: 'Bar', telefono: '688888888' }, '2026-12-01T00:00:00.000Z'),
+    revisar: { fecha: D, cambios: [{ field: 'telefono', label: 'TELÉFONO', despues: '688888888', antes: '699999999', aplicado: true, cambiado: D }], coords: null },
+  };
+  store.state.clients = { [c.id]: c };
+  // «Con el nuevo» no cambia el teléfono (ya estaba lo del Excel); luego se corrige a mano
+  const undo = store.resolveReview(c.id, 'excel', ['telefono']);
+  store.updateClient(c.id, { telefono: '677777777' });
+  store.undoReview(undo);
+  const x = store.state.clients[c.id];
+  assert.equal(x.telefono, '677777777');
+  // La pregunta vuelve, pero con lo de ahora ya no hace falta (la app ya no tiene lo del Excel)
+  assert.deepEqual(reviewItems(x), []);
+});
+
+test('T4b revisión: deshacer la posición del Excel la devuelve a la de antes y vuelve a preguntar', async () => {
+  const store = await storeForTests();
+  const c = {
+    ...newClient({ nombre: 'Bar', telefono: '600000001' }, '2026-12-01T00:00:00.000Z'),
+    lat: 40.1, lng: -3.1, geo: 'exacta',
+    revisar: { fecha: '2026-12-02T00:00:00.000Z', cambios: [{ field: 'telefono', label: 'Teléfono', despues: '600000002' }], coords: { lat: 40.3, lng: -3.7 } },
+  };
+  store.state.clients = { [c.id]: c };
+  const undoPos = store.resolveReview(c.id, 'excel', ['coords']);
+  store.resolveReview(c.id, 'excel', ['telefono']);
+  let x = store.state.clients[c.id];
+  assert.deepEqual([x.lat, x.lng, x.telefono], [40.3, -3.7, '600000002']);
+  assert.equal(x.revisar, undefined);
+  store.undoReview(undoPos);
+  x = store.state.clients[c.id];
+  assert.deepEqual([x.lat, x.lng, x.geo], [40.1, -3.1, 'exacta']);
+  assert.deepEqual(x.revisar.coords, { lat: 40.3, lng: -3.7 });
+  assert.equal(x.telefono, '600000002'); // el teléfono sigue decidido
+  assert.deepEqual(reviewItems(x), []);
+});

@@ -507,8 +507,8 @@ def scenario_upload_stop(pw):
     app.click_text('Entendido')
     app.page.wait_for_timeout(400)
     check('#/mapa' in app.page.url, '«Entendido» vuelve a los clientes')
-    # Un fallo después de aplicar (la pantalla de después no puede avisar): la misma frase, y el
-    # informe dice que sí se aplicó
+    # Un fallo después de guardar los clientes (la pantalla de después no puede avisar): la subida
+    # está hecha, así que ve la subida hecha (no la frase de parada) y el fallo va al informe
     app.page.reload()  # sin el fallo de antes
     app.page.wait_for_selector('#tabs .tab', state='attached')
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
@@ -517,10 +517,12 @@ def scenario_upload_stop(pw):
     app.page.evaluate("""() => { const orig = document.getElementById.bind(document);
       document.getElementById = (id) => (id === 'toast-root' ? null : orig(id)); }""")
     do_import(app, nuevo)
-    check(FRASE_PARADA in app.page.inner_text('#panel'), 'un fallo después de aplicar: la misma frase')
+    panel = app.page.inner_text('#panel')
+    check(FRASE_PARADA not in panel and 'Excel cargado: 1 nuevo' in panel, 'un fallo después de guardar: ve la subida hecha')
+    app.shot('17b-subida-hecha-con-fallo')
     st = app.state()
     av = st['avisos'][-1]
-    check(av['tipo'] == 'subida-fallo-pantalla' and av['detalles']['aplicado'] is True and av['detalles']['fase'] == 'pantalla', 'el informe dice que se aplicó y dónde falló')
+    check(av['tipo'] == 'subida-fallo-despues' and av['detalles']['aplicado'] is True and [f['paso'] for f in av['detalles']['fallos']] == ['pantalla'], 'el informe dice que se aplicó y qué falló')
     check(any(c['nombre'] == 'Óptica Sur' for c in st['clients'].values()), 'lo subido se queda')
     errs = [e for e in app.errors if 'disco roto' not in e and "reading 'firstChild'" not in e]  # los fallos provocados
     check(not errs, 'sin otros errores en consola: ' + '; '.join(errs))
@@ -562,13 +564,15 @@ def scenario_upload_conflict(pw):
     app.page.evaluate("""() => {
       const s = window.__app.store;
       const by = (code) => Object.values(s.state.clients).find(x => x.codigo === code);
-      s.updateClient(by('C002').id, {telefono: '600000002'});
+      const gil = by('C002');
+      s.updateClient(gil.id, {telefono: '600000002', extra: {...gil.extra, Zona: 'Centro'}});
       s.updateClient(by('C005').id, {telefono: '600000005'});
     }""")
     # ... y en su Excel también, con otros valores
     x = os.path.join(OUT, 'choque_v2.xlsx')
     rows = [list(r) for r in EXCEL_V1]
     rows[4][3] = '916953299'   # C002
+    rows[4][8] = 'Norte'       # C002, Zona
     rows[7][3] = '916904499'   # C005
     make_excel(x, rows)
     do_import(app, x)
@@ -576,24 +580,34 @@ def scenario_upload_conflict(pw):
     panel = app.page.inner_text('#panel')
     check('¿Con cuál me quedo?' in panel and 'avisa a Samuel' not in panel, 'al terminar pregunta con cuál se queda')
     cards = app.page.locator('.conflict-card')
-    check(cards.count() == 2, 'una tarjeta por cada dato')
-    gil = app.page.locator('.conflict-card', has_text='Asesoría Gil Hermanos')
+    check(cards.count() == 3, 'una tarjeta por cada dato (dos del mismo cliente)')
+    gil = app.page.locator('.conflict-card', has_text='Asesoría Gil Hermanos').filter(has=app.page.locator('.col .t', has_text='Teléfono'))
+    zona = app.page.locator('.conflict-card', has_text='Asesoría Gil Hermanos').filter(has=app.page.locator('.col .t', has_text='Zona'))
     t = gil.inner_text()
     check('Av. Juan Carlos I 8, Leganés' in t, 'con la dirección del cliente')
     check(gil.locator('.col .t').inner_text() == 'Teléfono', 'y el título de la columna como en su Excel')
     check(gil.locator('.val.nuevo .v').inner_text() == '916953299' and gil.locator('.val.antiguo .v').inner_text() == '600000002', 'Nuevo: lo del Excel; Antiguo: lo de la app')
     check(('Cambiado en la app el ' + today) in gil.locator('.val.antiguo').inner_text(), 'con la fecha en que se cambió en la app')
-    check(app.state()['avisos'][-1]['tipo'] == 'subida-informe' and len(app.state()['avisos'][-1]['detalles']['choques']) == 2, 'los choques quedan en el informe')
+    check(app.state()['avisos'][-1]['tipo'] == 'subida-informe' and len(app.state()['avisos'][-1]['detalles']['choques']) == 3, 'los choques quedan en el informe')
+    check('Excel cargado: 2 cambiados, 3 datos por decidir.' in panel, 'el resumen cuenta lo que hay por decidir')
     app.shot('19-choques')
-    # «Con el antiguo»: vuelve lo de la app; «Deshacer» lo devuelve; se vuelve a elegir
+    # Teléfono «Con el antiguo», luego Zona «Con el nuevo», luego «Deshacer» el teléfono: solo
+    # vuelve a preguntar el teléfono; la Zona sigue decidida con su valor
     gil.get_by_role('button', name='Con el antiguo').click()
     app.page.wait_for_timeout(300)
     c2 = by_code(app.state(), 'C002')
-    check(c2['telefono'] == '600000002' and not c2.get('revisar'), '«Con el antiguo» deja lo que había en la app')
+    check(c2['telefono'] == '600000002' and [x['field'] for x in c2['revisar']['cambios']] == ['extra:Zona'], '«Con el antiguo» deja lo que había en la app')
     check('Me quedo con el antiguo: 600000002' in gil.inner_text(), 'la tarjeta dice con cuál se queda')
+    zona.get_by_role('button', name='Con el nuevo').click()
+    app.page.wait_for_timeout(300)
+    c2 = by_code(app.state(), 'C002')
+    check(c2['extra']['Zona'] == 'Norte' and not c2.get('revisar'), '«Con el nuevo» en la Zona deja lo del Excel')
     gil.get_by_role('button', name='Deshacer').click()
     app.page.wait_for_timeout(300)
-    check(by_code(app.state(), 'C002')['telefono'] == '916953299' and gil.get_by_role('button', name='Con el antiguo').count() == 1, '«Deshacer» vuelve a preguntar')
+    c2 = by_code(app.state(), 'C002')
+    check(c2['telefono'] == '916953299' and gil.get_by_role('button', name='Con el antiguo').count() == 1, '«Deshacer» vuelve a preguntar')
+    check('Me quedo con el nuevo: Norte' in zona.inner_text() and c2['extra']['Zona'] == 'Norte'
+          and [x['field'] for x in c2['revisar']['cambios']] == ['telefono'], 'la Zona sigue decidida, con su valor')
     gil.get_by_role('button', name='Con el antiguo').click()
     app.page.wait_for_timeout(300)
     check(by_code(app.state(), 'C002')['telefono'] == '600000002', 'se vuelve a elegir el antiguo')
