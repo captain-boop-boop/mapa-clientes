@@ -30,8 +30,7 @@ export const shownTitle = (col, i) => col.title || columnLetter(i);
  */
 export function buildTable(m, on) {
   const nameAt = m.cols.findIndex((c) => c.key === 'nombre');
-  // La columna del nombre se queda fija a la izquierda al desplazar a los lados
-  const nameLeft = SEL_W + OPEN_W;
+  const fixed = frozenLefts(m.widths, nameAt);
   const total = SEL_W + OPEN_W + m.widths.reduce((a, b) => a + b, 0);
   const colgroup = h('colgroup',
     h('col', { style: { width: SEL_W + 'em' } }),
@@ -43,6 +42,7 @@ export function buildTable(m, on) {
   all.addEventListener('change', () => on.toggleAll(all.checked));
 
   const heads = m.cols.map((col, i) => {
+    const left = fixed.get(i);
     const title = shownTitle(col, i);
     const sorted = m.sort && m.sort.colId === col.id ? m.sort.dir : 0;
     const filtered = !!(m.filters[col.id] && m.filters[col.id].size);
@@ -58,8 +58,8 @@ export function buildTable(m, on) {
       scope: 'col',
       'data-col': col.id,
       'data-title': col.title,
-      class: [i === nameAt ? 'name' : '', sorted ? 'sorted' : ''].filter(Boolean).join(' ') || null,
-      style: i === nameAt ? { left: nameLeft + 'em' } : null,
+      class: [i === nameAt ? 'name' : '', left !== undefined ? 'frozen' : '', i === nameAt ? 'edge' : '', sorted ? 'sorted' : ''].filter(Boolean).join(' ') || null,
+      style: left !== undefined ? { left: left + 'em' } : null,
       'aria-sort': sorted ? (sorted > 0 ? 'ascending' : 'descending') : 'none',
     }, h('div.th-in',
       h('button.th-title' + (col.title ? '' : '.letter'), { type: 'button', title: col.title ? `${col.title}. Pulsa para ordenar` : 'Pulsa para ordenar', onclick: () => on.sort(col) },
@@ -73,12 +73,24 @@ export function buildTable(m, on) {
     heads));
   const tbody = h('tbody');
   const frag = document.createDocumentFragment();
-  for (const c of m.rows) frag.appendChild(rowEl(c, m, on, nameAt, nameLeft));
+  for (const c of m.rows) frag.appendChild(rowEl(c, m, on, nameAt, fixed));
   tbody.appendChild(frag);
   return h('table.grid-table', { style: { width: total + 'em' } }, colgroup, thead, tbody);
 }
 
-function rowEl(c, m, on, nameAt, nameLeft) {
+// Como «Inmovilizar paneles» de Excel: el nombre y las columnas a su izquierda (su numeración)
+// se quedan fijos al desplazar a los lados, si no ocupan demasiado. Map índice → left en em.
+function frozenLefts(widths, nameAt) {
+  const out = new Map();
+  if (nameAt < 0) return out;
+  const before = widths.slice(0, nameAt).reduce((a, b) => a + b, 0);
+  const from = before <= 20 ? 0 : nameAt; // si las de antes no caben, solo el nombre
+  let left = SEL_W + OPEN_W;
+  for (let i = from; i <= nameAt; i++) { out.set(i, Math.round(left * 100) / 100); left += widths[i]; }
+  return out;
+}
+
+function rowEl(c, m, on, nameAt, fixed) {
   const texts = m.texts.get(c.id);
   const name = c.nombre || 'Sin nombre';
   const box = h('input', { type: 'checkbox', 'aria-label': `Elegir «${name}»`, checked: m.isOn(c.id) });
@@ -87,8 +99,9 @@ function rowEl(c, m, on, nameAt, nameLeft) {
     h('td.sel', box),
     h('td.open', h('button.row-open', { type: 'button', 'aria-label': `Abrir la ficha de ${name}`, title: 'Abrir la ficha', onclick: () => on.open(c.id) }, icon('user'))));
   m.cols.forEach((col, i) => {
-    const cls = [i === nameAt ? 'name' : '', col.key === 'observaciones' ? 'col-notes' : '', col.key === NOTES_APP ? 'ro' : ''].filter(Boolean).join(' ');
-    const td = h('td', { 'data-col': col.id, class: cls || null, style: i === nameAt ? { left: nameLeft + 'em' } : null });
+    const left = fixed.get(i);
+    const cls = [i === nameAt ? 'name edge' : '', left !== undefined ? 'frozen' : '', col.key === 'observaciones' ? 'col-notes' : '', col.key === NOTES_APP ? 'ro' : ''].filter(Boolean).join(' ');
+    const td = h('td', { 'data-col': col.id, class: cls || null, style: left !== undefined ? { left: left + 'em' } : null });
     fillCell(td, texts[i]);
     tr.appendChild(td);
   });

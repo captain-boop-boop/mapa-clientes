@@ -22,21 +22,24 @@ import { closePopover, popoverOpen } from './tablePopover.js';
 // Se recuerda al ir a la ficha y volver: orden, filtros, búsqueda y por dónde iba
 const memo = { sort: null, filters: {}, query: '', scroll: null };
 
-function phoneOnly() {
+// Sin tabla: en el móvil, o en el ordenador con la ventana estrecha (con ratón, sin pantalla táctil)
+function noTable() {
+  const pc = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   return {
     el: h('div.view',
-      header('Tabla de clientes', { backTo: '#/mas' }),
+      header('Tabla de clientes', { backTo: pc ? '#/clientes' : '#/mas' }),
       h('div.view-body', h('div.empty',
         icon('laptop'),
-        h('h2', 'La tabla está en el ordenador'),
-        h('p', 'En el móvil cada cliente se ve en su ficha. Para escribir en la tabla, ábrela en el ordenador.'),
+        pc ? h('h2', 'Haz la ventana más ancha para ver la tabla') : h('h2', 'La tabla está en el ordenador'),
+        pc ? h('p', 'La tabla necesita sitio. Agranda la ventana o ponla a pantalla completa y aparecerá sola.')
+          : h('p', 'En el móvil cada cliente se ve en su ficha. Para escribir en la tabla, ábrela en el ordenador.'),
         h('button.btn.btn-primary.btn-block', { type: 'button', onclick: () => navigate('#/clientes') }, icon('users'), 'Ver los clientes')))),
     layout: 'panel',
   };
 }
 
 export default function tableView(ctx) {
-  if (!isDesktop()) return phoneOnly();
+  if (!isDesktop()) return noTable();
 
   const search = h('input', { type: 'search', placeholder: 'Buscar en la tabla', 'aria-label': 'Buscar en la tabla', autocomplete: 'off', value: memo.query });
   const selBox = h('div.tbl-sel');
@@ -94,10 +97,23 @@ export default function tableView(ctx) {
     renderSelection();
   }
 
+  // Elegidos que el filtro o la búsqueda esconden ahora (siguen elegidos)
+  function hiddenChosen() {
+    const shown = new Set(model.rows.map((c) => c.id));
+    return selection.ids().filter((id) => !shown.has(id)).map(getClient).filter((c) => c && !c.borrado);
+  }
+  function hiddenWhy() {
+    const f = Object.values(memo.filters).some((s) => s && s.size);
+    const q = searchTerms(memo.query).length > 0;
+    return f && q ? 'por el filtro y la búsqueda' : f ? 'por el filtro' : 'por la búsqueda';
+  }
+
   function renderSelection() {
     const n = selection.size();
+    const k = n ? hiddenChosen().length : 0;
+    const away = k ? ` (${k} no ${k === 1 ? 'se ve' : 'se ven'} ${hiddenWhy()})` : '';
     selBox.replaceChildren(...(!n ? [] : [
-      h('span.sel-count', n === 1 ? '1 seleccionado' : `${n} seleccionados`),
+      h('span.sel-count', (n === 1 ? '1 seleccionado' : `${n} seleccionados`) + away),
       h('button.btn.btn-small', { type: 'button', onclick: seeOnMap }, icon('map'), 'Ver en el mapa'),
       h('button.btn.btn-small.btn-danger', { type: 'button', onclick: removeSelected }, icon('trash-2'), `Borrar ${n}`),
       h('button.btn.btn-small.btn-ghost', { type: 'button', onclick: () => { selection.clear(); syncChecks(); } }, icon('x'), 'Quitar la selección'),
@@ -141,7 +157,7 @@ export default function tableView(ctx) {
   const cells = cellEditor({
     root: scroller,
     textOf: (td) => td.dataset.text || '',
-    multiline: (td) => colOf(td).key === 'observaciones',
+    multiline: (td) => colOf(td).key === 'observaciones' || (td.dataset.text || '').includes('\n'),
     save: (td, value) => {
       const id = td.closest('tr').dataset.id;
       const col = colOf(td);
@@ -217,11 +233,24 @@ export default function tableView(ctx) {
   async function removeSelected() {
     const list = selection.ids().map(getClient).filter((c) => c && !c.borrado);
     if (!list.length) return;
-    const names = list.slice(0, 4).map((c) => c.nombre || 'Sin nombre');
-    const more = list.length > 4 ? ` y ${list.length - 4} más` : '';
+    // Se nombran todos, también los que el filtro o la búsqueda esconden ahora
+    const away = new Set(hiddenChosen().map((c) => c.id));
+    const nameList = (arr) => {
+      const names = arr.slice(0, 4).map((c) => c.nombre || 'Sin nombre');
+      return names.join(', ') + (arr.length > 4 ? ` y ${arr.length - 4} más` : '');
+    };
+    const seen = list.filter((c) => !away.has(c.id));
+    const unseen = list.filter((c) => away.has(c.id));
+    const parts = [];
+    if (list.length > 1 && seen.length) parts.push(nameList(seen) + '.');
+    if (unseen.length) {
+      const verb = unseen.length === 1 ? 'no se ve' : 'no se ven';
+      const lead = seen.length ? `Y ${verb}` : verb.charAt(0).toUpperCase() + verb.slice(1);
+      parts.push(list.length === 1 ? `No se ve ${hiddenWhy()}.` : `${lead} ${hiddenWhy()}: ${nameList(unseen)}.`);
+    }
     const ok = await confirmDialog({
-      title: list.length === 1 ? `¿Borrar a ${names[0]}?` : `¿Borrar ${list.length} clientes?`,
-      text: `${list.length === 1 ? '' : names.join(', ') + more + '. '}Irán a la papelera; desde «Más» se pueden recuperar.`,
+      title: list.length === 1 ? `¿Borrar a ${list[0].nombre || 'Sin nombre'}?` : `¿Borrar ${list.length} clientes?`,
+      text: `${parts.join(' ')} ${list.length === 1 ? 'Irá' : 'Irán'} a la papelera; desde «Más» se pueden recuperar.`.trim(),
       ok: list.length === 1 ? 'Borrar cliente' : `Borrar ${list.length} clientes`,
       danger: true,
     });

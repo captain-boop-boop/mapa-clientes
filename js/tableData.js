@@ -85,3 +85,11 @@ export function cellText(c, col, notesCol) {
   if (notesCol && col.id === notesCol.id) return joinNotes(cellValue(c, col), c.notas);
   return String(cellValue(c, col) ?? '');
 }
+
+// ¿Lo que queda en la celda al salir es lo mismo que había? Igual del todo, o igual quitando
+// los saltos de línea (una caja de una sola línea los quita sin que se haya escrito nada).
+export function sameEdit(value, original) {
+  const v = String(value ?? '');
+  const o = String(original ?? '');
+  return v === o || v === o.replace(/[\r\n]/g, '');
+}

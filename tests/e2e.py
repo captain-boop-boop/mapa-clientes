@@ -1382,7 +1382,7 @@ EXCEL_TERR = [
     [None, 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', NOTA_TIT],
     [1, 'Bar Luis', 'Calle Sol 4', 'Getafe', '28901', '916000002', None, '600000002', 'Abre tarde, llamar antes de ir porque cierra a mediodía y el dueño no siempre está'],
     [2, 'Ferretería Ana', 'Calle Luna 7', 'Leganés', '28911', '916000001', None, None, 'Cliente de toda la vida, pide siempre lo mismo cada mes y no hace falta insistir'],
-    [3, 'Taller Paco', 'Avenida de Europa 10', 'Fuenlabrada', '28940', None, None, '611111111', 'Mejor por la mañana, siempre pregunta por el encargado y paga al contado en el momento'],
+    [3, 'Taller Paco', 'Avenida de Europa 10', 'Fuenlabrada', '28940', None, None, '611111111\n(solo mañanas)', 'Mejor por la mañana, siempre pregunta por el encargado y paga al contado en el momento'],
     [4, 'Papelería Sol', 'Calle Madrid 3', 'Getafe', '28901', '916000004', None, 'NO MADRID', 'Tienen dos máquinas en planta baja y una en la primera planta, la mejor es la nueva'],
     [5, 'Óptica Ávila', 'Plaza de Cervantes 2', 'Alcalá de Henares', '28801', '918000005', None, '918000006', 'Muy amable, pide siempre factura electrónica y llama él cuando necesita tóner'],
     [6, 'Zapatería Ñandú', 'Calle Toledo 8', 'GETAFE', '28902', None, None, '622222222', 'Local cerrado en agosto, volver en septiembre para hablar con el gerente y la contable'],
@@ -1396,6 +1396,11 @@ def scenario_table(pw):
     m.open('#/tabla')
     check(m.page.locator('table.grid-table').count() == 0 and 'ordenador' in m.page.inner_text('#panel'), 'en el móvil no hay tabla')
     m.close()
+    # En el ordenador con la ventana estrecha: que la haga más ancha
+    n = App(pw, width=820, height=700, mobile=False)
+    n.open('#/tabla')
+    check(n.page.locator('table.grid-table').count() == 0 and 'Haz la ventana más ancha' in n.page.inner_text('#panel'), 'ventana estrecha en el ordenador: pide hacerla más ancha')
+    n.close()
 
     x = os.path.join(OUT, 'territorio_tabla.xlsx')
     make_excel(x, EXCEL_TERR)
@@ -1470,6 +1475,23 @@ def scenario_table(pw):
     page.locator('.cell-editor').press('Escape')
     page.wait_for_timeout(200)
     check(page.locator('.cell-editor').count() == 0 and client('Bar Luis')['telefono'] == '600000002', 'Esc deja la celda como estaba')
+
+    # Celda con salto de línea (Alt+Intro en su Excel): pasar por ella sin escribir no la cambia
+    paco = client('Taller Paco')
+    check(paco['telefono'] == '611111111\n(solo mañanas)', 'el salto de línea de su celda se guarda tal cual')
+    cell('Taller Paco', 'Reference Field 1').click()
+    page.locator('.cell-editor').wait_for()
+    page.keyboard.press('Tab')
+    page.wait_for_timeout(200)
+    ed = page.evaluate("() => { const e = document.querySelector('.cell-editor'); return e && [e.tagName, e.closest('td').dataset.col, e.value]; }")
+    check(ed == ['TEXTAREA', cols['TELÉFONO'], '611111111\n(solo mañanas)'], 'una celda con salto de línea se abre en caja grande y entera: ' + repr(ed))
+    page.keyboard.press('Tab')
+    page.wait_for_timeout(200)
+    page.keyboard.press('Escape')
+    page.wait_for_timeout(300)
+    p2 = client('Taller Paco')
+    check(p2['telefono'] == paco['telefono'] and (p2.get('mod') or {}).get('telefono') == (paco.get('mod') or {}).get('telefono'),
+          'pasar por ella con Tab no la cambia: ' + repr(p2['telefono']))
 
     # Ordenar al pulsar el título: Á con la A, Ó con la O y Ñ después de la N
     th('Account Name').locator('.th-title').click()
@@ -1556,6 +1578,7 @@ def scenario_table(pw):
     page.locator('.tbl-pop button', has_text='Quitar la columna').click()
     page.wait_for_timeout(300)
     check('¿Quitar la columna «Área»?' in page.inner_text('#modal-root'), 'pregunta antes de quitar la columna')
+    check('(1 cliente)' in page.inner_text('#modal-root'), 'y dice cuántos clientes tienen algo escrito en ella')
     page.locator('.modal .btn-danger').click()
     page.wait_for_timeout(300)
     check(th('Zona').count() == 0 and not any(c['id'] == cols['Zona'] for c in app.state()['hoja']['cols']), 'quita la columna')
@@ -1591,22 +1614,46 @@ def scenario_table(pw):
     marked = page.eval_on_selector_all('tbody td.sel input:checked', 'els => els.map((e) => e.closest("tr").dataset.id)')
     check(sorted(marked) == sorted([ids['Bar Luis'], ids['Taller Paco']]), 'con la selección intacta')
 
-    # Borrar 2 con confirmación: a la papelera
+    # Con un filtro que esconde uno de los elegidos: se dice cuántos no se ven
+    th('Primary City').locator('.th-filter').click()
+    pop.wait_for()
+    pop.locator('label.opt.all input').uncheck()
+    pop.locator('label.opt:not(.all)', has_text='Getafe').locator('input').check()
+    pop.get_by_role('button', name='Aceptar').click()
+    page.wait_for_timeout(300)
+    check('2 seleccionados (1 no se ve por el filtro)' in tools.inner_text(), 'la barra dice que 1 elegido no se ve por el filtro: ' + tools.inner_text())
+    app.shot('75b-tabla-seleccion-escondida')
+
+    # Borrar 2 con confirmación: a la papelera (también el que no se ve, nombrado en el aviso)
     tools.locator('button', has_text='Borrar 2').click()
     page.wait_for_timeout(300)
-    check('¿Borrar 2 clientes?' in page.inner_text('#modal-root'), 'pregunta antes de borrar')
+    modal = page.inner_text('#modal-root')
+    check('¿Borrar 2 clientes?' in modal, 'pregunta antes de borrar')
+    check('Bar Luis' in modal and 'no se ve por el filtro: Taller Paco' in modal, 'el aviso nombra también el que no se ve: ' + modal.replace('\n', ' | '))
     page.locator('.modal .btn-danger').click()
     page.wait_for_timeout(400)
     check(client('Bar Luis').get('borrado') and client('Taller Paco').get('borrado'), 'los 2 van a la papelera')
-    check(rows() == 5 and tools.locator('button', has_text='Borrar').count() == 0, 'salen de la tabla y se quita la selección')
+    check(tools.locator('button', has_text='Borrar').count() == 0, 'se quita la selección')
+    th('Primary City').locator('.th-filter').click()
+    pop.wait_for()
+    pop.locator('label.opt.all input').check()
+    pop.get_by_role('button', name='Aceptar').click()
+    page.wait_for_timeout(300)
+    check(rows() == 5, 'y salen de la tabla')
 
     # Barra de abajo: siempre a la vista, mueve la tabla a los lados y cambia el tamaño
     box = page.locator('.tbl-bar').bounding_box()
     check(box and abs(box['y'] + box['height'] - 820) <= 2, 'la barra está fija abajo del todo')
+    lefts = '''(ids) => ids.map((id) => Math.round(document.querySelector(`tbody tr td[data-col="${id}"]`).getBoundingClientRect().left))'''
+    frozen = [cols[''], cols['Account Name']]
+    before = page.evaluate(lefts, frozen)
     page.evaluate("() => { document.querySelector('.tbl-bar .hbar').scrollLeft = 400; }")
     page.wait_for_timeout(300)
     sl = page.evaluate("() => document.querySelector('.tbl-scroll').scrollLeft")
     check(sl > 100, 'la barra de abajo desplaza la tabla a los lados (%d)' % sl)
+    after = page.evaluate(lefts, frozen)
+    check(after == before, 'su columna de números y el nombre se quedan fijos a la izquierda: %r → %r' % (before, after))
+    app.shot('77a-tabla-a-un-lado')
     page.evaluate("() => { document.querySelector('.tbl-scroll').scrollLeft = 0; }")
     page.wait_for_timeout(300)
     check(page.evaluate("() => document.querySelector('.tbl-bar .hbar').scrollLeft") == 0, 'y sigue a la tabla')

@@ -1,7 +1,7 @@
 // Menú «⋯» de una columna: cambiarle el nombre, añadir otra a su derecha y quitarla.
 import { h, icon, openModal, confirmDialog, toast } from '../ui.js';
 import * as store from '../store.js';
-import { activeClients } from '../store.js';
+import { activeClients, deletedClients } from '../store.js';
 import { cellValue } from '../sheet.js';
 import { popover, closePopover } from './tablePopover.js';
 
@@ -39,11 +39,17 @@ function askName({ title, value = '', ok }) {
 
 async function removeColumn(col, name) {
   const extra = col.key.startsWith('extra:');
-  const filled = extra ? activeClients().filter((c) => String(cellValue(c, col)).trim()).length : 0;
+  const has = (c) => String(cellValue(c, col)).trim();
+  // También se borra en los clientes de la papelera
+  const filled = extra ? activeClients().filter(has).length : 0;
+  const trash = extra ? deletedClients().filter(has).length : 0;
+  const clientes = (n) => (n === 1 ? '1 cliente' : `${n} clientes`);
   let text;
   if (!extra) text = 'La columna deja de salir en la tabla y en el Excel. Lo que tiene cada cliente se queda en su ficha.';
-  else if (filled) text = `Se borrará lo escrito en esta columna (${filled === 1 ? '1 cliente' : filled + ' clientes'}). No se puede deshacer.`;
-  else text = 'La columna está vacía.';
+  else if (filled || trash) {
+    const who = filled && trash ? `${clientes(filled)} y ${trash} en la papelera` : filled ? clientes(filled) : `${clientes(trash)} en la papelera`;
+    text = `Se borrará lo escrito en esta columna (${who}). No se puede deshacer.`;
+  } else text = 'La columna está vacía.';
   const ok = await confirmDialog({ title: `¿Quitar la columna «${name}»?`, text, ok: 'Quitar la columna', danger: true });
   if (!ok) return;
   store.removeSheetColumn(col.id);

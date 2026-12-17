@@ -2,8 +2,10 @@
 // guarda, Esc la deja como estaba y Tab pasa a la de la derecha (Mayúsculas+Tab, a la izquierda).
 // En la celda de notas, Alt+Intro o Mayúsculas+Intro hacen una línea nueva, como en Excel.
 import { h } from '../ui.js';
+import { sameEdit } from '../tableData.js';
 
-// root: la tabla (o su contenedor). textOf(td): lo que hay en la celda. multiline(td): textarea.
+// root: la tabla (o su contenedor). textOf(td): lo que hay en la celda. multiline(td): textarea
+// (la de notas y cualquiera con saltos de línea: una caja de una línea los quitaría).
 // save(td, value): guarda y devuelve el texto que debe enseñar la celda (o null si no cambia).
 // onClose(): al cerrar cualquier celda.
 export function cellEditor({ root, textOf, multiline, save, onClose }) {
@@ -60,9 +62,10 @@ export function cellEditor({ root, textOf, multiline, save, onClose }) {
     }
   }
 
-  // La celda de al lado (al final de la fila, la primera de la siguiente)
+  // La celda de al lado (al final de la fila, la primera de la siguiente); las que no se
+  // escriben (notas del móvil) se saltan
   function neighbour(td, dir) {
-    const cells = [...root.querySelectorAll('tbody td[data-col]')];
+    const cells = [...root.querySelectorAll('tbody td[data-col]:not(.ro)')];
     const i = cells.indexOf(td);
     return i < 0 ? null : cells[i + dir] || null;
   }
@@ -72,9 +75,12 @@ export function cellEditor({ root, textOf, multiline, save, onClose }) {
     const { td, input, original } = cur;
     cur = null;
     const value = input.value;
+    const multi = input.tagName === 'TEXTAREA';
     input.remove();
     td.classList.remove('editing', 'up');
-    if (keep && value !== original) save(td, value);
+    // Sin escribir nada no se guarda nunca (en una caja de una línea, aunque se hayan ido los saltos)
+    const unchanged = multi ? value === original : sameEdit(value, original);
+    if (keep && !unchanged) save(td, value);
     if (onClose) onClose();
   }
 

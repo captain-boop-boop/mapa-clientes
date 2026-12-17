@@ -87,12 +87,13 @@ table.grid-table thead th.sorted { box-shadow: inset 0 -3px 0 var(--t-accent); }
   outline: 2px solid var(--t-accent); outline-offset: 1px;
 }
 
-/* Casilla y botón de la ficha al principio de cada fila, y el nombre: fijos al ir a los lados */
+/* Casilla, botón de la ficha, su numeración y el nombre: fijos al ir a los lados */
 table.grid-table .sel, table.grid-table .open { position: sticky; z-index: 2; text-align: center; }
 table.grid-table .sel { left: 0; }
 table.grid-table .open { left: 2.5em; }
-table.grid-table td.name, table.grid-table th.name { position: sticky; z-index: 2; box-shadow: 2px 0 0 var(--t-line-strong); }
-table.grid-table thead th.sel, table.grid-table thead th.open, table.grid-table thead th.name { z-index: 4; }
+table.grid-table .frozen { position: sticky; z-index: 2; }
+table.grid-table .edge { box-shadow: 2px 0 0 var(--t-line-strong); }
+table.grid-table thead th.sel, table.grid-table thead th.open, table.grid-table thead th.frozen { z-index: 4; }
 .sel input { width: 1.15em; height: 1.15em; margin: 0; vertical-align: middle; accent-color: var(--t-accent); cursor: pointer; }
 .row-open {
   appearance: none; display: inline-grid; place-items: center; padding: 0; cursor: pointer; vertical-align: middle;

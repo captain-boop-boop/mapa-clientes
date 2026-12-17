@@ -1697,7 +1697,16 @@ test('T4b revisión: deshacer la posición del Excel la devuelve a la de antes y
 import { filterOptions, sortByText, passesFilters, matchesSearch, searchTerms, valueKey, EMPTY_LABEL } from '../js/tableData.js';
 import { selection, headState, showOnMap, mapIds, leaveMap } from '../js/selection.js';
 import { visibleSheet } from '../js/excel.js';
-import { cellText } from '../js/tableData.js';
+import { cellText, sameEdit } from '../js/tableData.js';
+
+test('tabla: pasar por una celda sin escribir no cambia nada (tampoco sus saltos de línea)', () => {
+  assert.equal(sameEdit('600\n(solo mañanas)', '600\n(solo mañanas)'), true);
+  assert.equal(sameEdit('600(solo mañanas)', '600\n(solo mañanas)'), true); // una caja de una línea quita los saltos
+  assert.equal(sameEdit('600(solo mañanas)', '600\r\n(solo mañanas)'), true);
+  assert.equal(sameEdit('600 (solo mañanas)', '600\n(solo mañanas)'), false);
+  assert.equal(sameEdit('', 'algo'), false);
+  assert.equal(sameEdit('Bar', 'Bar '), false); // lo escrito cuenta tal cual
+});
 
 test('tabla: lo que enseña cada celda (notas del móvil detrás de su texto, sin fecha)', () => {
   const hoja = sheetFromImport(['Cliente', 'Zona', 'Notas largas'], { nombre: 0, observaciones: 2 }, 0, [], 'x');
