@@ -12,7 +12,7 @@ Es una app web instalable (PWA). Se instala en Android desde un enlace y funcion
 | Cambiar datos y notas | En la ficha, «Editar contacto» | En la ficha |
 | Llamar | Sí, preguntando antes | Solo enseña el número |
 | Tabla tipo Excel definitivo | Solo para mirar | Sí, y se descarga |
-| Por revisar (cambios del Excel aplazados) | No | Sí |
+| Por revisar (cambios del Excel aplazados) | Solo para mirar (se decide en el ordenador) | Sí |
 
 ## Qué hace
 

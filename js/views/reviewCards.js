@@ -3,6 +3,7 @@
 // Cada tarjeta enseña el cliente, la columna con su título del Excel, «Nuevo:» (lo del Excel) y
 // «Antiguo:» (lo de la app, con cuándo se cambió) y tres botones: «Con el nuevo», «Con el
 // antiguo» y «Decidir más tarde». Lo decidido se queda a la vista con «Deshacer».
+// En el móvil (readOnly) las tarjetas se ven igual pero sin botones: se decide en el ordenador.
 import { h, icon, clear } from '../ui.js';
 import * as store from '../store.js';
 import { state } from '../store.js';
@@ -42,7 +43,8 @@ const value = (v) => (v ? h('span.v', v) : h('i.v.empty', 'vacío'));
  * Lista de tarjetas.
  * @param entries () => entradas (de clientEntries) que tocan ahora; se vuelve a llamar en render()
  * @param opts { subida: true en la pantalla de subir (frases sobre «este Excel»), link: el nombre
- *   abre la ficha, onChange: tras cada decisión }
+ *   abre la ficha, onChange: tras cada decisión, readOnly: solo se miran (sin botones ni
+ *   forma de decidir) }
  * @returns {{ el, render, pending }}  pending(): cuántas quedan sin decidir a la vista
  */
 export function reviewBoard(entries, opts = {}) {
@@ -51,6 +53,7 @@ export function reviewBoard(entries, opts = {}) {
   const decided = new Map(); // key -> { choice, undo, entry }
 
   function choose(e, choice) {
+    if (opts.readOnly) return;
     // Primero se apunta: resolveReview avisa a la pantalla, que vuelve a pintar al momento
     decided.set(e.key, { choice, undo: null, entry: e });
     if (choice !== 'luego') {
@@ -64,6 +67,7 @@ export function reviewBoard(entries, opts = {}) {
   }
 
   function undo(e) {
+    if (opts.readOnly) return;
     const d = decided.get(e.key);
     decided.delete(e.key);
     if (d && d.undo) {
@@ -86,11 +90,12 @@ export function reviewBoard(entries, opts = {}) {
   function openCard(e) {
     const deExcel = opts.subida ? 'Lo trae este Excel' : validDate(e.fechaExcel) ? `Lo trajo el Excel del ${formatDateLong(e.fechaExcel)}` : 'Lo trae el Excel';
     const enApp = validDate(e.cambiado) ? `Cambiado en la app el ${formatDateLong(e.cambiado)}` : 'Lo que hay en la app';
-    const pregunta = e.posicion
-      ? 'El Excel trae otra posición en el mapa. ¿Con cuál me quedo?'
+    // Sin botones no se pregunta «¿Con cuál me quedo?»
+    const pregunta = (e.posicion
+      ? 'El Excel trae otra posición en el mapa.'
       : e.aplicado
-        ? `Ha cambiado en ${opts.subida ? 'este' : 'el'} Excel y también en la app. ¿Con cuál me quedo?`
-        : 'En el Excel pone otra cosa que en la app. ¿Con cuál me quedo?';
+        ? `Ha cambiado en ${opts.subida ? 'este' : 'el'} Excel y también en la app.`
+        : 'En el Excel pone otra cosa que en la app.') + (opts.readOnly ? '' : ' ¿Con cuál me quedo?');
     return h('article.conflict-card', { dataset: { key: e.key } },
       head(e),
       e.posicion ? null : h('div.col', h('span.k', 'Columna'), h('span.t', { title: e.columna }, e.columna || 'sin título')),
@@ -98,7 +103,7 @@ export function reviewBoard(entries, opts = {}) {
       h('div.vals',
         h('div.val.nuevo', h('div.lbl', 'Nuevo:'), value(e.nuevo), h('div.when', deExcel)),
         h('div.val.antiguo', h('div.lbl', 'Antiguo:'), value(e.antiguo), h('div.when', e.posicion ? 'La que tiene ahora en el mapa' : enApp))),
-      h('div.choices',
+      opts.readOnly ? null : h('div.choices',
         h('button.btn.btn-primary', { type: 'button', onclick: () => choose(e, 'excel') }, 'Con el nuevo'),
         h('button.btn', { type: 'button', onclick: () => choose(e, 'mio') }, 'Con el antiguo'),
         h('button.btn.btn-ghost.later', { type: 'button', onclick: () => choose(e, 'luego') }, icon('clock'), 'Decidir más tarde')));
@@ -128,7 +133,7 @@ export function reviewBoard(entries, opts = {}) {
       if (pending && d && d.choice !== 'luego') decided.delete(key);
       // Decidido en otro sitio (el otro aparato, otra subida): ya no se enseña
       if (!pending && (!d || d.choice === 'luego')) { known.delete(key); decided.delete(key); continue; }
-      const dd = decided.get(key);
+      const dd = opts.readOnly ? null : decided.get(key);
       el.append(dd ? doneCard(dd.entry, dd) : openCard(e));
     }
   }

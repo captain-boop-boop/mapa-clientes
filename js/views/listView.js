@@ -86,14 +86,14 @@ export default function listView(ctx) {
     chips.append(...[
       canNear() ? toggleChip('cerca', 'Más cerca') : null,
       anyVisits() ? toggleChip('visita', 'Hace más que no voy') : null].filter(Boolean));
-    // Siempre a la vista, aunque no haya ninguno (con su 0); «Por revisar» solo en el ordenador
-    if (isDesktop() && !onlyBad) {
-      const nRev = reviewClients().length;
-      chips.append(h('button.chip.review' + (nRev ? '' : '.zero'), { type: 'button', onclick: () => navigate('#/revisar') }, icon('file-spreadsheet'), `Por revisar (${nRev})`));
-    }
+    // Siempre a la vista en los dos formatos, aunque no haya ninguno (con su 0). En el móvil
+    // «Por revisar» solo enseña lo pendiente: se decide en el ordenador.
     if (!onlyBad) {
+      const nRev = reviewClients().length;
       const bad = activeClients().filter((c) => c.geo === 'fallo' || c.geo === 'pueblo').length;
-      chips.append(h('button.chip.alert' + (bad ? '' : '.zero'), { type: 'button', onclick: () => navigate('#/sin-ubicar') }, icon('triangle-alert'), `Sin ubicar (${bad})`));
+      chips.append(
+        h('button.chip.review' + (nRev ? '' : '.zero'), { type: 'button', onclick: () => navigate('#/revisar') }, icon('file-spreadsheet'), `Por revisar (${nRev})`),
+        h('button.chip.alert' + (bad ? '' : '.zero'), { type: 'button', onclick: () => navigate('#/sin-ubicar') }, icon('triangle-alert'), `Sin ubicar (${bad})`));
     }
     const arr = filtered();
     shown = arr;
@@ -126,19 +126,16 @@ export default function listView(ctx) {
   input.addEventListener('input', () => { lastQuery = input.value; limit = PAGE; render(); });
 
   // Sin título «Clientes» (ya lo dice la pestaña de abajo, y en el ordenador se ve que es la
-  // lista): arriba el buscador con los tres puntos de Ajustes a la derecha. En el ordenador,
-  // encima, el botón «Tabla»; en el móvil, abajo a la derecha, «Añadir».
-  const pcHead = !onlyBad && isDesktop();
-  const top = onlyBad
-    ? header('Clientes sin ubicar', { backTo: '#/clientes' })
-    : pcHead
-      ? header(null, { back: false, actions: [h('button.btn', { onclick: () => navigate('#/tabla'), title: 'Ver todos en una tabla, como el Excel' }, icon('file-spreadsheet'), 'Tabla')] })
-      : null;
+  // lista): arriba el buscador con los tres puntos de Ajustes a la derecha. Igual en los dos
+  // formatos: debajo, los botones y, en la línea de cuántos hay, «Tabla» a la derecha. En el
+  // móvil, abajo a la derecha, «Añadir» (en el ordenador está sobre el mapa).
+  const top = onlyBad ? header('Clientes sin ubicar', { backTo: '#/clientes' }) : null;
+  const tableBtn = onlyBad ? null : h('button.chip.table-chip', { type: 'button', onclick: () => navigate('#/tabla'), title: 'Ver todos en una tabla, como el Excel' }, icon('table'), 'Tabla');
   tools = h('div.list-tools' + (top ? '' : '.at-top'),
     onlyBad ? h('p.hint', { style: { margin: 0 } }, 'Estos clientes están en el centro del pueblo o no se han encontrado. Ábrelos y colócalos en su sitio.') : null,
     h('div.search', icon('search'), input, onlyBad ? null : settingsButton()),
     onlyBad ? null : chips,
-    h('div.hint', count));
+    h('div.list-meta', h('span.hint', count), tableBtn));
 
   const withAdd = !onlyBad && !isDesktop();
   const el = h('div.view' + (withAdd ? '.with-add' : ''),

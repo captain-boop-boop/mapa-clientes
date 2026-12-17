@@ -1405,16 +1405,7 @@ EXCEL_TERR = [
 
 def scenario_table(pw):
     print('Escenario: la tabla del ordenador como su Excel')
-    # En el móvil no hay tabla
-    m = App(pw)
-    m.open('#/tabla')
-    check(m.page.locator('table.grid-table').count() == 0 and 'ordenador' in m.page.inner_text('#panel'), 'en el móvil no hay tabla')
-    m.close()
-    # En el ordenador con la ventana estrecha: que la haga más ancha
-    n = App(pw, width=820, height=700, mobile=False)
-    n.open('#/tabla')
-    check(n.page.locator('table.grid-table').count() == 0 and 'Haz la ventana más ancha' in n.page.inner_text('#panel'), 'ventana estrecha en el ordenador: pide hacerla más ancha')
-    n.close()
+    # (la del móvil, de solo mirar, está en el escenario «tabla-movil»)
 
     x = os.path.join(OUT, 'territorio_tabla.xlsx')
     make_excel(x, EXCEL_TERR)
@@ -1728,6 +1719,281 @@ def scenario_table(pw):
     app.close()
 
 
+def pc_data(pw, rows, name):
+    """Un ordenador sube ese Excel (inventado) y devuelve sus clientes y su hoja, ya en el mapa,
+    para dárselos al móvil como si llegaran por la sincronización."""
+    x = os.path.join(OUT, name + '.xlsx')
+    make_excel(x, rows)
+    pc = App(pw, width=1366, height=820, mobile=False)
+    pc.open()
+    do_import(pc, x)
+    wait_geocoding(pc)
+    data = pc.page.evaluate('() => JSON.parse(JSON.stringify({ clients: window.__app.state.clients, hoja: window.__app.state.hoja }))')
+    pc.close()
+    return data
+
+
+def scenario_table_phone(pw):
+    print('Escenario: en el móvil, «Por revisar» y «Sin ubicar» siempre y la tabla, solo para mirar')
+    data = pc_data(pw, EXCEL_TERR, 'territorio_movil')
+    ids = {c['nombre']: c['id'] for c in data['clients'].values()}
+    cols = {c['title']: c['id'] for c in data['hoja']['cols']}
+    # Un dato que el Excel trae distinto y se dejó para más tarde
+    data['clients'][ids['Bar Luis']]['revisar'] = {'fecha': '2026-12-10T10:00:00.000Z', 'cambios': [{'field': 'telefono', 'label': 'TELÉFONO', 'despues': '699999999'}], 'coords': None}
+
+    app = App(pw)
+    page = app.page
+    app.open('#/clientes')
+    no_greeting(app)
+    rev = page.locator('.list-tools .chip.review')
+    bad = page.locator('.list-tools .chip.alert')
+    check(rev.is_visible() and rev.inner_text().strip() == 'Por revisar (0)' and 'zero' in rev.get_attribute('class'),
+          'en el móvil sale «Por revisar (0)», tranquilo')
+    check(bad.is_visible() and bad.inner_text().strip() == 'Sin ubicar (0)' and 'zero' in bad.get_attribute('class'), 'y «Sin ubicar (0)», también tranquilo')
+    tabla = page.locator('.list-tools .list-meta .table-chip')
+    check(tabla.is_visible() and tabla.inner_text().strip() == 'Tabla', '«Tabla» también en el móvil, en la línea de cuántos hay')
+    page.evaluate('(d) => window.__app.store.replaceClients(d.clients, d.hoja)', data)
+    page.wait_for_timeout(500)
+    check(rev.inner_text().strip() == 'Por revisar (1)' and 'zero' not in rev.get_attribute('class'), 'con uno pendiente: «Por revisar (1)»')
+    meta = rect(app, '.list-tools .list-meta')
+    t = rect(app, '.list-tools .list-meta .table-chip')
+    check(t['r'] <= meta['r'] + 1 and t['l'] > meta['l'] + 60 and t['b'] - t['t'] >= 36, '«Tabla» a la derecha de «6 clientes», fácil de tocar: %s' % t)
+    app.shot('120-movil-clientes-botones')
+    before = json.dumps(app.state()['clients'], sort_keys=True)
+
+    # ----- Por revisar: se mira, se decide en el ordenador -----
+    rev.click()
+    page.wait_for_timeout(500)
+    check(page.url.endswith('#/revisar'), '«Por revisar» abre su pantalla en el móvil')
+    card = page.locator('.conflict-card')
+    check(card.count() == 1 and 'Bar Luis' in card.inner_text(), 'la tarjeta del dato pendiente')
+    check(card.locator('.val.nuevo .v').inner_text() == '699999999' and card.locator('.val.antiguo .v').inner_text() == '600000002', 'con «Nuevo» y «Antiguo», como en el ordenador')
+    note = page.locator('#panel .decide-pc')
+    check(note.inner_text().strip() == 'Esto se decide en el ordenador.', 'la línea «Esto se decide en el ordenador.»')
+    check(rect(app, '#panel .decide-pc')['b'] <= rect(app, '.conflict-card')['t'], 'arriba, antes de las tarjetas')
+    buttons = page.eval_on_selector_all('#panel .view-body button', 'els => els.map((e) => e.innerText.trim())')
+    check(not [b for b in buttons if any(w in b for w in ('Con el nuevo', 'Con el antiguo', 'Decidir', 'Deshacer'))] and card.locator('.choices').count() == 0,
+          'sin botones para decidir ni deshacer: %r' % buttons)
+    check('¿Con cuál me quedo?' not in page.inner_text('#panel'), 'y sin preguntar «¿Con cuál me quedo?»')
+    app.shot('121-movil-por-revisar')
+    page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    page.wait_for_timeout(500)
+
+    # ----- La tabla, solo para mirar -----
+    tabla.click()
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(500)
+    check(page.url.endswith('#/tabla') and page.locator('table.grid-table tbody tr').count() == 6, '«Tabla» abre la tabla en el móvil, con los 6')
+    head = page.inner_text('#panel .view-header')
+    check(page.locator('#panel .view-header .btn:not([aria-label="Volver"])').count() == 0
+          and not any(w in head for w in ('Añadir cliente', 'Descargar Excel', 'Cargar')), 'arriba, sin «Añadir cliente», «Descargar Excel» ni «Cargar un Excel»')
+    check(page.locator('.th-more').count() == 0 and page.locator('.th-filter').count() == 9, 'en los títulos, el embudo del filtro y sin el menú de columna')
+    add = page.locator('.tbl-add .fab-add')
+    check(add.is_visible() and page.locator('.fab-add:visible').count() == 1, 'para añadir, el botón «Añadir» de siempre, abajo a la derecha')
+    check(page.locator('#tabs').is_visible() and page.locator('#tabs .tab[aria-current="page"]').inner_text().strip() == 'Clientes', 'con la barra de abajo en «Clientes»')
+    bar = rect(app, '.tbl-bar')
+    a = rect(app, '.tbl-add .fab-add')
+    tabs = rect(app, '#tabs')
+    check(a['b'] <= bar['t'] and bar['b'] <= tabs['t'] + 1 and bar['l'] >= 0 and bar['r'] <= 412, '«Añadir» queda encima de la barra de abajo de la tabla: %s %s' % (a, bar))
+    zb = page.eval_on_selector_all('.tbl-bar .zoom-btn', 'els => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height, r.right]; })')
+    check(all(w >= 40 and hh >= 40 and r <= 412 for w, hh, r in zb), 'el zoom con − y + que se tocan bien con el dedo y caben: %s' % zb)
+    app.shot('122-movil-tabla')
+
+    # Escribir: no se abre ninguna celda y nada cambia (ni tecleando ni pegando)
+    cell = page.locator(f'table.grid-table tr[data-id="{ids["Ferretería Ana"]}"] td[data-col="{cols["Reference Field 1"]}"]')
+    cell.click()
+    page.wait_for_timeout(300)
+    check(page.locator('.cell-editor').count() == 0, 'tocar una celda no la abre para escribir')
+    check('Editar contacto' in toast_text(app), 'y dice cómo se cambia un dato: ' + toast_text(app))
+    page.keyboard.type('Ruta 9')
+    page.keyboard.press('Enter')
+    page.keyboard.press('Tab')
+    page.keyboard.type('xyz')
+    page.evaluate("""() => { const dt = new DataTransfer(); dt.setData('text/plain', 'pegado');
+      document.querySelector('table.grid-table tbody td[data-col]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true })); }""")
+    page.wait_for_timeout(400)
+    check(page.locator('.cell-editor').count() == 0 and json.dumps(app.state()['clients'], sort_keys=True) == before, 'tecleando o pegando no cambia nada')
+
+    # Buscar, ordenar y filtrar
+    page.fill('.tbl-tools input[type="search"]', 'getafe')
+    page.wait_for_timeout(500)
+    check(page.locator('table.grid-table tbody tr').count() == 3, 'buscar: 3 de Getafe')
+    page.fill('.tbl-tools input[type="search"]', '')
+    page.wait_for_timeout(500)
+    th = lambda title: page.locator(f'table.grid-table thead th[data-col="{cols[title]}"]')
+    th('Account Name').locator('.th-title').click()
+    page.wait_for_timeout(300)
+    names = page.eval_on_selector_all('table.grid-table tbody tr', '(trs, id) => trs.map((tr) => tr.querySelector(`td[data-col="${id}"]`).innerText)', cols['Account Name'])
+    check(names == ['Bar Luis', 'Ferretería Ana', 'Óptica Ávila', 'Papelería Sol', 'Taller Paco', 'Zapatería Ñandú'], 'ordenar de la A a la Z')
+    th('Account Name').locator('.th-title').click()
+    th('Account Name').locator('.th-title').click()
+    page.wait_for_timeout(300)
+    th('Primary City').locator('.th-filter').click()
+    pop = page.locator('.tbl-pop')
+    pop.wait_for()
+    page.wait_for_timeout(200)
+    check(pop.locator('.pop-item').count() == 0, 'el filtro solo filtra')
+    check(page.evaluate('() => document.activeElement.tagName') != 'INPUT', 'sin poner el cursor en ninguna casilla (no sale el teclado)')
+    pr = rect(app, '.tbl-pop')
+    check(pr['l'] >= 0 and pr['r'] <= 412, 'y cabe en la pantalla: %s' % pr)
+    pop.locator('label.opt.all input').uncheck()
+    pop.locator('label.opt:not(.all)', has_text='Leganés').locator('input').check()
+    pop.get_by_role('button', name='Aceptar').click()
+    page.wait_for_timeout(400)
+    check(page.locator('table.grid-table tbody tr').count() == 1 and '1 de 6 clientes' in page.inner_text('.tbl-bar'), 'filtrar por población')
+    app.shot('123-movil-tabla-filtro')
+    th('Primary City').locator('.th-filter').click()
+    pop.wait_for()
+    pop.locator('label.opt.all input').check()
+    pop.get_by_role('button', name='Aceptar').click()
+    page.wait_for_timeout(400)
+
+    # A los lados: el nombre se queda fijo y deja ver las demás columnas
+    page.evaluate("() => { document.querySelector('.tbl-scroll').scrollLeft = 0; }")
+    page.wait_for_timeout(200)
+    name_td = page.locator(f'table.grid-table tr[data-id="{ids["Bar Luis"]}"] td.name')
+    open_td = page.locator(f'table.grid-table tr[data-id="{ids["Bar Luis"]}"] td.open')
+    # En el móvil la barra de desplazamiento de verdad no se ve: la de abajo es una propia, que se arrastra
+    check('own-hbar' in page.get_attribute('.tbl-bar', 'class') and page.locator('.tbl-bar .hbar-thumb').is_visible(),
+          'abajo se ve la barra para ir a los lados (la propia, para el dedo)')
+    tr = rect(app, '.tbl-bar .hbar-track')
+    th0 = rect(app, '.tbl-bar .hbar-thumb')
+    check(tr['b'] - tr['t'] >= 36 and th0['l'] <= tr['l'] + 1 and th0['r'] - th0['l'] >= 40, 'alta para el dedo, con la barrita al principio: %s %s' % (tr, th0))
+    y = (tr['t'] + tr['b']) / 2
+    page.mouse.move(th0['l'] + 10, y)
+    page.mouse.down()
+    page.mouse.move(th0['l'] + 90, y, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    sl = page.evaluate("() => document.querySelector('.tbl-scroll').scrollLeft")
+    n1 = name_td.bounding_box()
+    o1 = open_td.bounding_box()
+    th1 = rect(app, '.tbl-bar .hbar-thumb')
+    check(sl > 100 and abs(n1['x'] - (o1['x'] + o1['width'])) < 2 and th1['l'] > th0['l'] + 60,
+          'arrastrándola, la tabla va a los lados (%d) y el nombre se queda fijo junto a la ficha' % sl)
+    check(n1['x'] + n1['width'] <= 412 * 0.6, 'lo fijo a la izquierda (casilla, ficha y nombre) deja sitio: hasta %d px' % (n1['x'] + n1['width']))
+    app.shot('124-movil-tabla-a-un-lado')
+    page.evaluate("() => { document.querySelector('.tbl-scroll').scrollLeft = 0; }")
+    page.wait_for_timeout(200)
+    check(rect(app, '.tbl-bar .hbar-thumb')['l'] <= tr['l'] + 1, 'y la barrita sigue a la tabla')
+    page.mouse.click(tr['r'] - 5, y)
+    page.wait_for_timeout(300)
+    at_end = page.evaluate("() => { const s = document.querySelector('.tbl-scroll'); return s.scrollWidth - s.clientWidth - s.scrollLeft; }")
+    check(at_end < 2 and abs(name_td.bounding_box()['x'] - n1['x']) < 2, 'tocando al final de la barra, va al final (%d), con el nombre en su sitio' % at_end)
+    page.evaluate("() => { document.querySelector('.tbl-scroll').scrollLeft = 0; }")
+    page.wait_for_timeout(200)
+    page.locator('.tbl-bar button[aria-label="Acercar"]').tap()
+    page.wait_for_timeout(300)
+    check('110 %' in page.inner_text('.tbl-bar'), 'el zoom con el dedo')
+    page.locator('.tbl-bar button[aria-label="Alejar"]').tap()
+    page.wait_for_timeout(300)
+
+    # El nombre abre la ficha
+    name_td.click()
+    page.wait_for_timeout(600)
+    check(page.url.endswith('#/cliente/' + ids['Bar Luis']), 'tocar el nombre abre su ficha')
+    page.go_back()
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(400)
+
+    # La última fila no queda debajo de «Añadir»
+    page.evaluate('() => { const s = document.querySelector(".tbl-scroll"); s.scrollTop = s.scrollHeight; }')
+    page.wait_for_timeout(300)
+    last = page.locator('table.grid-table tbody tr').last.bounding_box()
+    a = rect(app, '.tbl-add .fab-add')
+    check(last['y'] + last['height'] <= a['t'], 'la última fila sube por encima de «Añadir»')
+    page.evaluate('() => { document.querySelector(".tbl-scroll").scrollTop = 0; }')
+    page.wait_for_timeout(200)
+
+    # Elegir filas (tocando en su casilla) y verlas en el mapa
+    for n in ('Bar Luis', 'Taller Paco'):
+        box = page.locator(f'tr[data-id="{ids[n]}"] td.sel').bounding_box()
+        page.mouse.click(box['x'] + box['width'] / 2, box['y'] + 3)
+        page.wait_for_timeout(150)
+    tools = page.locator('.tbl-tools')
+    check('2 seleccionados' in tools.inner_text(), 'tocando la casilla se eligen 2 filas')
+    check(tools.locator('button', has_text='Ver en el mapa').count() == 1 and tools.locator('button', has_text='Borrar').count() == 0,
+          '«Ver en el mapa» sí, «Borrar» no')
+    app.shot('125-movil-tabla-seleccion')
+    tools.locator('button', has_text='Ver en el mapa').click()
+    page.wait_for_timeout(1200)
+    check('#/mapa?tabla=1' in page.url and 'Viendo 2 clientes de la tabla' in page.inner_text('.map-tabla-bar'), 'el mapa con los 2 elegidos y la barra arriba')
+    pins = page.locator('#map .leaflet-marker-icon.pin-face').count()
+    check(pins == 2, 'solo esos 2: %d pines' % pins)
+    back = page.locator('.map-tabla-bar button', has_text='Volver a la tabla')
+    br = rect(app, '.map-tabla-bar')
+    check(back.is_visible() and br['l'] >= 0 and br['r'] <= 412, 'con «Volver a la tabla» bien a la vista: %s' % br)
+    check(page.locator('.map-ui .fab-add').is_visible(), 'y «Añadir» abajo, como en el mapa de siempre')
+    check(page.locator('#tabs .tab[aria-current="page"]').inner_text().strip() == 'Clientes', 'abajo sigue encendido «Clientes» (se vuelve a la tabla)')
+    app.shot('126-movil-mapa-seleccion')
+    back.click()
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(400)
+    marked = page.eval_on_selector_all('tbody td.sel input:checked', 'els => els.map((e) => e.closest("tr").dataset.id)')
+    check(page.url.endswith('#/tabla') and sorted(marked) == sorted([ids['Bar Luis'], ids['Taller Paco']]), 'vuelve a la tabla con la selección')
+    check(json.dumps(app.state()['clients'], sort_keys=True) == before, 'después de todo, ningún dato ha cambiado')
+
+    # Al ensanchar la ventana, la tabla del ordenador (se escribe); al estrecharla, otra vez de mirar
+    page.set_viewport_size({'width': 1366, 'height': 820})
+    page.wait_for_timeout(700)
+    check(page.locator('.th-more').count() > 0 and page.locator('#panel .view-header .btn', has_text='Descargar Excel').count() == 1
+          and page.locator('.tbl-add').count() == 0, 'ancha: la tabla del ordenador')
+    page.set_viewport_size({'width': 412, 'height': 880})
+    page.wait_for_timeout(700)
+    check(page.locator('.th-more').count() == 0 and page.locator('.tbl-add .fab-add').is_visible(), 'estrecha otra vez: solo para mirar')
+
+    # Móvil pequeño con la letra muy grande: todo cabe a lo ancho
+    sobra = '''(sel) => [...document.querySelectorAll(sel)].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5)
+      .map((e) => (e.className && e.className.baseVal === undefined ? e.className : e.tagName) || e.tagName)'''
+    page.set_viewport_size({'width': 360, 'height': 740})
+    page.evaluate('() => window.__app.store.setSetting("font", "muy-grande")')
+    page.wait_for_timeout(600)
+    over = page.evaluate(sobra, '.tbl-bar *, .tbl-tools *, #panel .view-header *')
+    check(not over and page.locator('.tbl-bar .zoom-btn').last.is_visible(), 'a 360 px con la letra muy grande, la barra de abajo y lo de arriba caben: %r' % over)
+    app.shot('128-movil-tabla-360-muy-grande')
+    page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    page.wait_for_timeout(600)
+    over = page.evaluate(sobra, '.list-tools *')
+    check(not over and page.locator('.list-tools .table-chip').is_visible(), 'y en Clientes, el buscador con sus tres puntos, los botones y «Tabla» también: %r' % over)
+    app.shot('129-movil-clientes-360-muy-grande')
+    page.evaluate('() => window.__app.store.setSetting("font", "normal")')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # Ordenador con la ventana estrecha: también de mirar, y dice que la haga más ancha para escribir
+    n = App(pw, width=820, height=760, mobile=False)
+    n.open('#/clientes')
+    n.page.evaluate('(d) => window.__app.store.replaceClients(d.clients, d.hoja)', data)
+    n.page.goto(BASE + '#/tabla')
+    n.page.wait_for_selector('table.grid-table tbody tr')
+    n.page.wait_for_timeout(400)
+    n.page.locator(f'table.grid-table tr[data-id="{ids["Ferretería Ana"]}"] td[data-col="{cols["Reference Field 1"]}"]').click()
+    n.page.wait_for_timeout(300)
+    check(n.page.locator('.cell-editor').count() == 0 and 'haz la ventana más ancha' in toast_text(n), 'ventana estrecha: no se escribe y dice que la haga más ancha')
+    check(not n.errors, 'sin errores en consola: ' + '; '.join(n.errors))
+    n.close()
+
+    # Ordenador: los dos botones siempre, también con 0
+    pc = App(pw, width=1366, height=820, mobile=False)
+    pc.open('#/clientes')
+    no_greeting(pc)
+    r0 = pc.page.locator('.list-tools .chip.review')
+    b0 = pc.page.locator('.list-tools .chip.alert')
+    check(r0.inner_text().strip() == 'Por revisar (0)' and b0.inner_text().strip() == 'Sin ubicar (0)' and 'zero' in r0.get_attribute('class'),
+          'en el ordenador también, con 0')
+    check(pc.page.locator('.list-tools .list-meta .table-chip').is_visible() and pc.page.locator('#panel .view-header').count() == 0,
+          '«Tabla» en el mismo sitio que en el móvil, sin barra arriba')
+    pc.page.evaluate('(d) => window.__app.store.replaceClients(d.clients, d.hoja)', data)
+    pc.page.wait_for_timeout(400)
+    r0.click()
+    pc.page.wait_for_timeout(500)
+    check(pc.page.locator('.conflict-card .choices button').count() == 3 and pc.page.locator('#panel .decide-pc').count() == 0,
+          'en el ordenador «Por revisar» sigue con sus tres botones')
+    pc.shot('127-pc-clientes-botones')
+    check(not pc.errors, 'sin errores en consola: ' + '; '.join(pc.errors))
+    pc.close()
+
+
 def scenario_map_filter(pw):
     print('Escenario: mapa, «Por revisar» en naranja y ojo para ocultar visitados')
     app = App(pw)
@@ -2019,9 +2285,9 @@ def scenario_list_letters(pw):
     app.page.wait_for_selector('.letter-head')
     app.page.wait_for_timeout(600)
     no_greeting(app)
-    check(app.page.locator('#panel .view-header h1').count() == 0, 'en el ordenador no se repite el título «Clientes»')
-    check(app.page.locator('#panel .view-header .btn', has_text='Tabla').count() == 1 and app.page.locator('#panel .btn', has_text='Nuevo').count() == 0,
-          'sigue «Tabla» y ya no está «Nuevo» (ahora es «Añadir», sobre el mapa)')
+    check(app.page.locator('#panel .view-header').count() == 0, 'en el ordenador no se repite el título «Clientes» (ni hay barra arriba)')
+    check(app.page.locator('.list-tools .list-meta .table-chip', has_text='Tabla').count() == 1 and app.page.locator('#panel .btn', has_text='Nuevo').count() == 0,
+          'sigue «Tabla» (en la línea de cuántos hay) y ya no está «Nuevo» (ahora es «Añadir», sobre el mapa)')
     mas = app.page.locator('.list-tools .search button[aria-label="Ajustes"]')
     check(mas.inner_text().strip() == '' and mas.get_attribute('title') == 'Ajustes', '«Ajustes» va solo con los tres puntos, a la derecha del buscador')
     svg = mas.locator('svg').bounding_box()
@@ -2490,6 +2756,7 @@ SCENARIOS = {
     'lista-letras': scenario_list_letters,
     'mapa-filtro': scenario_map_filter,
     'tabla': scenario_table,
+    'tabla-movil': scenario_table_phone,
     'extra': scenario_extra,
     'empty': scenario_empty,
     'import': scenario_import,

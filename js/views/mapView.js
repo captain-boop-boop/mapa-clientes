@@ -2,7 +2,7 @@
 import { avatarEl } from '../avatar.js';
 import { h, icon, clear, toast } from '../ui.js';
 import { state, activeClients, getClient, inRoute, addToRoute, removeFromRoute, setSetting } from '../store.js';
-import { navigate, goBack } from '../app.js';
+import { navigate, goBack, isWide } from '../app.js';
 import { mapIds } from '../selection.js';
 import * as mapMod from '../map.js';
 import { me } from '../map.js';
@@ -192,10 +192,10 @@ export default function mapView(ctx) {
     if (selectedId) renderSheet();
   }
 
-  if (tableIds) {
-    fabs.hidden = true;
-    overlay.append(fromTableBar(tableIds), sheetHolder);
-  } else overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
+  // Desde la tabla: la barra para volver arriba y, en el móvil, «Dónde estoy» y «Añadir» como en
+  // el mapa de siempre (en el ordenador «Añadir» ya está sobre el mapa, y no se usa la ubicación)
+  if (tableIds) overlay.append(...[fromTableBar(tableIds), isWide() ? null : fabs, sheetHolder].filter(Boolean));
+  else overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
   function fitAll() {
     const pts = activeClients().filter(hasLocation).map((c) => [c.lat, c.lng]);
     if (pts.length) { mapMod.fitPoints(pts, 50); fittedOnce = true; }

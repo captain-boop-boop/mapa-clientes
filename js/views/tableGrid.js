@@ -6,6 +6,9 @@ import { NOTES_APP, columnLetter } from '../excel.js';
 
 const SEL_W = 2.5;
 const OPEN_W = 2.5;
+// Pantalla estrecha (el móvil): el nombre, más estrecho, es lo único fijo a la izquierda (si no,
+// lo fijo ocuparía casi toda la pantalla y no se vería nada al desplazar a los lados)
+const NAME_NARROW = 10;
 const DEFAULT_W = { nombre: 15, direccion: 15, poblacion: 10, cp: 6.5, telefono: 10.5, telefono2: 10.5, email: 14, observaciones: 30, contacto: 11, codigo: 7 };
 
 // Ancho de cada columna: el de su Excel si lo tiene (en caracteres) o uno en el que quepa su
@@ -26,17 +29,18 @@ export const shownTitle = (col, i) => col.title || columnLetter(i);
 
 /**
  * m: { cols, rows, texts (Map id → textos por columna), widths, sort, filters, head ('all'|'some'|'none'),
- *      isOn(id) }
+ *      isOn(id), readOnly (sin menú «⋯» de columna), narrow (pantalla estrecha) }
  * on: { sort(col), filter(col, btn), menu(col, btn), toggleRow(id, on), toggleAll(on), open(id) }
  */
 export function buildTable(m, on) {
   const nameAt = m.cols.findIndex((c) => c.key === 'nombre');
-  const fixed = frozenLefts(m.widths, nameAt);
-  const total = SEL_W + OPEN_W + m.widths.reduce((a, b) => a + b, 0);
+  const widths = m.narrow ? m.widths.map((w, i) => (i === nameAt ? Math.min(w, NAME_NARROW) : w)) : m.widths;
+  const fixed = frozenLefts(widths, nameAt, !!m.narrow);
+  const total = SEL_W + OPEN_W + widths.reduce((a, b) => a + b, 0);
   const colgroup = h('colgroup',
     h('col', { style: { width: SEL_W + 'em' } }),
     h('col', { style: { width: OPEN_W + 'em' } }),
-    m.widths.map((w) => h('col', { style: { width: w + 'em' } })));
+    widths.map((w) => h('col', { style: { width: w + 'em' } })));
 
   const all = h('input', { type: 'checkbox', 'aria-label': 'Elegir todas las filas que se ven', checked: m.head === 'all' });
   all.indeterminate = m.head === 'some';
@@ -51,7 +55,7 @@ export function buildTable(m, on) {
       type: 'button', 'aria-label': `Filtrar «${title}»`, title: filtered ? 'Filtro puesto' : 'Filtrar', 'aria-haspopup': 'dialog', 'aria-expanded': 'false',
     }, icon('funnel'));
     filterBtn.addEventListener('click', () => on.filter(col, filterBtn));
-    const moreBtn = col.key === NOTES_APP ? null : h('button.th-more', {
+    const moreBtn = m.readOnly || col.key === NOTES_APP ? null : h('button.th-more', {
       type: 'button', 'aria-label': `Opciones de la columna «${title}»`, title: 'Opciones de la columna', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
     }, icon('ellipsis'));
     if (moreBtn) moreBtn.addEventListener('click', () => on.menu(col, moreBtn, title));
@@ -81,11 +85,12 @@ export function buildTable(m, on) {
 
 // Como «Inmovilizar paneles» de Excel: el nombre y las columnas a su izquierda (su numeración)
 // se quedan fijos al desplazar a los lados, si no ocupan demasiado. Map índice → left en em.
-function frozenLefts(widths, nameAt) {
+// onlyName: solo el nombre (pantalla estrecha).
+function frozenLefts(widths, nameAt, onlyName = false) {
   const out = new Map();
   if (nameAt < 0) return out;
   const before = widths.slice(0, nameAt).reduce((a, b) => a + b, 0);
-  const from = before <= 20 ? 0 : nameAt; // si las de antes no caben, solo el nombre
+  const from = !onlyName && before <= 20 ? 0 : nameAt; // si las de antes no caben, solo el nombre
   let left = SEL_W + OPEN_W;
   for (let i = from; i <= nameAt; i++) { out.set(i, Math.round(left * 100) / 100); left += widths[i]; }
   return out;

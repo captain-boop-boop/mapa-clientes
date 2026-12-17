@@ -128,6 +128,14 @@ td.up textarea.cell-editor { top: auto; bottom: -1px; }
 .hbar::-webkit-scrollbar-thumb { background: #b3a39a; border-radius: 8px; border: 3px solid #e0d5cd; }
 .hbar::-webkit-scrollbar-thumb:hover { background: var(--t-accent); }
 @supports not selector(::-webkit-scrollbar) { .hbar { visibility: hidden; } }
+/* La barra propia (móviles, donde la de verdad no se ve): alta para el dedo, dibujada fina */
+.hbar-track { display: none; }
+.tbl-bar.own-hbar .hbar { display: none; }
+.tbl-bar.own-hbar .hbar-track { display: block; flex: 1; min-width: 4rem; position: relative; height: 2.6rem; touch-action: none; cursor: pointer; }
+.hbar-track.none { visibility: hidden; }
+.hbar-track::before, .hbar-thumb { position: absolute; top: 50%; height: 12px; margin-top: -6px; border-radius: 7px; }
+.hbar-track::before { content: ''; left: 0; right: 0; background: #e0d5cd; }
+.hbar-thumb { left: 0; width: 40px; background: #b3a39a; }
 .zoom { flex: none; display: flex; align-items: center; gap: 0.4rem; }
 .zoom-btn {
   appearance: none; display: grid; place-items: center; padding: 0; cursor: pointer;
@@ -186,3 +194,38 @@ td.up textarea.cell-editor { top: auto; bottom: -1px; }
 .map-tabla-bar .txt b { display: block; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.01em; }
 .map-tabla-bar .txt span { color: var(--muted); font-size: 0.88rem; }
 .map-tabla-bar .btn { min-height: 2.9rem; white-space: nowrap; background: var(--coral); border-color: var(--coral); color: var(--on-accent); }
+/* En el móvil, a lo ancho como el buscador del mapa: el texto en dos líneas y el botón al lado */
+/* (si no cabe al lado, el botón baja a su propia línea) */
+@media (max-width: 899px) {
+  .map-tabla-bar { left: 0.75rem; right: 0.75rem; transform: none; max-width: none; flex-wrap: wrap; gap: 0.5rem 0.6rem; padding: 0.5rem 0.5rem 0.5rem 0.95rem; }
+  .map-tabla-bar > .ico { display: none; }
+  .map-tabla-bar .txt { flex: 1 1 8rem; min-width: 0; }
+  .map-tabla-bar .txt b { font-size: 1rem; }
+  .map-tabla-bar .btn { flex: 1 0 auto; justify-content: center; padding: 0 0.85rem; }
+}
+
+/* ---------- Tabla de solo mirar (el móvil, o el ordenador con la ventana estrecha) ----------
+   Ninguna celda se abre para escribir: el nombre abre la ficha. «Añadir» flota abajo a la
+   derecha, encima de la barra de abajo, y la tabla deja sitio al final para que no tape la
+   última fila. */
+.tbl-main { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.tbl-add { position: absolute; z-index: 8; right: calc(0.75rem + env(safe-area-inset-right, 0px)); bottom: 0.75rem; }
+.tbl-end { height: calc(var(--tap) + 1.5rem); }
+.table-view.read-only table.grid-table td[data-col] { cursor: default; }
+.table-view.read-only table.grid-table td.name { cursor: pointer; }
+.table-view.read-only table.grid-table td.sel { cursor: pointer; }
+@media (max-width: 899px) {
+  .tbl-tools { gap: 0.5rem; min-height: 0; padding: 0.55rem 0.75rem; }
+  .tbl-tools .search { flex: 1 1 100%; min-width: 0; }
+  /* Abajo: cuántos (en dos líneas si hace falta), la barra para ir a los lados y el zoom con − y +
+     (sin el deslizador, que no cabe). Medidas fijas para que quepa también con la letra muy grande */
+  .tbl-bar { gap: 8px; padding: 0.3rem 10px; min-height: 3.2rem; }
+  .tbl-count { flex: 0 1 auto; min-width: 0; line-height: 1.2; }
+  .tbl-bar.own-hbar .hbar-track { min-width: 48px; }
+  .zoom input[type='range'] { display: none; }
+  .zoom-btn { width: max(44px, 2.2rem); height: max(44px, 2.2rem); }
+  .zoom-val { min-width: 0; }
+  /* Con el dedo: el embudo y la casilla, algo más grandes */
+  .th-filter { width: 2.2em; height: 2.2em; }
+  .sel input { width: 1.4em; height: 1.4em; }
+}

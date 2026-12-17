@@ -69,8 +69,10 @@ function parseHash() {
   return { path, params };
 }
 
-// Pestaña de abajo (móvil) que se enciende en cada pantalla; null, ninguna
-function tabFor(path) {
+// Pestaña de abajo (móvil) que se enciende en cada pantalla; null, ninguna. «Ver en el mapa»
+// desde la tabla sigue en Clientes (se vuelve a la tabla con su barra de arriba).
+function tabFor(path, params = {}) {
+  if (path === 'mapa' && params.tabla) return 'clientes';
   if (path.startsWith('cliente') || path === 'clientes' || path === 'sin-ubicar' || path === 'revisar' || path === 'tabla') return 'clientes';
   if (path === '' || path === 'mapa' || path.startsWith('ruta')) return 'mapa';
   return null;
@@ -107,7 +109,7 @@ function updateChrome(path) {
   const off = !isWide() && (isEditing(path) || (path === 'ruta' && state.route.started && state.route.stops.length > 0));
   document.documentElement.dataset.tabs = off ? 'off' : 'on';
   setMapControlsEditing(isEditing(path));
-  renderTabs(tabFor(path));
+  renderTabs(tabFor(path, parseHash().params));
 }
 
 function setLayout(layout) {

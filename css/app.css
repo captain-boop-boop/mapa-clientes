@@ -874,6 +874,9 @@ a { color: var(--peach); }
 .conflict-card .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
 .conflict-card .choices .later { grid-column: 1 / -1; color: var(--muted); }
 .conflict-card.done { gap: 0.55rem; box-shadow: var(--highlight), inset 4px 0 0 var(--green); }
+/* Móvil, «Por revisar»: se mira, se decide en el ordenador */
+.decide-pc { display: flex; align-items: center; gap: 0.6rem; margin: 0.4rem 0 0; padding: 0.75rem 0.95rem; border-radius: var(--radius); background: var(--surface); font-weight: 700; }
+.decide-pc .ico { width: 1.5rem; height: 1.5rem; color: var(--peach); }
 .conflict-card.done.later { box-shadow: var(--highlight), inset 4px 0 0 var(--faint); }
 .conflict-card .result { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0; word-break: break-word; }
 .conflict-card .result .ico { color: var(--green-ink); flex: none; margin-top: 0.1rem; }
@@ -1115,6 +1118,15 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 .client-list.with-alpha > li { margin-left: var(--alpha-w); }
 .client-list.with-alpha .client-row { padding-left: 0.6rem; }
 .client-list.with-alpha .letter-head { padding-left: calc(0.6rem + 46px + 0.85rem); }
+
+/* Clientes: lo de arriba nunca más ancho que la pantalla (con la letra muy grande, la caja del
+   buscador pedía más sitio y empujaba los tres puntos y «Tabla» fuera) */
+.list-tools { grid-template-columns: minmax(0, 1fr); }
+/* La línea de cuántos hay, con «Tabla» a la derecha (igual en los dos formatos) */
+.list-meta { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: -0.15rem; }
+.list-meta .hint { min-width: 0; font-variant-numeric: tabular-nums; }
+.chip.table-chip { min-height: 2.45rem; padding: 0 0.9rem 0 0.75rem; }
+.chip.table-chip .ico { width: 1.25rem; height: 1.25rem; color: var(--peach); }
 
 /* «Por revisar» y «Sin ubicar» con 0: a la vista, pero tranquilos */
 .chip.zero, .chip.alert.zero, .chip.review.zero { background: var(--surface); color: var(--muted); box-shadow: var(--highlight); border-color: transparent; }

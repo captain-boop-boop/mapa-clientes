@@ -49,7 +49,7 @@ Recomendado en el móvil: **Ajustes → Mi casa** (para empezar o acabar rutas e
 
 ## La tabla del ordenador (sustituye al Excel de tu padre)
 
-En el ordenador, **Clientes → Tabla** es su Excel hecho app. Tiene las mismas columnas, en el mismo orden y con los mismos títulos. La app se adapta a su Excel y nunca le cambia un dato por su cuenta.
+En el ordenador, **Clientes → Tabla** (el botón está a la derecha de «N clientes», debajo del buscador) es su Excel hecho app. Tiene las mismas columnas, en el mismo orden y con los mismos títulos. La app se adapta a su Excel y nunca le cambia un dato por su cuenta.
 
 - **Escribir**: se hace clic en una celda y se escribe, como en el Excel. Se guarda solo. El nombre no puede quedar vacío: si se borra, avisa y no lo guarda. Cualquier otra celda sí se puede dejar vacía.
 - **Filtros y orden**: cada columna tiene su filtro y se puede ordenar. También hay buscador arriba.
@@ -60,11 +60,13 @@ En el ordenador, **Clientes → Tabla** es su Excel hecho app. Tiene las mismas 
 - **Descargar Excel**: baja un Excel con lo que hay en la tabla ahora mismo. Las visitas no salen en el Excel.
 - **Cargar un Excel**: sube un Excel, también uno antiguo. Solo entra lo que ese Excel ha cambiado desde la última vez; lo que se haya cambiado en la app se queda. Nunca se borra ningún cliente al subir.
 
+**En el móvil** (y en el ordenador con la ventana estrecha) la tabla está en el mismo sitio, pero **solo para mirar**: se puede buscar, filtrar, ordenar, marcar filas y «Ver en el mapa». No se escribe en las celdas, no hay menú de columna, ni borrar, ni cargar o descargar el Excel. Al tocar el nombre se abre la ficha; ahí, «Editar contacto» cambia los datos. Para añadir, el botón «Añadir». La barra de abajo tiene el zoom con − y + y una barra propia para ir a los lados (la normal del móvil no se ve).
+
 ### Datos distintos en el Excel y en la app: «Nuevo / Antiguo»
 
 Si un mismo dato se ha cambiado en el Excel y también en la app, al terminar de subir sale una tarjeta por cada dato con **Nuevo** (lo del Excel) y **Antiguo** (lo de la app, con cuándo se cambió). Hay tres botones: **Con el nuevo**, **Con el antiguo** y **Decidir más tarde**.
 
-Lo que se deja para más tarde espera en **Clientes → Por revisar** (también está en **Ajustes**). Cuando se quiera, se entra y se elige con calma. Mientras tanto, en el mapa esos clientes salen en naranja con un «!».
+Lo que se deja para más tarde espera en **Clientes → Por revisar** (también está en **Ajustes**). Cuando se quiera, se entra y se elige con calma. Mientras tanto, en el mapa esos clientes salen en naranja con un «!». «Por revisar (N)» y «Sin ubicar (N)» salen siempre en Clientes, también con 0 (más apagados) y también en el móvil. En el móvil «Por revisar» enseña las mismas tarjetas sin botones, con la línea «Esto se decide en el ordenador.»
 
 ### Si una subida falla
 

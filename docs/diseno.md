@@ -17,7 +17,7 @@ Tiene que poder:
 ## Decisiones tomadas con Samuel
 
 - **Los datos viven en los aparatos.** Al principio, nada de nube; después Samuel eligió **sincronización automática y cifrada**: el archivo en GitHub no se puede leer sin la clave de los aparatos.
-- **Ordenador + móvil**, con funciones distintas: el ordenador carga el Excel, ve la tabla definitiva, decide los cambios aplazados y no llama ni pide ubicación; el móvil ve el mapa, pide ubicación, llama preguntando antes y solo cambia clientes con «Añadir» o con «Editar contacto».
+- **Ordenador + móvil**, con funciones distintas: el ordenador carga el Excel, escribe en la tabla definitiva, decide los cambios aplazados y no llama ni pide ubicación; el móvil ve el mapa, pide ubicación, llama preguntando antes y solo cambia clientes con «Añadir» o con «Editar contacto» (la tabla y «Por revisar» también se ven en el móvil, pero solo para mirar).
 - **Google Maps para conducir**, pero la ruta se ve y se decide dentro de la app. La ruta se usará poco; lo importante es moverse por el mapa y ver lo lejos que están los clientes.
 - **Reimportar el Excel** detectando nuevos, cambiados y desaparecidos, con «Usar lo del Excel / Quedarme con lo mío / Decidir más tarde» y una sección «Por revisar».
 - **«¿Seguro?»** antes de llamar, borrar o tomar decisiones.
