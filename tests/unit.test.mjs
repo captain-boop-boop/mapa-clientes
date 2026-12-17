@@ -260,7 +260,7 @@ test('enlaces de Google Maps', () => {
 });
 
 test('Excel definitivo: mismas columnas y orden que el Excel del padre, y lo de la app al final', async () => {
-  const { sheetColumns, buildSheetRows } = await import('../js/excel.js');
+  const { visibleSheet, buildSheetRows } = await import('../js/excel.js');
   const aoa = [
     ['Zona', 'Cliente', 'Teléfono', 'Dirección', 'Población', 'Comercial'],
     ['Sur', 'Bar Pepe', '916000000', 'Calle Mayor 3', 'Getafe', 'Juan'],
@@ -270,10 +270,9 @@ test('Excel definitivo: mismas columnas y orden que el Excel del padre, y lo de 
   const recs = buildRecords(sheets[0], a, a.mapping);
   const clients = applyImport({}, diffImport({}, recs)).clients;
   const list = Object.values(clients);
-  const layout = { headers: a.headers, mapping: a.mapping };
-  const cols = sheetColumns(list, layout).map((c) => c.label);
-  assert.deepEqual(cols, ['Zona', 'Cliente', 'Teléfono', 'Dirección', 'Población', 'Comercial']);
   const hoja = sheetFromImport(a.headers, a.mapping, 0, [], '2026-01-01T00:00:00Z');
+  const cols = visibleSheet(list, hoja).cols.map((c) => c.title);
+  assert.deepEqual(cols, ['Zona', 'Cliente', 'Teléfono', 'Dirección', 'Población', 'Comercial']);
   const { headers, rows } = buildSheetRows(list, hoja);
   assert.deepEqual(headers.slice(-3), ['Latitud', 'Longitud', 'ID de la app']);
   assert.deepEqual(rows[0].slice(0, 6), ['Sur', 'Bar Pepe', '916000000', 'Calle Mayor 3', 'Getafe', 'Juan']);
@@ -1692,4 +1691,192 @@ test('T4b revisión: deshacer la posición del Excel la devuelve a la de antes y
   assert.deepEqual(x.revisar.coords, { lat: 40.3, lng: -3.7 });
   assert.equal(x.telefono, '600000002'); // el teléfono sigue decidido
   assert.deepEqual(reviewItems(x), []);
+});
+
+// ---------- La tabla del ordenador (Tarea 5) ----------
+import { filterOptions, sortByText, passesFilters, matchesSearch, searchTerms, valueKey, EMPTY_LABEL } from '../js/tableData.js';
+import { selection, headState, showOnMap, mapIds, leaveMap } from '../js/selection.js';
+import { visibleSheet } from '../js/excel.js';
+import { cellText } from '../js/tableData.js';
+
+test('tabla: lo que enseña cada celda (notas del móvil detrás de su texto, sin fecha)', () => {
+  const hoja = sheetFromImport(['Cliente', 'Zona', 'Notas largas'], { nombre: 0, observaciones: 2 }, 0, [], 'x');
+  const c = { ...newClient({ nombre: 'Bar', observaciones: 'Abre tarde' }), extra: { Zona: 'Sur' },
+    notas: [{ id: 'n', fecha: '2026-01-01', texto: 'Quiere catálogo' }, { id: 'b', fecha: '2026-01-02', texto: 'Borrada', borrada: '2026-01-03' }] };
+  const notesCol = notesColumn(hoja);
+  assert.deepEqual(hoja.cols.map((col) => cellText(c, col, notesCol)), ['Bar', 'Sur', 'Abre tarde. Quiere catálogo']);
+  assert.equal(cellText(c, { id: 'notas-app', title: 'Notas', key: 'notas-app' }, null), 'Quiere catálogo');
+  assert.equal(cellText({ ...c, extra: {} }, hoja.cols[1], notesCol), '');
+});
+
+test('tabla: valores del filtro como el autofiltro de Excel, con «(Vacías)» al final', () => {
+  const opts = filterOptions(['Getafe', 'GETAFE', ' Getafe ', 'Leganés', 'Ávila', 'Ñoño', 'Nava', '', '  ', 'Zamora', '10', '2']);
+  assert.deepEqual(opts.map((o) => o.label), ['2', '10', 'Ávila', 'Getafe', 'Leganés', 'Nava', 'Ñoño', 'Zamora', EMPTY_LABEL]);
+  assert.equal(EMPTY_LABEL, '(Vacías)');
+  const g = opts.find((o) => o.label === 'Getafe');
+  assert.equal(g.count, 3); // mayúsculas y espacios de más cuentan como el mismo valor
+  assert.equal(g.key, valueKey('GETAFE'));
+  assert.equal(opts[opts.length - 1].count, 2);
+  assert.equal(opts[opts.length - 1].key, '');
+  assert.deepEqual(filterOptions(['a', 'b']).map((o) => o.label), ['a', 'b']); // sin vacías, sin «(Vacías)»
+});
+
+test('tabla: ordenar en español (Á con la A, Ñ tras la N, 2 antes que 10) y las vacías siempre al final', () => {
+  const rows = ['Óptica', '', 'Bar', 'Ñandú', 'Nube', 'ávila', 'Zapatería', '10', '2'].map((t, i) => ({ t, i }));
+  const asc = sortByText(rows, (r) => r.t, 1).map((r) => r.t);
+  assert.deepEqual(asc, ['2', '10', 'ávila', 'Bar', 'Nube', 'Ñandú', 'Óptica', 'Zapatería', '']);
+  const desc = sortByText(rows, (r) => r.t, -1).map((r) => r.t);
+  assert.deepEqual(desc, ['Zapatería', 'Óptica', 'Ñandú', 'Nube', 'Bar', 'ávila', '10', '2', '']);
+  // Iguales: se quedan en el orden en que estaban
+  const same = sortByText([{ t: 'a', i: 1 }, { t: 'A', i: 2 }, { t: 'á', i: 3 }], (r) => r.t, 1).map((r) => r.i);
+  assert.deepEqual(same, [1, 2, 3]);
+});
+
+test('tabla: filtros por columna y búsqueda sin tildes', () => {
+  const row = { pob: 'GETAFE', tel: '' };
+  const textOf = (col) => row[col];
+  assert.equal(passesFilters(textOf, {}), true);
+  assert.equal(passesFilters(textOf, { pob: new Set(['leganés']) }), true);
+  assert.equal(passesFilters(textOf, { pob: new Set(['getafe']) }), false);
+  assert.equal(passesFilters(textOf, { tel: new Set(['']) }), false); // «(Vacías)» desmarcada
+  assert.equal(passesFilters(textOf, { pob: new Set(['getafe']) }, 'pob'), true); // sin contar su propio filtro
+  assert.equal(matchesSearch(['Óptica Ávila', 'Alcalá'], searchTerms('optica alcala')), true);
+  assert.equal(matchesSearch(['Óptica Ávila', 'Alcalá'], searchTerms('optica getafe')), false);
+  assert.equal(matchesSearch(['x'], searchTerms('  ')), true);
+});
+
+test('tabla: selección de filas compartida con el mapa', () => {
+  selection.clear();
+  selection.set('a', true);
+  selection.setMany(['b', 'c'], true);
+  selection.set('c', false);
+  assert.deepEqual(selection.ids().sort(), ['a', 'b']);
+  assert.equal(selection.size(), 2);
+  assert.equal(headState(['a', 'b']), 'all');
+  assert.equal(headState(['a', 'b', 'x']), 'some');
+  assert.equal(headState(['x']), 'none');
+  assert.equal(headState([]), 'none');
+  selection.keepOnly((id) => id !== 'b'); // borrado o en la papelera
+  assert.deepEqual(selection.ids(), ['a']);
+  showOnMap(['a', 'z']);
+  assert.deepEqual(mapIds(), ['a', 'z']);
+  leaveMap();
+  assert.equal(mapIds(), null);
+  assert.deepEqual(selection.ids(), ['a']); // salir del mapa no toca la selección
+  showOnMap([]);
+  assert.equal(mapIds(), null);
+  selection.clear();
+  assert.equal(selection.size(), 0);
+});
+
+test('hoja: añadir y quitar columnas mantiene los anchos de cada columna en su sitio', () => {
+  const h0 = sheetFromImport(['A', 'B', 'C'], {}, 0, [{ wch: 5 }, { wch: 20 }, { wch: 40 }], '2026-01-01T00:00:00.000Z');
+  const { hoja: h1 } = addColumn(h0, 'Zona', 'A', '2026-01-02T00:00:00.000Z');
+  assert.deepEqual(h1.cols.map((c) => c.title), ['A', 'Zona', 'B', 'C']);
+  assert.deepEqual(h1.widths, [{ wch: 5 }, null, { wch: 20 }, { wch: 40 }]);
+  const h2 = removeColumn(h1, 'B', '2026-01-03T00:00:00.000Z');
+  assert.deepEqual(h2.widths, [{ wch: 5 }, null, { wch: 40 }]);
+  const { hoja: h3 } = addColumn(sheetFromImport(['A'], {}, 0, [], 'x'), 'Fin', null, 'y');
+  assert.deepEqual(h3.widths, []); // sin anchos guardados, nada que mover
+});
+
+test('tabla: la hoja que se ve (la de siempre si no hay, y «Notas» si su Excel no tiene columna de notas)', () => {
+  const c = { ...newClient({ nombre: 'Bar' }), notas: [{ id: 'n', fecha: '2026-01-01', texto: 'Hola' }] };
+  const def = visibleSheet([c], null);
+  assert.ok(def.cols.some((col) => col.key === 'nombre'));
+  assert.ok(def.cols.some((col) => col.key === 'observaciones'));
+  const sinNotas = sheetFromImport(['Cliente'], { nombre: 0 }, 0, [], 'x');
+  assert.deepEqual(visibleSheet([c], sinNotas).cols.map((col) => col.key), ['nombre', 'notas-app']);
+  assert.deepEqual(visibleSheet([{ ...c, notas: [] }], sinNotas).cols.map((col) => col.key), ['nombre']);
+  assert.equal(visibleSheet([c], sinNotas).cols.length, 2);
+  assert.equal(sinNotas.cols.length, 1); // no toca la guardada
+});
+
+test('tabla (store): escribir en una celda', async () => {
+  const store = await storeForTests();
+  const hoja = sheetFromImport(['Cliente', 'Tel', 'Zona', 'Notas largas'], { nombre: 0, telefono: 1, observaciones: 3 }, 0, [], '2026-01-01T00:00:00.000Z');
+  store.state.hoja = hoja;
+  const c = { ...newClient({ nombre: 'Bar Luis', telefono: '600', observaciones: 'Abre tarde.' }, '2026-01-01T00:00:00.000Z'),
+    notas: [{ id: 'n1', fecha: '2026-01-02T00:00:00.000Z', texto: 'Quiere catálogo' }, { id: 'n2', fecha: '2026-01-03T00:00:00.000Z', texto: 'Paga a 30 días' }] };
+  store.state.clients = { [c.id]: c };
+  const col = (t) => hoja.cols.find((x) => x.title === t);
+  // Nombre vacío: no se guarda
+  assert.deepEqual(store.setCell(c.id, col('Cliente'), '   '), { ok: false, motivo: 'nombre' });
+  assert.equal(store.state.clients[c.id].nombre, 'Bar Luis');
+  // Otra columna: se guarda tal cual y con su fecha
+  assert.deepEqual(store.setCell(c.id, col('Tel'), '916 00 00 00 y 600'), { ok: true });
+  assert.equal(store.state.clients[c.id].telefono, '916 00 00 00 y 600');
+  assert.ok(store.state.clients[c.id].mod.telefono > '2026-01-01T00:00:00.000Z');
+  // Columna propia
+  store.setCell(c.id, col('Zona'), 'Sur');
+  assert.equal(store.state.clients[c.id].extra.Zona, 'Sur');
+  assert.ok(store.state.clients[c.id].mod['extra:Zona']);
+  // Vaciar otra celda la deja vacía
+  store.setCell(c.id, col('Zona'), '');
+  assert.equal(store.state.clients[c.id].extra.Zona || '', '');
+  // Celda de notas: su texto y detrás las notas del móvil; lo que ya no es nota pasa a su texto
+  const notas = col('Notas largas');
+  const before = JSON.stringify(store.state.clients[c.id]);
+  assert.equal(joinNotes(c.observaciones, c.notas), 'Abre tarde. Quiere catálogo. Paga a 30 días');
+  assert.deepEqual(store.setCell(c.id, notas, 'Abre tarde. Quiere catálogo. Paga a 30 días'), { ok: true });
+  assert.equal(JSON.stringify(store.state.clients[c.id]), before, 'sin cambios no se toca nada');
+  // Escribir delante de las notas: las dos siguen siendo notas
+  store.setCell(c.id, notas, 'Abre tarde. Cierra en agosto. Quiere catálogo. Paga a 30 días');
+  let x = store.state.clients[c.id];
+  assert.equal(x.observaciones, 'Abre tarde. Cierra en agosto');
+  assert.deepEqual(x.notas.filter((n) => !n.borrada).map((n) => n.id), ['n1', 'n2']);
+  // Cambiar una nota: pasa a ser su texto (sin duplicarse) y lo que se ve es lo escrito
+  store.setCell(c.id, notas, 'Abre tarde. Quiere catálogo grande. Paga a 30 días');
+  x = store.state.clients[c.id];
+  assert.equal(x.observaciones, 'Abre tarde. Quiere catálogo grande');
+  assert.deepEqual(x.notas.filter((n) => !n.borrada).map((n) => n.id), ['n2']);
+  assert.equal(joinNotes(x.observaciones, x.notas), 'Abre tarde. Quiere catálogo grande. Paga a 30 días');
+  // Su texto con punto final se conserva tal cual (prevBase)
+  store.setCell(c.id, notas, 'Nuevo texto.');
+  x = store.state.clients[c.id];
+  assert.equal(x.observaciones, 'Nuevo texto.');
+  assert.deepEqual(x.notas.filter((n) => !n.borrada).map((n) => n.id), []);
+  assert.deepEqual(store.setCell('no-existe', notas, 'x'), { ok: false });
+});
+
+test('tabla (store): columnas nuevas, renombrar y quitar (con lo escrito en ellas)', async () => {
+  const store = await storeForTests();
+  const a = newClient({ nombre: 'Bar' }, '2026-01-01T00:00:00.000Z');
+  const b = newClient({ nombre: 'Taller' }, '2026-01-01T00:00:00.000Z');
+  store.state.clients = { [a.id]: a, [b.id]: b };
+  store.state.hoja = null;
+  // Sin hoja (nunca se cargó un Excel): se monta con las columnas de siempre
+  const zona = store.addSheetColumn('Zona', 'poblacion');
+  const titles = store.state.hoja.cols.map((c) => c.title);
+  assert.equal(titles[titles.indexOf('Población') + 1], 'Zona');
+  assert.ok(store.state.hoja.mod);
+  const mod1 = store.state.hoja.mod;
+  store.setCell(a.id, zona, 'Sur');
+  store.renameSheetColumn(zona.id, 'Área');
+  const col = store.state.hoja.cols.find((c) => c.id === zona.id);
+  assert.equal(col.title, 'Área');
+  assert.equal(col.key, zona.key);
+  assert.ok(store.state.hoja.mod >= mod1);
+  assert.equal(store.state.clients[a.id].extra[zona.id], 'Sur');
+  // Quitarla: fuera de la hoja y fuera de cada cliente, con fecha para que se sincronice
+  store.removeSheetColumn(zona.id);
+  assert.ok(!store.state.hoja.cols.some((c) => c.id === zona.id));
+  assert.equal(zona.id in store.state.clients[a.id].extra, false);
+  assert.ok(store.state.clients[a.id].mod['extra:' + zona.id]);
+  assert.equal(store.state.clients[b.id].mod, undefined); // el que no tenía nada no cambia
+  // Quitar una columna de un dato (teléfono) no borra el dato: sigue en la ficha
+  store.setCell(a.id, store.state.hoja.cols.find((c) => c.key === 'telefono'), '600');
+  store.removeSheetColumn(store.state.hoja.cols.find((c) => c.key === 'telefono').id);
+  assert.equal(store.state.clients[a.id].telefono, '600');
+});
+
+test('tabla (store): añadir un cliente vacío', async () => {
+  const store = await storeForTests();
+  store.state.clients = {};
+  const id = store.addEmptyClient();
+  const c = store.state.clients[id];
+  assert.equal(c.nombre, 'Cliente nuevo');
+  assert.equal(c.origen, 'manual');
+  assert.equal(c.geo, 'fallo'); // sin dirección todavía: no se busca en el mapa
+  assert.ok(!c.borrado);
 });

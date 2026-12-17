@@ -171,8 +171,10 @@ export default function clientView(ctx) {
     // Notas (en el móvil solo se ven; se escriben en Editar contacto)
     body.append(notesSection(c.id, { editable: pc, hintEmpty: pc ? '' : 'Sin notas. Para escribir una, pulsa «Editar contacto».' }));
 
-    // Datos
-    const extra = Object.entries(c.extra || {});
+    // Datos (las columnas propias, con su título de la tabla)
+    const titles = Object.fromEntries(((store.state.hoja && store.state.hoja.cols) || [])
+      .filter((col) => col.key.startsWith('extra:') && col.title).map((col) => [col.key.slice('extra:'.length), col.title]));
+    const extra = Object.entries(c.extra || {}).filter(([, v]) => String(v ?? '').trim()).map(([k, v]) => [titles[k] || k, v]);
     body.append(h('section',
       h('h2.section-title', 'Datos'),
       h('div.info',

@@ -1,66 +1,288 @@
-// Tabla de clientes: el "Excel definitivo" con el formato del Excel del padre.
-// Solo para mirar (no se edita aquí): para cambiar algo se abre la ficha.
-import { h, icon, clear } from '../ui.js';
-import { state, activeClients } from '../store.js';
+// La tabla del ordenador: su Excel dentro de la app. Sus columnas con sus títulos y en su orden,
+// se escribe en las celdas, filtro por columna, ordenar, columnas nuevas, filas nuevas y varias
+// filas a la vez (borrarlas o verlas en el mapa). En el móvil no hay tabla.
+import { h, icon, toast, confirmDialog } from '../ui.js';
+import * as store from '../store.js';
+import { state, activeClients, getClient } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
-import { norm, byName } from '../model.js';
-import { sheetColumns, APP_COLUMNS } from '../excel.js';
+import { visibleSheet, sheetOrder, NOTES_APP } from '../excel.js';
+import { notesColumn } from '../sheet.js';
+import { cellText, filterOptions, passesFilters, matchesSearch, searchTerms, sortByText } from '../tableData.js';
+import { selection, headState, showOnMap } from '../selection.js';
+import { runGeocoding } from '../geoqueue.js';
 import { header } from './common.js';
 import { exportExcel } from './moreView.js';
+import { buildTable, columnWidths, fillCell } from './tableGrid.js';
+import { cellEditor } from './tableCells.js';
+import { tableBar } from './tableBar.js';
+import { openFilter } from './tableFilter.js';
+import { openColumnMenu } from './tableColumns.js';
+import { closePopover, popoverOpen } from './tablePopover.js';
 
-let lastSort = null;
+// Se recuerda al ir a la ficha y volver: orden, filtros, búsqueda y por dónde iba
+const memo = { sort: null, filters: {}, query: '', scroll: null };
+
+function phoneOnly() {
+  return {
+    el: h('div.view',
+      header('Tabla de clientes', { backTo: '#/mas' }),
+      h('div.view-body', h('div.empty',
+        icon('laptop'),
+        h('h2', 'La tabla está en el ordenador'),
+        h('p', 'En el móvil cada cliente se ve en su ficha. Para escribir en la tabla, ábrela en el ordenador.'),
+        h('button.btn.btn-primary.btn-block', { type: 'button', onclick: () => navigate('#/clientes') }, icon('users'), 'Ver los clientes')))),
+    layout: 'panel',
+  };
+}
 
 export default function tableView(ctx) {
-  const el = h('div.view.table-view');
-  const input = h('input', { type: 'search', placeholder: 'Buscar en la tabla', 'aria-label': 'Buscar en la tabla', autocomplete: 'off' });
-  const info = h('div.hint');
-  const wrap = h('div.sheet-wrap');
-  let sort = lastSort || { key: null, dir: 1 };
-  const layout = () => (state.meta.importHeaders && state.meta.importMapping ? { headers: state.meta.importHeaders, mapping: state.meta.importMapping } : null);
+  if (!isDesktop()) return phoneOnly();
 
-  function render() {
-    const clients = activeClients().sort(byName);
-    const cols = [...sheetColumns(clients, layout()), ...APP_COLUMNS.filter((c) => c.key === 'notas' || c.key === 'visita')];
-    const terms = norm(input.value).split(' ').filter(Boolean);
-    let list = clients;
-    if (terms.length) {
-      list = list.filter((c) => {
-        const hay = norm(cols.map((col) => String(col.get(c))).join(' '));
-        return terms.every((t) => hay.includes(t));
-      });
-    }
-    if (sort.key) {
-      const col = cols.find((c) => c.key === sort.key);
-      if (col) list = list.slice().sort((a, b) => String(col.get(a)).localeCompare(String(col.get(b)), 'es', { numeric: true, sensitivity: 'base' }) * sort.dir);
-    }
-    info.textContent = `${list.length} ${list.length === 1 ? 'cliente' : 'clientes'}${layout() ? ', con las columnas de tu Excel' : ''}. Toca una fila para abrir la ficha.`;
-    clear(wrap);
-    const thead = h('thead', h('tr', cols.map((col) => {
-      const on = sort.key === col.key;
-      return h('th', { scope: 'col', class: col.key === 'nombre' ? 'name' : null, 'aria-sort': on ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none' },
-        h('button', {
-          type: 'button',
-          onclick: () => { sort = on ? { key: col.key, dir: -sort.dir } : { key: col.key, dir: 1 }; lastSort = sort; render(); },
-        }, col.label, on ? h('span.arrow', sort.dir > 0 ? ' ▲' : ' ▼') : null));
-    })));
-    const tbody = h('tbody', list.map((c) => h('tr', {
-      tabindex: 0,
-      onclick: () => navigate('#/cliente/' + c.id),
-      onkeydown: (e) => { if (e.key === 'Enter') navigate('#/cliente/' + c.id); },
-    }, cols.map((col) => h('td', { class: col.key === 'notas' ? 'wide' : col.key === 'nombre' ? 'name' : null }, String(col.get(c)))))));
-    wrap.append(h('table.grid-table', thead, tbody));
+  const search = h('input', { type: 'search', placeholder: 'Buscar en la tabla', 'aria-label': 'Buscar en la tabla', autocomplete: 'off', value: memo.query });
+  const selBox = h('div.tbl-sel');
+  const scroller = h('div.tbl-scroll');
+  const bar = tableBar(scroller);
+  const pinned = []; // clientes añadidos ahora: arriba del todo mientras se rellenan
+  let model = null;
+  let quiet = false; // cambios hechos desde la propia tabla (la celda ya se ha puesto al día)
+  let dirty = false;
+  let later = null;
+
+  // ----- Datos de lo que se ve -----
+  function compute() {
+    const clients = activeClients();
+    const hoja = visibleSheet(clients, state.hoja);
+    const cols = hoja.cols;
+    const notesCol = notesColumn(hoja);
+    const byId = Object.fromEntries(cols.map((c, i) => [c.id, i]));
+    for (const id of Object.keys(memo.filters)) if (!(id in byId)) delete memo.filters[id];
+    if (memo.sort && !(memo.sort.colId in byId)) memo.sort = null;
+    const texts = new Map(clients.map((c) => [c.id, cols.map((col) => cellText(c, col, notesCol))]));
+    const textOf = (c) => (colId) => texts.get(c.id)[byId[colId]];
+    const terms = searchTerms(memo.query);
+    const top = new Set(pinned);
+    let rows = sheetOrder(clients, state.hoja).filter((c) => !top.has(c.id)
+      && passesFilters(textOf(c), memo.filters) && matchesSearch(texts.get(c.id), terms));
+    if (memo.sort) rows = sortByText(rows, (c) => textOf(c)(memo.sort.colId), memo.sort.dir);
+    const fresh = pinned.map((id) => getClient(id)).filter((c) => c && !c.borrado);
+    selection.keepOnly((id) => !!texts.get(id));
+    return { hoja, cols, notesCol, byId, texts, clients, rows: [...fresh, ...rows], textOf };
   }
 
-  input.addEventListener('input', render);
-  el.append(
+  // ----- Dibujar -----
+  function render() {
+    clearTimeout(later);
+    dirty = false;
+    closePopover();
+    const keep = { top: scroller.scrollTop, left: scroller.scrollLeft };
+    model = compute();
+    const table = buildTable({
+      cols: model.cols,
+      rows: model.rows,
+      texts: model.texts,
+      widths: columnWidths(model.cols, model.hoja),
+      sort: memo.sort,
+      filters: memo.filters,
+      head: headState(model.rows.map((c) => c.id)),
+      isOn: (id) => selection.has(id),
+    }, handlers);
+    scroller.replaceChildren(table);
+    scroller.scrollTop = keep.top;
+    scroller.scrollLeft = keep.left;
+    bar.watch(table);
+    bar.setCount(model.rows.length, model.clients.length);
+    renderSelection();
+  }
+
+  function renderSelection() {
+    const n = selection.size();
+    selBox.replaceChildren(...(!n ? [] : [
+      h('span.sel-count', n === 1 ? '1 seleccionado' : `${n} seleccionados`),
+      h('button.btn.btn-small', { type: 'button', onclick: seeOnMap }, icon('map'), 'Ver en el mapa'),
+      h('button.btn.btn-small.btn-danger', { type: 'button', onclick: removeSelected }, icon('trash-2'), `Borrar ${n}`),
+      h('button.btn.btn-small.btn-ghost', { type: 'button', onclick: () => { selection.clear(); syncChecks(); } }, icon('x'), 'Quitar la selección'),
+    ]));
+  }
+
+  // Casillas al día sin volver a dibujar la tabla
+  function syncChecks() {
+    for (const tr of scroller.querySelectorAll('tbody tr')) {
+      const on = selection.has(tr.dataset.id);
+      tr.classList.toggle('on', on);
+      tr.querySelector('td.sel input').checked = on;
+    }
+    const all = scroller.querySelector('thead th.sel input');
+    const st = headState(model.rows.map((c) => c.id));
+    if (all) { all.checked = st === 'all'; all.indeterminate = st === 'some'; }
+    renderSelection();
+  }
+
+  // Cambios que llegan de fuera (el móvil, otra ventana, columnas): si se está escribiendo en una
+  // celda o eligiendo en un filtro, se dibuja al terminar, un poco después (por si se acaba de
+  // pulsar otra celda)
+  function refreshSoon() {
+    if (cells.editing() || popoverOpen()) { dirty = true; return; }
+    render();
+  }
+  const whenClosed = () => { if (dirty) refreshAfterEditing(); };
+  function refreshAfterEditing() {
+    clearTimeout(later);
+    later = setTimeout(() => { if (!cells.editing() && !popoverOpen()) render(); else dirty = true; }, 250);
+  }
+
+  // Cambia algo desde la tabla sin volver a dibujarla entera
+  function quietly(fn) {
+    quiet = true;
+    try { return fn(); } finally { quiet = false; }
+  }
+
+  // ----- Celdas -----
+  const colOf = (td) => model.cols[model.byId[td.dataset.col]];
+  const cells = cellEditor({
+    root: scroller,
+    textOf: (td) => td.dataset.text || '',
+    multiline: (td) => colOf(td).key === 'observaciones',
+    save: (td, value) => {
+      const id = td.closest('tr').dataset.id;
+      const col = colOf(td);
+      const res = quietly(() => store.setCell(id, col, value));
+      const c = getClient(id);
+      if (!res.ok && res.motivo === 'nombre') toast(`El nombre no puede quedar vacío. Se queda «${c.nombre}».`);
+      if (c) {
+        const t = cellText(c, col, model.notesCol);
+        model.texts.get(id)[model.byId[col.id]] = t;
+        fillCell(td, t);
+        if (col.key === 'nombre') updateRowName(td.closest('tr'), c);
+        if (c.geo === 'pendiente' && ['direccion', 'cp', 'poblacion'].includes(col.key)) runGeocoding();
+      }
+    },
+    onClose: whenClosed,
+  });
+
+  function updateRowName(tr, c) {
+    const name = c.nombre || 'Sin nombre';
+    tr.querySelector('td.sel input').setAttribute('aria-label', `Elegir «${name}»`);
+    tr.querySelector('.row-open').setAttribute('aria-label', `Abrir la ficha de ${name}`);
+  }
+
+  scroller.addEventListener('click', (e) => {
+    const td = e.target.closest && e.target.closest('tbody td[data-col]');
+    if (!td || td.classList.contains('editing')) return;
+    if (td.classList.contains('ro')) { toast('Son notas escritas en el móvil. Para cambiarlas, abre la ficha.'); return; }
+    cells.open(td);
+  });
+
+  // ----- Títulos de columna -----
+  const handlers = {
+    sort(col) {
+      const s = memo.sort;
+      memo.sort = !s || s.colId !== col.id ? { colId: col.id, dir: 1 } : s.dir > 0 ? { colId: col.id, dir: -1 } : null;
+      render();
+    },
+    filter(col, btn) {
+      const i = model.byId[col.id];
+      const others = model.clients.filter((c) => passesFilters(model.textOf(c), memo.filters, col.id));
+      openFilter(btn, {
+        title: col.title || btn.closest('th').querySelector('.t').textContent,
+        options: filterOptions(others.map((c) => model.texts.get(c.id)[i])),
+        hidden: memo.filters[col.id] || new Set(),
+        onApply: (hidden) => {
+          if (hidden.size) memo.filters[col.id] = hidden;
+          else delete memo.filters[col.id];
+          render();
+        },
+        onClose: whenClosed,
+      });
+    },
+    menu(col, btn, title) {
+      openColumnMenu(btn, col, title, {
+        onClose: whenClosed,
+        onAdded: (added) => setTimeout(() => {
+          const th = scroller.querySelector(`thead th[data-col="${CSS.escape(added.id)}"]`);
+          if (th) th.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+        }, 50),
+      });
+    },
+    toggleRow(id, on) { selection.set(id, on); syncChecks(); },
+    toggleAll(on) { selection.setMany(model.rows.map((c) => c.id), on); syncChecks(); },
+    open(id) { navigate('#/cliente/' + id); },
+  };
+
+  // ----- Varias filas -----
+  function seeOnMap() {
+    showOnMap(selection.ids());
+    navigate('#/mapa?tabla=1');
+  }
+
+  async function removeSelected() {
+    const list = selection.ids().map(getClient).filter((c) => c && !c.borrado);
+    if (!list.length) return;
+    const names = list.slice(0, 4).map((c) => c.nombre || 'Sin nombre');
+    const more = list.length > 4 ? ` y ${list.length - 4} más` : '';
+    const ok = await confirmDialog({
+      title: list.length === 1 ? `¿Borrar a ${names[0]}?` : `¿Borrar ${list.length} clientes?`,
+      text: `${list.length === 1 ? '' : names.join(', ') + more + '. '}Irán a la papelera; desde «Más» se pueden recuperar.`,
+      ok: list.length === 1 ? 'Borrar cliente' : `Borrar ${list.length} clientes`,
+      danger: true,
+    });
+    if (!ok) return;
+    quietly(() => { for (const c of list) store.deleteClient(c.id); });
+    selection.clear();
+    render();
+    toast(list.length === 1 ? 'Cliente borrado' : `${list.length} clientes borrados`, {
+      action: 'Deshacer',
+      onAction: () => { quietly(() => { for (const c of list) store.restoreClient(c.id); }); render(); },
+    });
+  }
+
+  // ----- Barra de arriba -----
+  function addRow() {
+    const id = quietly(() => store.addEmptyClient());
+    pinned.unshift(id);
+    render();
+    scroller.scrollTop = 0;
+    const td = scroller.querySelector(`tr[data-id="${CSS.escape(id)}"] td.name`) || scroller.querySelector(`tr[data-id="${CSS.escape(id)}"] td[data-col]`);
+    cells.open(td, { selectAll: true });
+  }
+
+  let typing = null;
+  search.addEventListener('input', () => {
+    memo.query = search.value;
+    clearTimeout(typing);
+    typing = setTimeout(render, 150);
+  });
+
+  const el = h('div.view.table-view',
     header('Tabla de clientes', {
-      back: true,
-      backTo: isDesktop() ? '#/clientes' : '#/mas',
-      actions: isDesktop() ? [h('button.btn', { type: 'button', onclick: exportExcel }, icon('file-down'), 'Descargar Excel')] : [],
+      backTo: '#/clientes',
+      actions: [
+        h('button.btn.btn-primary', { type: 'button', onclick: addRow }, icon('plus'), 'Añadir cliente'),
+        h('button.btn', { type: 'button', onclick: exportExcel }, icon('file-down'), 'Descargar Excel'),
+        h('button.btn', { type: 'button', onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar un Excel'),
+      ],
     }),
-    h('div.table-tools', h('div.search', icon('search'), input), info),
-    wrap);
-  ctx.subscribe((reason) => { if (reason === 'clients' || reason === 'meta') render(); });
+    h('div.tbl-tools', h('div.search', icon('search'), search), selBox),
+    h('div.tbl-zone', scroller, bar.el));
+
+  ctx.subscribe((reason) => {
+    if (quiet) return;
+    if (reason === 'clients' || reason === 'hoja') refreshSoon();
+  });
   render();
-  return { el, layout: 'wide' };
+
+  return {
+    el,
+    layout: 'wide',
+    afterMount: () => {
+      if (memo.scroll) { scroller.scrollTop = memo.scroll.top; scroller.scrollLeft = memo.scroll.left; }
+      bar.measure();
+    },
+    cleanup: () => {
+      cells.close(true);
+      closePopover();
+      clearTimeout(later);
+      bar.stop();
+      memo.scroll = { top: scroller.scrollTop, left: scroller.scrollLeft };
+    },
+  };
 }

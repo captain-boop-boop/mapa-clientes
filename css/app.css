@@ -902,29 +902,6 @@ input[type='search']::-webkit-search-cancel-button, input[type='search']::-webki
 .scan-video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .scan-frame { position: absolute; inset: 18% 12%; border: 3px solid var(--peach); border-radius: 1rem; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.35); }
 
-/* ---------- Tabla de clientes (Excel definitivo) ---------- */
-body.layout-wide #map-wrap { display: none; }
-body.layout-wide #panel { display: block; }
-@media (min-width: 900px) {
-  body.layout-wide #app { grid-template-areas: 'tabs tabs' 'panel panel'; }
-  body.layout-wide #tabs { grid-template-columns: repeat(3, minmax(0, 12rem)); justify-content: start; }
-}
-.table-tools { padding: 0.75rem 1rem 0.5rem; display: grid; gap: 0.4rem; }
-.sheet-wrap { overflow: auto; padding: 0 0 2rem; }
-table.grid-table { border-collapse: separate; border-spacing: 0; font-size: 0.92rem; min-width: 100%; }
-table.grid-table th, table.grid-table td { padding: 0.55rem 0.8rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; }
-table.grid-table td.wide { white-space: pre-line; min-width: 16rem; max-width: 26rem; }
-table.grid-table thead th { position: sticky; top: 0; z-index: 2; background: var(--bar); }
-table.grid-table thead th button { all: unset; cursor: pointer; font-weight: 700; color: var(--peach); }
-table.grid-table thead th button:focus-visible { outline: 3px solid var(--coral); }
-table.grid-table tbody tr { cursor: pointer; }
-table.grid-table tbody tr:nth-child(even) td { background: rgba(255, 255, 255, 0.04); }
-table.grid-table tbody tr:hover td, table.grid-table tbody tr:focus td { background: rgba(248, 177, 149, 0.12); }
-/* La columna del nombre queda fija al desplazar a los lados */
-table.grid-table td.name { position: sticky; left: 0; background: var(--page); z-index: 1; font-weight: 700; box-shadow: 1px 0 0 var(--line); }
-table.grid-table tbody tr:nth-child(even) td.name { background: #1a2938; }
-table.grid-table thead th.name { position: sticky; left: 0; z-index: 3; background: var(--bar); }
-
 .menu-item .tag { white-space: nowrap; flex: none; }
 html[data-font='muy-grande'] .menu-item .tag { font-size: 0.72rem; }
 

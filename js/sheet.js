@@ -49,14 +49,19 @@ export function sheetFromMeta(meta, now) {
   return sheetFromImport(meta.importHeaders, meta.importMapping, 0, [], meta.lastImport || meta.created || now);
 }
 
+// Los anchos van en el mismo orden que las columnas: al añadir o quitar una se mueven con ellas
 export function addColumn(hoja, title, afterId, now) {
   const id = 'c' + uid();
   const col = { id, title, key: 'extra:' + id };
   const cols = hoja.cols.slice();
+  const widths = (hoja.widths || []).slice();
   const at = afterId === null || afterId === undefined ? -1 : cols.findIndex((c) => c.id === afterId);
   if (at < 0) cols.push(col);
-  else cols.splice(at + 1, 0, col);
-  return { hoja: { ...hoja, cols, mod: now }, col };
+  else {
+    cols.splice(at + 1, 0, col);
+    if (widths.length > at + 1) widths.splice(at + 1, 0, null);
+  }
+  return { hoja: { ...hoja, cols, widths, mod: now }, col };
 }
 
 export function renameColumn(hoja, id, title, now) {
@@ -64,7 +69,9 @@ export function renameColumn(hoja, id, title, now) {
 }
 
 export function removeColumn(hoja, id, now) {
-  return { ...hoja, cols: hoja.cols.filter((c) => c.id !== id), mod: now };
+  const at = hoja.cols.findIndex((c) => c.id === id);
+  const widths = (hoja.widths || []).filter((_, i) => i !== at);
+  return { ...hoja, cols: hoja.cols.filter((c) => c.id !== id), widths, mod: now };
 }
 
 export function notesColumn(hoja) {

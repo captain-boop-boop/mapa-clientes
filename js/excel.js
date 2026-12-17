@@ -477,42 +477,6 @@ export const EXPORT_HEADERS = {
   poblacion: 'Población', observaciones: 'Observaciones',
 };
 
-// Columnas del "Excel definitivo": las del Excel del padre en su mismo orden y con sus
-// mismos nombres (si ya se cargó alguno) y, si no, unas por defecto. Las columnas que
-// añade la app (notas, última visita, posición, ID) van siempre al final.
-// layout: {headers: [...], mapping: {campo: númeroDeColumna}} de la última carga.
-export function sheetColumns(clients, layout = null) {
-  const cols = [];
-  const has = (key) => cols.some((c) => c.key === key);
-  // Una columna sin título en su Excel se guarda como «Columna A» y vuelve a salir sin título
-  const extraCol = (name) => ({ key: 'extra:' + name, label: UNNAMED.test(name) ? '' : name, name, get: (c) => (c.extra || {})[name] || '' });
-  const fieldCol = (key, label) => ({ key, label, get: (c) => c[key] || '' });
-  if (layout && Array.isArray(layout.headers) && layout.mapping) {
-    const fieldOfCol = {};
-    for (const [k, col] of Object.entries(layout.mapping)) fieldOfCol[col] = k;
-    layout.headers.forEach((hd, i) => {
-      const k = fieldOfCol[i];
-      if (k && EXPORT_HEADERS[k]) { if (!has(k)) cols.push(fieldCol(k, hd)); return; }
-      if (k) return; // número aparte (va dentro de la dirección), posición e ID: los pone la app
-      if (hd && !isAppOnlyHeader(hd) && !has('extra:' + hd) && (!UNNAMED.test(hd) || clients.some((c) => (c.extra || {})[hd]))) cols.push(extraCol(hd));
-    });
-  }
-  // Datos que no estaban en su Excel pero que algún cliente tiene (p. ej. añadidos en la app)
-  for (const [k, label] of Object.entries(EXPORT_HEADERS)) {
-    if (!has(k) && (!layout || clients.some((c) => c[k]))) cols.push(fieldCol(k, label));
-  }
-  for (const c of clients) for (const k of Object.keys(c.extra || {})) if (!has('extra:' + k)) cols.push(extraCol(k));
-  return cols;
-}
-
-
-// Las visitas no salen en el Excel. «Mis notas» y «Última visita» solo se siguen reconociendo
-// (isAppOnlyHeader) al importar un Excel antiguo; ya no se escriben.
-export const APP_COLUMNS = [
-  { key: 'notas', label: 'Mis notas', get: (c) => activeNotes(c).map((n) => `${formatDateLong(n.fecha)}: ${n.texto}`).join('\n') },
-  { key: 'visita', label: 'Última visita', get: (c) => { const lv = lastVisit(c); return lv ? formatDateLong(lv) : ''; } },
-];
-
 // Columnas escondidas que la app necesita para reconocer cada fila y su sitio en el mapa
 const HIDDEN_COLUMNS = [
   { label: 'Latitud', get: (c) => (hasLocation(c) ? Number(c.lat.toFixed(6)) : '') },
@@ -521,7 +485,7 @@ const HIDDEN_COLUMNS = [
 ];
 
 // La hoja de quien nunca cargó un Excel: las columnas de siempre y las propias que haya
-function defaultSheet(clients) {
+export function defaultSheet(clients) {
   const cols = Object.entries(EXPORT_HEADERS).map(([k, label]) => ({ id: k, title: k === 'observaciones' ? 'Notas' : label, key: k }));
   const seen = new Set();
   for (const c of clients) for (const k of Object.keys(c.extra || {})) {
@@ -559,13 +523,24 @@ function visibleValues(c, hoja) {
   });
 }
 
+// La hoja tal como se ve en la tabla y en el Excel: la guardada (o, si nunca se cargó un Excel,
+// la de siempre) y, si no tiene columna de notas y hay notas del móvil, una columna «Notas» al
+// final. No cambia la hoja guardada.
+export function visibleSheet(clients, hoja = null) {
+  const h = hoja || defaultSheet(clients);
+  if (notesColumn(h) || !clients.some((c) => !c.borrado && joinNotes('', c.notas))) return h;
+  return { ...h, cols: [...h.cols, { id: NOTES_APP, title: 'Notas', key: NOTES_APP }] };
+}
+
+// Los clientes en el orden en que salen en su Excel (ver orderClients)
+export function sheetOrder(clients, hoja = null) {
+  return orderClients(clients, hoja || defaultSheet(clients));
+}
+
 export function buildSheetRows(clients, hoja = null) {
-  let h = hoja || defaultSheet(clients);
-  const list = orderClients(clients, h);
-  // Sin columna de notas en su Excel, las notas del móvil van en una columna «Notas» al final
-  if (!notesColumn(h) && list.some((c) => joinNotes('', c.notas))) {
-    h = { ...h, cols: [...h.cols, { id: NOTES_APP, title: 'Notas', key: NOTES_APP }] };
-  }
+  const base = hoja || defaultSheet(clients);
+  const list = orderClients(clients, base);
+  const h = visibleSheet(list, base);
   return {
     headers: [...h.cols.map((col) => col.title), ...HIDDEN_COLUMNS.map((x) => x.label)],
     visible: h.cols.length,

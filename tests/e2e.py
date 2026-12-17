@@ -456,13 +456,13 @@ def scenario_import(pw):
     # Tabla tipo Excel con las columnas del Excel del padre
     app.page.goto(BASE + '#/tabla')
     app.page.wait_for_timeout(500)
-    ths = app.page.locator('table.grid-table thead th').all_inner_texts()
+    ths = app.page.eval_on_selector_all('table.grid-table thead th[data-col]', 'els => els.map((e) => e.dataset.title)')
     check(ths[:9] == ['Cód.', 'Cliente', 'Persona de contacto', 'Teléfono', 'Dirección', 'C.P.', 'Población', 'Observaciones', 'Zona'], 'la tabla tiene las columnas del Excel en su orden')
     check(app.page.locator('table.grid-table tbody tr').count() == 9, 'la tabla enseña los 9 clientes')
     app.shot('16-tabla-excel')
-    app.page.locator('table.grid-table tbody tr').first.click()
+    app.page.locator('table.grid-table tbody tr button.row-open').first.click()
     app.page.wait_for_timeout(400)
-    check('#/cliente/' in app.page.url, 'tocar una fila abre la ficha')
+    check('#/cliente/' in app.page.url, 'el botón del principio de la fila abre la ficha')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
@@ -1373,7 +1373,280 @@ def scenario_history(pw):
     pc.close()
 
 
+# Inventado, con la forma de su Excel del territorio: dos filas vacías arriba, columna A sin
+# título con su numeración, títulos en inglés, «Reference Field 1» vacía y el título de la
+# columna de notas que es una frase larga
+NOTA_TIT = 'Nada: pero creo que es perro de presa y mejor no entrar sin avisar al dueño antes'
+EXCEL_TERR = [
+    [], [],
+    [None, 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', NOTA_TIT],
+    [1, 'Bar Luis', 'Calle Sol 4', 'Getafe', '28901', '916000002', None, '600000002', 'Abre tarde, llamar antes de ir porque cierra a mediodía y el dueño no siempre está'],
+    [2, 'Ferretería Ana', 'Calle Luna 7', 'Leganés', '28911', '916000001', None, None, 'Cliente de toda la vida, pide siempre lo mismo cada mes y no hace falta insistir'],
+    [3, 'Taller Paco', 'Avenida de Europa 10', 'Fuenlabrada', '28940', None, None, '611111111', 'Mejor por la mañana, siempre pregunta por el encargado y paga al contado en el momento'],
+    [4, 'Papelería Sol', 'Calle Madrid 3', 'Getafe', '28901', '916000004', None, 'NO MADRID', 'Tienen dos máquinas en planta baja y una en la primera planta, la mejor es la nueva'],
+    [5, 'Óptica Ávila', 'Plaza de Cervantes 2', 'Alcalá de Henares', '28801', '918000005', None, '918000006', 'Muy amable, pide siempre factura electrónica y llama él cuando necesita tóner'],
+    [6, 'Zapatería Ñandú', 'Calle Toledo 8', 'GETAFE', '28902', None, None, '622222222', 'Local cerrado en agosto, volver en septiembre para hablar con el gerente y la contable'],
+]
+
+
+def scenario_table(pw):
+    print('Escenario: la tabla del ordenador como su Excel')
+    # En el móvil no hay tabla
+    m = App(pw)
+    m.open('#/tabla')
+    check(m.page.locator('table.grid-table').count() == 0 and 'ordenador' in m.page.inner_text('#panel'), 'en el móvil no hay tabla')
+    m.close()
+
+    x = os.path.join(OUT, 'territorio_tabla.xlsx')
+    make_excel(x, EXCEL_TERR)
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open()
+    do_import(app, x)
+    check(len(app.state()['clients']) == 6, 'sube los 6 clientes del Excel con la forma del suyo')
+    wait_geocoding(app)
+    st = app.state()
+    cols = {c['title']: c['id'] for c in st['hoja']['cols']}
+    ids = {c['nombre']: c['id'] for c in st['clients'].values()}
+    app.page.evaluate("(id) => window.__app.store.addNote(id, 'Quiere el catálogo')", ids['Bar Luis'])
+    page = app.page
+
+    def rows():
+        return page.locator('table.grid-table tbody tr').count()
+
+    def cell(name, title):
+        return page.locator(f'table.grid-table tr[data-id="{ids[name]}"] td[data-col="{cols[title]}"]')
+
+    def th(title):
+        return page.locator(f'table.grid-table thead th[data-col="{cols[title]}"]')
+
+    def client(name):
+        return app.state()['clients'][ids[name]]
+
+    def edit(name, title, text, key='Enter'):
+        cell(name, title).click()
+        ed = page.locator('.cell-editor')
+        ed.wait_for()
+        ed.fill(text)
+        ed.press(key)
+        page.wait_for_timeout(300)
+
+    def names():
+        return page.eval_on_selector_all('table.grid-table tbody tr', '''(trs, id) => trs.map((tr) =>
+          tr.querySelector(`td[data-col="${id}"]`).innerText)''', cols['Account Name'])
+
+    page.goto(BASE + '#/tabla')
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(400)
+    titles = page.eval_on_selector_all('table.grid-table thead th[data-col]', 'els => els.map((e) => e.dataset.title)')
+    check(titles == ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', NOTA_TIT],
+          'sus columnas con sus títulos y en su orden: ' + repr(titles))
+    check(page.locator('table.grid-table thead th[data-col] .th-title').first.inner_text().strip() == 'A', 'la columna sin título enseña su letra')
+    check(rows() == 6, 'una fila por cliente')
+    check(names() == ['Bar Luis', 'Ferretería Ana', 'Taller Paco', 'Papelería Sol', 'Óptica Ávila', 'Zapatería Ñandú'], 'en el orden de su Excel')
+    check(cell('Bar Luis', NOTA_TIT).inner_text().endswith('está. Quiere el catálogo'), 'la nota del móvil sale en su columna de notas, sin fecha')
+    look = page.evaluate('''() => {
+      const lum = (c) => { const m = c.match(/\\d+(\\.\\d+)?/g).map(Number); return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]; };
+      const th = document.querySelector('table.grid-table thead th[data-col]');
+      const td = document.querySelector('table.grid-table tbody tr td[data-col]');
+      const s = getComputedStyle(td);
+      return { head: lum(getComputedStyle(th).backgroundColor), row: lum(s.backgroundColor), text: lum(getComputedStyle(th).color),
+               v: parseFloat(s.borderRightWidth), h: parseFloat(s.borderBottomWidth), sticky: getComputedStyle(th).position };
+    }''')
+    check(look['row'] > 235 and look['head'] < look['row'] - 12 and look['text'] < 90, 'tabla clara: títulos más oscuros que las filas y con letra oscura ' + repr(look))
+    check(look['v'] >= 1 and look['h'] >= 1 and look['sticky'] == 'sticky', 'líneas verticales y horizontales y títulos fijos arriba')
+    app.shot('70-tabla')
+
+    # Escribir en la celda de notas (la nota del móvil sigue siendo nota) y en otra columna
+    edit('Bar Luis', NOTA_TIT, 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo')
+    c = client('Bar Luis')
+    check(c['observaciones'] == 'Abre tarde, llamar antes de ir. Cierra en agosto', 'la celda de notas guarda su texto: ' + c['observaciones'])
+    check([n['texto'] for n in c['notas'] if not n.get('borrada')] == ['Quiere el catálogo'], 'y la nota del móvil no se duplica ni se pierde')
+    check(cell('Bar Luis', NOTA_TIT).inner_text() == 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo', 'la celda enseña lo escrito')
+    edit('Bar Luis', 'Reference Field 1', 'Ruta 3', key='Tab')
+    check(client('Bar Luis')['extra'].get('Reference Field 1') == 'Ruta 3', 'escribe en una columna propia')
+    ed_col = page.evaluate("() => { const e = document.querySelector('.cell-editor'); return e && e.closest('td').dataset.col; }")
+    check(ed_col == cols['TELÉFONO'], 'Tab pasa a la celda de la derecha')
+    page.locator('.cell-editor').fill('999')
+    page.locator('.cell-editor').press('Escape')
+    page.wait_for_timeout(200)
+    check(page.locator('.cell-editor').count() == 0 and client('Bar Luis')['telefono'] == '600000002', 'Esc deja la celda como estaba')
+
+    # Ordenar al pulsar el título: Á con la A, Ó con la O y Ñ después de la N
+    th('Account Name').locator('.th-title').click()
+    page.wait_for_timeout(200)
+    check(names() == ['Bar Luis', 'Ferretería Ana', 'Óptica Ávila', 'Papelería Sol', 'Taller Paco', 'Zapatería Ñandú'], 'ordena de la A a la Z')
+    check('▲' in th('Account Name').inner_text(), 'marca ▲')
+    th('Account Name').locator('.th-title').click()
+    page.wait_for_timeout(200)
+    check(names()[0] == 'Zapatería Ñandú' and '▼' in th('Account Name').inner_text(), 'y al revés con ▼')
+    th('Account Name').locator('.th-title').click()
+    page.wait_for_timeout(200)
+    check(names()[0] == 'Bar Luis' and names()[2] == 'Taller Paco', 'la tercera vez vuelve a su orden')
+
+    # Filtro con el embudo, como el autofiltro de Excel
+    th('Phone Number').locator('.th-filter').click()
+    pop = page.locator('.tbl-pop')
+    pop.wait_for()
+    opts = pop.locator('label.opt:not(.all) .lbl').all_inner_texts()
+    check(opts[-1] == '(Vacías)', 'el filtro ofrece «(Vacías)» al final: ' + repr(opts))
+    pop.get_by_role('button', name='Cancelar').click()
+    th('Primary City').locator('.th-filter').click()
+    pop.wait_for()
+    opts = pop.locator('label.opt:not(.all) .lbl').all_inner_texts()
+    check(opts == ['Alcalá de Henares', 'Fuenlabrada', 'Getafe', 'Leganés'], 'valores distintos ordenados, Getafe y GETAFE juntos: ' + repr(opts))
+    pop.locator('label.opt.all input').uncheck()
+    pop.locator('label.opt:not(.all)', has_text='Getafe').locator('input').check()
+    app.shot('71-tabla-filtro')
+    pop.get_by_role('button', name='Aceptar').click()
+    page.wait_for_timeout(300)
+    check(rows() == 3, 'filtra por población: 3 filas de Getafe')
+    check(th('Primary City').locator('.th-filter.on').count() == 1, 'el embudo se marca cuando hay filtro')
+    check('3 de 6 clientes' in page.inner_text('.tbl-bar'), 'la barra de abajo dice cuántos se ven')
+    app.shot('72-tabla-filtrada')
+    th('Primary City').locator('.th-filter').click()
+    pop.wait_for()
+    pop.locator('label.opt.all input').check()
+    pop.get_by_role('button', name='Aceptar').click()
+    page.wait_for_timeout(300)
+    check(rows() == 6 and th('Primary City').locator('.th-filter.on').count() == 0, 'con «Seleccionar todo» vuelven todas')
+
+    # Columna nueva «Zona»: escribir, renombrar a «Área» y quitarla
+    th('Account Name').locator('.th-more').click()
+    check(page.locator('.tbl-pop button', has_text='Quitar la columna').count() == 0, 'la columna del nombre no se puede quitar')
+    page.keyboard.press('Escape')
+    th('Primary City').locator('.th-more').click()
+    page.locator('.tbl-pop button', has_text='Añadir columna a la derecha').click()
+    page.locator('.modal input').fill('Zona')
+    page.locator('.modal .btn-primary').click()
+    page.wait_for_timeout(300)
+    hoja = app.state()['hoja']['cols']
+    i = [c['title'] for c in hoja].index('Zona')
+    check(hoja[i - 1]['title'] == 'Primary City', 'añade «Zona» a la derecha de la población')
+    cols['Zona'] = hoja[i]['id']
+    edit('Bar Luis', 'Zona', 'Sur')
+    check(client('Bar Luis')['extra'].get(cols['Zona']) == 'Sur', 'escribe en la columna nueva')
+    th('Zona').locator('.th-more').click()
+    page.locator('.tbl-pop button', has_text='Cambiar el nombre').click()
+    page.locator('.modal input').fill('Área')
+    page.locator('.modal .btn-primary').click()
+    page.wait_for_timeout(300)
+    check(th('Zona').get_attribute('data-title') == 'Área' and client('Bar Luis')['extra'].get(cols['Zona']) == 'Sur', 'renombrada a «Área» sin perder lo escrito')
+    app.shot('73-tabla-columna-nueva')
+
+    # Vaciar el nombre: no se guarda y se avisa
+    edit('Taller Paco', 'Account Name', '')
+    check('nombre' in toast_text(app), 'avisa de que el nombre no puede quedar vacío: ' + toast_text(app))
+    check(client('Taller Paco')['nombre'] == 'Taller Paco' and cell('Taller Paco', 'Account Name').inner_text() == 'Taller Paco', 'y el nombre sigue')
+    edit('Ferretería Ana', 'Phone Number', '')
+    check(client('Ferretería Ana')['telefono2'] == '' and cell('Ferretería Ana', 'Phone Number').inner_text() == '', 'vaciar otra celda la deja vacía')
+
+    # La ficha enseña lo escrito en la tabla
+    page.locator(f'tr[data-id="{ids["Bar Luis"]}"] button.row-open').click()
+    page.wait_for_timeout(600)
+    check('#/cliente/' + ids['Bar Luis'] in page.url, 'el botón del principio de la fila abre la ficha')
+    ficha = page.inner_text('#panel')
+    check('Cierra en agosto' in ficha and 'Quiere el catálogo' in ficha, 'la ficha enseña la nota')
+    check('Ruta 3' in ficha and 'Área' in ficha and 'Sur' in ficha, 'y los valores con el título de su columna')
+    app.shot('74-ficha-desde-tabla')
+    page.go_back()
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(300)
+
+    th('Zona').locator('.th-more').click()
+    page.locator('.tbl-pop button', has_text='Quitar la columna').click()
+    page.wait_for_timeout(300)
+    check('¿Quitar la columna «Área»?' in page.inner_text('#modal-root'), 'pregunta antes de quitar la columna')
+    page.locator('.modal .btn-danger').click()
+    page.wait_for_timeout(300)
+    check(th('Zona').count() == 0 and not any(c['id'] == cols['Zona'] for c in app.state()['hoja']['cols']), 'quita la columna')
+    check(cols['Zona'] not in (client('Bar Luis').get('extra') or {}), 'y lo escrito en ella')
+
+    # Añadir cliente: fila nueva arriba con el nombre para escribir
+    page.locator('button', has_text='Añadir cliente').click()
+    page.wait_for_timeout(300)
+    ed = page.locator('.cell-editor')
+    check(ed.count() == 1 and ed.input_value() == 'Cliente nuevo', 'fila nueva con el nombre para escribir')
+    ed.fill('Bodega Nueva')
+    ed.press('Enter')
+    page.wait_for_timeout(300)
+    check(names()[0] == 'Bodega Nueva' and any(c['nombre'] == 'Bodega Nueva' for c in app.state()['clients'].values()), 'el cliente nuevo queda arriba')
+
+    # Varias filas: ver en el mapa y volver con la selección
+    for n in ('Bar Luis', 'Taller Paco'):
+        page.locator(f'tr[data-id="{ids[n]}"] td.sel input').check()
+    tools = page.locator('.tbl-tools')
+    check(tools.locator('button', has_text='Borrar 2').count() == 1 and tools.locator('button', has_text='Ver en el mapa').count() == 1, 'con 2 elegidas: «Borrar 2» y «Ver en el mapa»')
+    app.shot('75-tabla-seleccion')
+    tools.locator('button', has_text='Ver en el mapa').click()
+    page.wait_for_timeout(1200)
+    check('#/mapa' in page.url, 'va al mapa')
+    check('Viendo 2 clientes de la tabla' in page.inner_text('.map-tabla-bar'), 'barra arriba «Viendo 2 clientes de la tabla»')
+    pins = page.locator('#map .leaflet-marker-icon.pin-face').count()
+    check(pins == 2, 'el mapa enseña solo esos 2: %d pines' % pins)
+    app.shot('76-mapa-seleccion')
+    page.locator('.map-tabla-bar button', has_text='Volver a la tabla').click()
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(400)
+    check('#/tabla' in page.url, 'vuelve a la tabla')
+    marked = page.eval_on_selector_all('tbody td.sel input:checked', 'els => els.map((e) => e.closest("tr").dataset.id)')
+    check(sorted(marked) == sorted([ids['Bar Luis'], ids['Taller Paco']]), 'con la selección intacta')
+
+    # Borrar 2 con confirmación: a la papelera
+    tools.locator('button', has_text='Borrar 2').click()
+    page.wait_for_timeout(300)
+    check('¿Borrar 2 clientes?' in page.inner_text('#modal-root'), 'pregunta antes de borrar')
+    page.locator('.modal .btn-danger').click()
+    page.wait_for_timeout(400)
+    check(client('Bar Luis').get('borrado') and client('Taller Paco').get('borrado'), 'los 2 van a la papelera')
+    check(rows() == 5 and tools.locator('button', has_text='Borrar').count() == 0, 'salen de la tabla y se quita la selección')
+
+    # Barra de abajo: siempre a la vista, mueve la tabla a los lados y cambia el tamaño
+    box = page.locator('.tbl-bar').bounding_box()
+    check(box and abs(box['y'] + box['height'] - 820) <= 2, 'la barra está fija abajo del todo')
+    page.evaluate("() => { document.querySelector('.tbl-bar .hbar').scrollLeft = 400; }")
+    page.wait_for_timeout(300)
+    sl = page.evaluate("() => document.querySelector('.tbl-scroll').scrollLeft")
+    check(sl > 100, 'la barra de abajo desplaza la tabla a los lados (%d)' % sl)
+    page.evaluate("() => { document.querySelector('.tbl-scroll').scrollLeft = 0; }")
+    page.wait_for_timeout(300)
+    check(page.evaluate("() => document.querySelector('.tbl-bar .hbar').scrollLeft") == 0, 'y sigue a la tabla')
+    h0 = cell('Ferretería Ana', 'Account Name').bounding_box()['height']
+    page.locator('.tbl-bar button[aria-label="Acercar"]').click()
+    page.locator('.tbl-bar button[aria-label="Acercar"]').click()
+    page.wait_for_timeout(300)
+    h1 = cell('Ferretería Ana', 'Account Name').bounding_box()['height']
+    check('120 %' in page.inner_text('.tbl-bar') and h1 > h0 * 1.1, 'el zoom agranda la tabla (%.0f → %.0f)' % (h0, h1))
+    app.shot('77-tabla-zoom')
+    page.wait_for_timeout(400)
+    check(app.state()['settings'].get('tablaZoom') == 120, 'se recuerda en este aparato')
+    page.reload()
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
+    page.wait_for_timeout(400)
+    check('120 %' in page.inner_text('.tbl-bar'), 'al volver a abrir sigue a 120 %')
+    page.locator('.tbl-bar input[type="range"]').fill('50')
+    page.wait_for_timeout(300)
+    h2 = cell('Ferretería Ana', 'Account Name').bounding_box()['height']
+    check('50 %' in page.inner_text('.tbl-bar') and h2 < h0, 'el deslizador también: 50 %')
+    check(page.locator('.tbl-bar button[aria-label="Alejar"]').is_disabled(), 'no baja de 50 %')
+    page.locator('.tbl-bar input[type="range"]').fill('100')
+    page.wait_for_timeout(200)
+
+    # Títulos fijos al bajar con muchas filas
+    page.evaluate("() => { for (let i = 0; i < 30; i++) window.__app.store.addClient({ nombre: 'Relleno ' + i }); }")
+    page.wait_for_timeout(500)
+    page.evaluate("() => { document.querySelector('.tbl-scroll').scrollTop = 600; }")
+    page.wait_for_timeout(300)
+    top = page.evaluate("""() => document.querySelector('table.grid-table thead th[data-col]').getBoundingClientRect().top
+      - document.querySelector('.tbl-scroll').getBoundingClientRect().top""")
+    check(abs(top) <= 1, 'la fila de títulos se queda arriba al bajar')
+    app.shot('78-tabla-abajo')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
 SCENARIOS = {
+    'tabla': scenario_table,
     'extra': scenario_extra,
     'empty': scenario_empty,
     'import': scenario_import,

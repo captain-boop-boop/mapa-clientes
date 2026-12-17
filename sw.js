@@ -1,9 +1,10 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-17-5e848aaf';
+const VERSION = '2026-12-17-958db8cd';
 const APP_FILES = [
   "./",
   "css/app.css",
+  "css/table.css",
   "geo-frame.html",
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",
@@ -36,11 +37,13 @@ const APP_FILES = [
   "js/printRoute.js",
   "js/review.js",
   "js/routing.js",
+  "js/selection.js",
   "js/sheet.js",
   "js/splash.js",
   "js/store.js",
   "js/sync.js",
   "js/syncCore.js",
+  "js/tableData.js",
   "js/tsp.js",
   "js/ui.js",
   "js/uploadPlan.js",
@@ -60,6 +63,12 @@ const APP_FILES = [
   "js/views/reviewView.js",
   "js/views/routeView.js",
   "js/views/syncView.js",
+  "js/views/tableBar.js",
+  "js/views/tableCells.js",
+  "js/views/tableColumns.js",
+  "js/views/tableFilter.js",
+  "js/views/tableGrid.js",
+  "js/views/tablePopover.js",
   "js/views/tableView.js",
   "manifest.webmanifest",
   "vendor/fonts/figtree-latin-400-normal.woff2",

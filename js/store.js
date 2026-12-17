@@ -1,6 +1,8 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
-import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, after, lastChange, extraChanges } from './model.js';
-import { sheetFromMeta } from './sheet.js';
+import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, after, lastChange, extraChanges, keepCell, stampAfter } from './model.js';
+import { sheetFromMeta, cellValue, cellPatch, addColumn, renameColumn, removeColumn } from './sheet.js';
+import { joinNotes, splitNotes } from './notesColumn.js';
+import { defaultSheet, NOTES_APP } from './excel.js';
 import { makeAviso, mergeAvisos } from './avisos.js';
 import { applyChanges } from './importer.js';
 import { reviewItems, decideReview, undoDecision } from './review.js';
@@ -191,6 +193,13 @@ export function addClient(fields, loc = null) {
 }
 
 export function updateClient(id, patch) {
+  const c = patchClient(id, patch);
+  if (c) save('clients');
+  return c;
+}
+
+// Cambia un cliente con la fecha de cada dato, sin guardar todavía (para cambiar muchos de una vez)
+function patchClient(id, patch) {
   const c = state.clients[id];
   if (!c) return null;
   const addrChanged = ADDRESS_KEYS.some((k) => k in patch && (patch[k] || '') !== (c[k] || ''));
@@ -199,7 +208,6 @@ export function updateClient(id, patch) {
   Object.assign(c, patch);
   if (addrChanged && !('lat' in patch) && c.geo !== 'manual') { c.geo = 'pendiente'; changed.push('geo'); }
   touch(c, changed);
-  save('clients');
   return c;
 }
 
@@ -297,6 +305,73 @@ export function replaceClients(clients, hoja = null) {
   }
   state.route.stops = state.route.stops.filter((id) => clients[id] && !clients[id].borrado);
   save('clients');
+}
+
+// ---------- Tabla del ordenador ----------
+
+// Un cliente nuevo desde la tabla (fila nueva). Sin dirección todavía: no se busca en el mapa
+// hasta que se escriba (como un cliente nuevo sin dirección en «Nuevo»).
+export function addEmptyClient() {
+  const c = newClient({ nombre: 'Cliente nuevo' });
+  c.origen = 'manual';
+  c.geo = 'fallo';
+  state.clients[c.id] = c;
+  save('clients');
+  return c.id;
+}
+
+// Escribe en una celda de la tabla lo que se ha tecleado, tal cual (solo espacios cuenta como
+// vacía). El nombre es obligatorio: vacío no se guarda. En la columna de notas, las notas del
+// móvil que siguen igual al final se quedan como notas; lo demás es su texto.
+export function setCell(clientId, col, value) {
+  const c = state.clients[clientId];
+  if (!c || !col || col.key === NOTES_APP) return { ok: false };
+  const v = keepCell(value);
+  if (col.key === 'nombre' && !v) return { ok: false, motivo: 'nombre' };
+  if (col.key === 'observaciones') {
+    if (v === joinNotes(c.observaciones, c.notas)) return { ok: true };
+    const prev = c.observaciones || '';
+    const { base, borrar } = splitNotes(v, c.notas, prev);
+    if (base !== prev) updateClient(clientId, { observaciones: base });
+    for (const id of borrar) deleteNote(clientId, id);
+    return { ok: true };
+  }
+  if (v !== String(cellValue(c, col) ?? '')) updateClient(clientId, cellPatch(c, col, v));
+  return { ok: true };
+}
+
+// La hoja guardada o, si nunca se cargó un Excel, la de siempre (para poder cambiar columnas)
+function sheetToEdit() {
+  return state.hoja || defaultSheet(activeClients());
+}
+const sheetStamp = () => stampAfter(state.hoja && state.hoja.mod, now());
+
+export function addSheetColumn(title, afterId = null) {
+  const { hoja, col } = addColumn(sheetToEdit(), title, afterId, sheetStamp());
+  setSheet(hoja);
+  return col;
+}
+
+export function renameSheetColumn(id, title) {
+  setSheet(renameColumn(sheetToEdit(), id, title, sheetStamp()));
+}
+
+// Quita la columna. Si es una columna propia, borra también lo escrito en ella en cada cliente
+// (con su fecha, para que se borre en el otro aparato). Si es de un dato (teléfono, población…),
+// el dato se queda en la ficha.
+export function removeSheetColumn(id) {
+  const hoja = sheetToEdit();
+  const col = hoja.cols.find((c) => c.id === id);
+  if (!col) return;
+  if (col.key.startsWith('extra:')) {
+    const name = col.key.slice('extra:'.length);
+    for (const c of Object.values(state.clients)) {
+      if (!c.extra || !(name in c.extra)) continue;
+      const { [name]: _gone, ...rest } = c.extra;
+      patchClient(c.id, { extra: rest });
+    }
+  }
+  setSheet(removeColumn(hoja, id, sheetStamp()));
 }
 
 // ---------- Por revisar (cambios del Excel aplazados) ----------

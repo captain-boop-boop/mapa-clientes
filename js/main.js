@@ -7,6 +7,7 @@ import { mergeSync, stableStringify, payloadOf } from './syncCore.js';
 import * as mapMod from './map.js';
 import { navigate, recomputeRoute, routeInfo, routeStops, routeEnds, isWide } from './app.js';
 import { runGeocoding, pendingCount } from './geoqueue.js';
+import { mapIds, leaveMap } from './selection.js';
 
 import mapView from './views/mapView.js';
 import listView from './views/listView.js';
@@ -149,8 +150,9 @@ function route(force = false) {
     if (match) { view = v; break; }
   }
   if (!view) { navigate('#/mapa', { replace: true }); return; }
-  // En pantalla ancha el mapa siempre se ve: la pestaña Mapa muestra la lista
-  if (view === mapView && isWide()) view = listView;
+  // En pantalla ancha el mapa siempre se ve: la pestaña Mapa muestra la lista (salvo «Ver en el
+  // mapa» desde la tabla, que enseña el mapa entero con los clientes elegidos)
+  if (view === mapView && isWide() && !params.tabla) view = listView;
 
   // Hacia dónde se va (más adentro, atrás o a otra pestaña), para la transición
   const depth = (history.state && history.state.depth) || 0;
@@ -184,6 +186,10 @@ function mountView(view, path, params, match) {
   clear(panel);
   panel.scrollTop = 0;
 
+  // El mapa enseña solo los elegidos en la tabla mientras se está en ese mapa o en sus fichas
+  if (mapIds() && !(path === 'mapa' && params.tabla) && !/^cliente\/[^/]+$/.test(path)) leaveMap();
+  if (focusKey() !== shownFocus) { refreshMarkers(); drawRouteLayer(); }
+
   const ctx = { params, match, path, subscriptions: [] };
   ctx.subscribe = (fn) => { ctx.subscriptions.push(on(fn)); };
   const res = view(ctx) || {};
@@ -206,15 +212,22 @@ function mountView(view, path, params, match) {
 // ---------- Mapa ----------
 
 let markersTimer = null;
+let shownFocus = '';
+const focusKey = () => (mapIds() || []).join(',');
 function refreshMarkers() {
   clearTimeout(markersTimer);
+  shownFocus = focusKey();
   markersTimer = setTimeout(() => {
+    // Desde la tabla: solo los elegidos, sin la ruta
+    const only = mapIds() && new Set(mapIds());
+    if (only) { mapMod.renderClients(activeClients().filter((c) => only.has(c.id))); return; }
     const hidden = new Set(state.route.stops);
     mapMod.renderClients(activeClients(), hidden);
   }, 60);
 }
 
 function drawRouteLayer() {
+  if (mapIds()) { mapMod.clearRoute(); return; }
   const stops = routeStops();
   const r = state.route;
   const items = stops.map((c, i) => ({
