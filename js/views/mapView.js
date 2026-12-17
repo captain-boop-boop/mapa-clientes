@@ -2,13 +2,15 @@
 import { avatarEl } from '../avatar.js';
 import { h, icon, clear, toast } from '../ui.js';
 import { state, activeClients, getClient, inRoute, addToRoute, removeFromRoute, setSetting } from '../store.js';
-import { navigate } from '../app.js';
+import { navigate, goBack } from '../app.js';
+import { mapIds } from '../selection.js';
 import * as mapMod from '../map.js';
 import { me } from '../map.js';
 import { geo } from '../geoqueue.js';
 import { norm, addressLine, hasLocation, telHref, primaryPhone, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
 import { distanceTo, emptyClients, isApprox, phoneAttrs, dotClass } from './common.js';
+import { fitPlaceholder } from './fitPlaceholder.js';
 
 let fittedOnce = false;
 
@@ -28,13 +30,30 @@ export function searchClients(q, limit = 8) {
   return out.slice(0, limit);
 }
 
+// «Ver en el mapa» desde la tabla: solo esos clientes y una barra arriba para volver a la tabla
+function fromTableBar(ids) {
+  const list = ids.map(getClient).filter((c) => c && !c.borrado);
+  const away = list.filter((c) => !hasLocation(c)).length;
+  return h('div.map-tabla-bar', { role: 'status' },
+    icon('file-spreadsheet'),
+    h('div.txt',
+      h('b', list.length === 1 ? 'Viendo 1 cliente de la tabla' : `Viendo ${list.length} clientes de la tabla`),
+      away ? h('span', away === 1 ? '1 no sale porque no está colocado en el mapa' : `${away} no salen porque no están colocados en el mapa`) : null),
+    h('button.btn', { type: 'button', onclick: () => goBack('#/tabla') }, icon('arrow-left'), 'Volver a la tabla'));
+}
+
 export default function mapView(ctx) {
   const overlay = h('div.map-ui');
   let selectedId = null;
+  const tableIds = ctx.params.tabla ? mapIds() : null;
+  // Al recargar la página se pierde la selección: de vuelta a la tabla
+  if (ctx.params.tabla && !tableIds) { navigate('#/tabla', { replace: true }); return { layout: 'mapa-tabla' }; }
 
   // ----- Buscador -----
   const results = h('div.search-results', { hidden: true });
-  const input = h('input', { type: 'search', placeholder: 'Buscar cliente o pueblo', 'aria-label': 'Buscar cliente', enterkeyhint: 'search', autocomplete: 'off' });
+  const input = h('input', { type: 'search', 'aria-label': 'Buscar cliente', enterkeyhint: 'search', autocomplete: 'off' });
+  // En el móvil estrecho no cabe entero: entonces solo «Buscar cliente»
+  const offFit = fitPlaceholder(input, ['Buscar cliente o pueblo', 'Buscar cliente']);
   const clearBtn = h('button.btn.btn-icon.small.btn-ghost', { type: 'button', 'aria-label': 'Borrar búsqueda', hidden: true, onclick: () => { input.value = ''; showResults(); input.focus(); } }, icon('x'));
   function showResults() {
     const q = input.value.trim();
@@ -84,7 +103,7 @@ export default function mapView(ctx) {
       h('button.map-chip', { type: 'button', onclick: () => navigate('#/ruta') }, icon('route'), 'Ruta del día', n ? h('span.badge', String(n)) : null));
   }
   renderChips();
-  mapMod.setRings(!!state.settings.distancias);
+  if (!tableIds) mapMod.setRings(!!state.settings.distancias);
 
   // ----- Avisos (ubicando clientes) -----
   const banner = h('div');
@@ -122,6 +141,18 @@ export default function mapView(ctx) {
     else toast('No se ha podido saber dónde estás. Prueba otra vez en un momento.');
   }
 
+  // ----- Ocultar visitados (solo icono, arriba a la derecha; se recuerda en este aparato) -----
+  const eyeBtn = h('button.map-eye', { type: 'button', onclick: () => { setSetting('ocultarVisitados', !state.settings.ocultarVisitados); renderEye(); } });
+  function renderEye() {
+    const off = !!state.settings.ocultarVisitados;
+    clear(eyeBtn);
+    eyeBtn.classList.toggle('off', off);
+    eyeBtn.append(icon(off ? 'eye-off' : 'eye'));
+    eyeBtn.setAttribute('aria-label', off ? 'Mostrar visitados' : 'Ocultar visitados');
+    eyeBtn.setAttribute('title', off ? 'Mostrar visitados' : 'Ocultar visitados');
+  }
+  renderEye();
+
   // ----- Vacío -----
   const empty = h('div', { style: { position: 'absolute', left: '0.75rem', right: '0.75rem', top: '5rem', maxWidth: '30rem', background: 'var(--page)', borderRadius: '1rem', boxShadow: '0 2px 12px rgba(0,0,0,.4)' } }, emptyClients());
 
@@ -154,7 +185,7 @@ export default function mapView(ctx) {
             else { addToRoute(c.id); toast(`Añadido a la ruta (${state.route.stops.length})`, { action: 'Ver ruta', onAction: () => navigate('#/ruta') }); }
           },
         }, icon(routed ? 'check' : 'route'), routed ? 'En la ruta' : 'A la ruta'),
-        h('button.action', { type: 'button', onclick: () => { history.replaceState(history.state, '', '#/mapa?sel=' + c.id); navigate('#/cliente/' + c.id); } }, icon('user'), 'Ficha')));
+        h('button.action', { type: 'button', onclick: () => { history.replaceState(history.state, '', '#/mapa?' + (tableIds ? 'tabla=1&' : '') + 'sel=' + c.id); navigate('#/cliente/' + c.id); } }, icon('user'), 'Ficha')));
     sheetHolder.appendChild(sheet);
     mapMod.setHighlight(c);
   }
@@ -171,26 +202,36 @@ export default function mapView(ctx) {
   }
 
   function renderAll() {
+    if (tableIds) { if (selectedId) renderSheet(); return; }
     const has = activeClients().length > 0;
     empty.hidden = has;
     search.hidden = !has;
     chips.hidden = !has;
+    eyeBtn.hidden = !has;
     renderChips();
     renderBanner();
     if (selectedId) renderSheet();
   }
 
-  overlay.append(search, chips, banner, empty, fabs, sheetHolder);
+  if (tableIds) {
+    fabs.hidden = true;
+    overlay.append(fromTableBar(tableIds), sheetHolder);
+  } else overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
   function fitAll() {
     const pts = activeClients().filter(hasLocation).map((c) => [c.lat, c.lng]);
     if (pts.length) { mapMod.fitPoints(pts, 50); fittedOnce = true; }
+  }
+  function fitTable() {
+    const only = new Set(tableIds);
+    const pts = activeClients().filter((c) => only.has(c.id) && hasLocation(c)).map((c) => [c.lat, c.lng]);
+    if (pts.length) mapMod.fitPoints(pts, 90);
   }
 
   ctx.subscribe((reason) => {
     if (reason === 'geo' || reason === 'geo-progress') renderBanner();
     if (['clients', 'route', 'geo'].includes(reason)) renderAll();
     // La primera vez que hay clientes en el mapa, se encuadran todos
-    if (!fittedOnce && (reason === 'geo' || reason === 'clients')) setTimeout(fitAll, 100);
+    if (!tableIds && !fittedOnce && (reason === 'geo' || reason === 'clients')) setTimeout(fitAll, 100);
   });
   renderAll();
 
@@ -198,13 +239,15 @@ export default function mapView(ctx) {
   if (ctx.params.sel) setTimeout(() => select(ctx.params.sel), 50);
 
   return {
-    layout: 'map',
+    layout: tableIds ? 'mapa-tabla' : 'map',
     overlay,
     onMarker: (id) => select(id),
     onMapClick: () => { if (selectedId) select(null); },
-    cleanup: () => mapMod.setRings(false),
+    cleanup: () => { mapMod.setRings(false); offFit(); },
     afterMount: () => {
       mapMod.refresh();
+      // Desde la tabla se encuadran los elegidos cuando el mapa ya tiene su tamaño nuevo
+      if (tableIds) { if (!ctx.params.sel) setTimeout(fitTable, 300); return; }
       if (!fittedOnce) fitAll();
     },
   };

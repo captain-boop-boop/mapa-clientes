@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newKey, encryptJSON, decryptJSON, githubClient, syncOnce, mergeSync, parsePairing, pairingPayload,
-  parseRepo, hashOf, stableStringify, SyncError,
+  parseRepo, hashOf, stableStringify, SyncError, payloadOf,
 } from '../js/syncCore.js';
+import { sheetFromImport, renameColumn } from '../js/sheet.js';
 
 // GitHub falso: contenidos de un repositorio privado con control de sha y etag
 function fakeGitHub({ isPrivate = true, token = 'tok' } = {}) {
@@ -338,4 +339,107 @@ test('columnas propias cambiadas en dos aparatos a la vez: no se pisan', async (
   const m2 = mergeOne(movil, pc);
   assert.deepEqual(m1.extra, { Zona: 'Sur', Tipo: 'B' });
   assert.deepEqual(m2.extra, { Zona: 'Sur', Tipo: 'B' });
+});
+
+test('mergeSync lleva la hoja: la más nueva gana y si solo hay una se conserva', () => {
+  const a = sheetFromImport(['A'], {}, 0, [], '2026-01-01T00:00:00.000Z');
+  const b = renameColumn(a, 'A', 'B', '2026-01-02T00:00:00.000Z');
+  assert.equal(mergeSync({ clients: {}, purgados: {}, hoja: a }, { clients: {}, purgados: {}, hoja: b }).hoja, b);
+  assert.deepEqual(mergeSync({ clients: {}, purgados: {}, hoja: a }, { clients: {}, purgados: {} }).hoja, a);
+  assert.deepEqual(mergeSync({ clients: {}, purgados: {} }, { clients: {}, purgados: {}, hoja: a }).hoja, a);
+  assert.equal('hoja' in payloadOf(mergeSync({ clients: {}, purgados: {} }, { clients: {}, purgados: {} })), false);
+  assert.deepEqual(payloadOf({ clients: {}, hoja: a }).hoja, a);
+});
+
+test('el ordenador cambia una celda y el móvil escribe una nota a la vez: están las dos cosas', async () => {
+  const base = cliente('a', 'Ana', '2026-01-01T00:00:00.000Z', { extra: { Zona: 'norte' } });
+  const pc = JSON.parse(JSON.stringify(base));
+  pc.extra = { Zona: 'sur' };
+  touch(pc, ['extra:Zona'], '2026-02-01T10:00:00.000Z');
+  const movil = JSON.parse(JSON.stringify(base));
+  movil.notas = [{ id: 'n1', texto: 'Llamar el lunes', fecha: '2026-02-01T10:00:05.000Z' }];
+  touch(movil, ['notas'], '2026-02-01T10:00:05.000Z');
+  const gh = fakeGitHub();
+  const key = newKey();
+  await syncOnce({ client: cli(gh), key, local: { clients: { a: movil }, purgados: {} }, label: 'móvil' });
+  const r = await syncOnce({ client: cli(gh), key, local: { clients: { a: pc }, purgados: {} }, label: 'ordenador' });
+  const c = r.merged.clients.a;
+  assert.equal(c.extra.Zona, 'sur');
+  assert.deepEqual(c.notas.map((n) => n.texto), ['Llamar el lunes']);
+});
+
+test('syncOnce sube y baja la hoja con los clientes', async () => {
+  const hoja = sheetFromImport(['A', 'B'], {}, 0, [], '2026-01-01T00:00:00.000Z');
+  const gh = fakeGitHub();
+  const key = newKey();
+  await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {}, hoja }, label: 'ordenador' });
+  const r = await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {} }, label: 'móvil' });
+  assert.deepEqual(r.merged.hoja, hoja);
+});
+
+// ---------- Avisos viajan con los datos ----------
+import { makeAviso } from '../js/avisos.js';
+
+test('payloadOf sin avisos no cambia el payload; con avisos los lleva', () => {
+  const base = payloadOf({ clients: {}, purgados: {} });
+  assert.deepEqual(Object.keys(base).sort(), ['app', 'clients', 'purgados', 'v']);
+  assert.deepEqual(payloadOf({ clients: {}, purgados: {}, avisos: [] }), base);
+  const av = makeAviso({ tipo: 'excel', mensaje: 'm' }, '2026-12-16T10:00:00.000Z');
+  assert.deepEqual(payloadOf({ clients: {}, purgados: {}, avisos: [av] }).avisos, [av]);
+});
+
+test('mergeSync conserva los avisos de los dos lados', () => {
+  const a1 = makeAviso({ tipo: 'excel', mensaje: 'uno' }, '2026-12-16T10:00:00.000Z', 'ordenador');
+  const a2 = makeAviso({ tipo: 'excel', mensaje: 'dos' }, '2026-12-16T11:00:00.000Z', 'móvil');
+  const m = mergeSync({ clients: {}, purgados: {}, avisos: [a1] }, { clients: {}, purgados: {}, avisos: [a2] });
+  assert.deepEqual(m.avisos.map((x) => x.mensaje), ['uno', 'dos']);
+  assert.deepEqual(mergeSync({ clients: {}, purgados: {} }, { clients: {}, purgados: {}, avisos: [a2] }).avisos, [a2]);
+});
+
+test('syncOnce: un aviso hecho en un aparato llega al otro cifrado', async () => {
+  const gh = fakeGitHub();
+  const key = newKey();
+  const av = makeAviso({ tipo: 'excel', mensaje: 'falla' }, '2026-12-16T10:00:00.000Z', 'ordenador');
+  await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {}, avisos: [av] } });
+  const res = await syncOnce({ client: cli(gh), key, local: { clients: {}, purgados: {} } });
+  assert.deepEqual(res.merged.avisos, [av]);
+});
+
+// ---------- Subir el Excel en dos ordenadores ----------
+import { createRequire } from 'node:module';
+import { exportWorkbook } from '../js/excel.js';
+import { planUpload, applyUpload } from '../js/uploadPlan.js';
+
+test('dos ordenadores: subir el Excel de la app en uno no pisa la foto de su Excel que subió el otro; lo subido se une dato a dato', () => {
+  const XLSX = createRequire(import.meta.url)('../vendor/xlsx.full.min.js');
+  const libro = (aoa) => {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Hoja1');
+    return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  };
+  const subir = (buf, st, now) => {
+    const plan = planUpload({ data: new Uint8Array(buf), XLSX }, { clients: st.clients, hoja: st.hoja, now });
+    const res = applyUpload(st.clients, plan, now);
+    assert.ok(res.ok);
+    return { clients: res.clients, hoja: res.hoja || st.hoja };
+  };
+  const H = ['Nombre', 'Teléfono', 'CP'];
+  const st = subir(libro([H, ['Bar', '600000001', '28901']]), { clients: {}, hoja: null }, '2026-12-01T09:00:00.000Z');
+  const id = Object.keys(st.clients)[0];
+  const pc2 = JSON.parse(JSON.stringify(st));
+  // Ordenador 2: descarga el Excel de la app y cambia el teléfono en él
+  const wb = XLSX.read(exportWorkbook(Object.values(pc2.clients), XLSX, pc2.hoja, '2026-12-02T09:00:00.000Z'), { type: 'array' });
+  XLSX.utils.sheet_add_aoa(wb.Sheets.Hoja1, [['611111111']], { origin: 'B2' });
+  const delPc2 = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  // Ordenador 1: sube su Excel de siempre con otro código postal
+  const pc1 = subir(libro([H, ['Bar', '600000001', '28902']]), st, '2026-12-03T09:00:00.000Z');
+  const pc2b = subir(delPc2, pc2, '2026-12-04T09:00:00.000Z');
+  for (const [a, b] of [[pc1, pc2b], [pc2b, pc1]]) {
+    const c = mergeSync({ clients: a.clients, purgados: {} }, { clients: b.clients, purgados: {} }).clients[id];
+    assert.equal(c.cp, '28902');
+    assert.equal(c.telefono, '611111111');
+    assert.equal(c.excel.fields.cp, '28902', 'la foto de su Excel es la del ordenador 1');
+    assert.equal(c.subido.cp.v, '28902');
+    assert.equal(c.subido.telefono.v, '611111111');
+  }
 });

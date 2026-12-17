@@ -10,13 +10,15 @@
 //   node tools/datos.mjs historial [cuántas]        qué cambió en cada versión
 //   node tools/datos.mjs clientes [versión]         lista de clientes (de ahora o de una versión)
 //   node tools/datos.mjs copia <versión> <archivo>  guarda esa versión descifrada en un archivo
+//   node tools/datos.mjs avisos [n]                 los últimos informes de errores (por defecto 10)
 //   node tools/datos.mjs volver <versión>           deja los datos como en esa versión (pide confirmar)
 //
 // <versión> es el código corto que sale en «historial» (las primeras letras bastan).
 import { createInterface } from 'node:readline/promises';
 import { writeFileSync } from 'node:fs';
 import { githubClient, parsePairing, decryptJSON, encryptJSON, payloadOf } from '../js/syncCore.js';
-import { diffVersions, restoreClients, deviceText } from '../js/history.js';
+import { avisoText } from '../js/avisos.js';
+import { diffVersions, restoreClients, restoredSheet, deviceText } from '../js/history.js';
 
 const PREFIX = 'MISCLIENTES1:';
 
@@ -36,8 +38,8 @@ const fecha = (iso) => new Date(iso).toLocaleString('es-ES', { timeZone: 'Europe
 
 async function main() {
   const [cmd, a1, a2] = process.argv.slice(2);
-  if (!cmd || !['historial', 'clientes', 'copia', 'volver'].includes(cmd)) {
-    console.log('Órdenes: historial [n] | clientes [versión] | copia <versión> <archivo> | volver <versión>');
+  if (!cmd || !['historial', 'clientes', 'copia', 'avisos', 'volver'].includes(cmd)) {
+    console.log('Órdenes: historial [n] | clientes [versión] | copia <versión> <archivo> | avisos [n] | volver <versión>');
     process.exit(cmd ? 2 : 0);
   }
   const cfg = config();
@@ -70,6 +72,16 @@ async function main() {
     return;
   }
 
+  if (cmd === 'avisos') {
+    const cur = versions[0];
+    const data = await load(cur.sha);
+    const n = Math.max(1, Number(a1) || 10);
+    const list = (data.avisos || []).slice(-n).reverse();
+    console.log(list.length ? `Últimos ${list.length} informes (de ${(data.avisos || []).length}), el más nuevo primero:` : 'No hay ningún informe de errores.');
+    for (const a of list) console.log('\n' + avisoText(a, fecha));
+    return;
+  }
+
   if (cmd === 'clientes') {
     const v = find(a1);
     const data = await load(v.sha);
@@ -98,6 +110,8 @@ async function main() {
     if (cur.status !== 'ok') throw new Error('No he podido leer los datos de ahora.');
     const now = await decryptJSON(cur.text, cfg.key);
     const restored = restoreClients(now.clients || {}, old.clients || {});
+    // Si la versión trae su hoja (columnas), vuelve también, con fecha de ahora para que gane
+    const hoja = restoredSheet(old.hoja, now.hoja);
     const purgados = { ...(now.purgados || {}) };
     for (const id of Object.keys(restored)) delete purgados[id];
     const d = diffVersions(now, { clients: restored });
@@ -108,7 +122,7 @@ async function main() {
     const ans = (await rl.question('¿Seguro? Escribe «sí» para hacerlo: ')).trim().toLowerCase();
     rl.close();
     if (ans !== 'sí' && ans !== 'si') { console.log('No he cambiado nada.'); return; }
-    const text = await encryptJSON(payloadOf({ clients: restored, purgados }), cfg.key);
+    const text = await encryptJSON(payloadOf({ clients: restored, purgados, hoja, avisos: now.avisos }), cfg.key);
     await gh.put(text, cur.sha, `Vuelta atrás al ${v.fecha} (vuelta atrás hecha por Samuel)`);
     console.log('Hecho. Los aparatos lo recogerán la próxima vez que se sincronicen. También ha quedado en el historial.');
   }

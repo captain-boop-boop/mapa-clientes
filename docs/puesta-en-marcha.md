@@ -33,7 +33,7 @@ Aquí la app guardará un único archivo cifrado (`mis-clientes.datos`). Sin la 
 3. Repositorio: `captain-boop-boop/mapa-clientes-datos`. Pega la llave. **Activar la sincronización**.
 4. La app comprueba que el repositorio es privado y que la llave sirve, y sube los datos cifrados.
 5. **Copia el código de recuperación** (en esa misma pantalla, abajo) y guárdalo en tu gestor de contraseñas. Es lo único que permite recuperar los datos si se pierden el móvil y el ordenador a la vez, porque la clave de cifrado solo vive en los aparatos. No lo compartas.
-6. **Más → Cargar el Excel** cuando lo tengas.
+6. Para meter el Excel de tu padre: **Más → Cargar el Excel de clientes** (o, en la tabla, **Cargar un Excel**). Desde ese momento la tabla del ordenador sustituye a su Excel (mira «La tabla del ordenador» más abajo).
 
 ## 5. Instalar en el móvil de tu padre y enlazar
 
@@ -46,6 +46,43 @@ Aquí la app guardará un único archivo cifrado (`mis-clientes.datos`). Sin la 
 Si el móvil no puede escanear desde la app (móviles muy antiguos), en el ordenador pulsa «El otro aparato no puede escanearlo» y lee el código con la cámara normal. Es menos seguro porque el enlace queda en el historial del navegador.
 
 Recomendado en el móvil: **Ajustes → Mi casa** (para empezar o acabar rutas en casa) y **Tamaño de la letra**.
+
+## La tabla del ordenador (sustituye al Excel de tu padre)
+
+En el ordenador, **Clientes → Tabla** es su Excel hecho app. Tiene las mismas columnas, en el mismo orden y con los mismos títulos. La app se adapta a su Excel y nunca le cambia un dato por su cuenta.
+
+- **Escribir**: se hace clic en una celda y se escribe, como en el Excel. Se guarda solo. El nombre no puede quedar vacío: si se borra, avisa y no lo guarda. Cualquier otra celda sí se puede dejar vacía.
+- **Filtros y orden**: cada columna tiene su filtro y se puede ordenar. También hay buscador arriba.
+- **Columnas**: se pueden añadir columnas nuevas y quitarlas. Antes de quitar una pregunta «¿Seguro?», porque no se puede deshacer.
+- **Filas**: **Añadir cliente** crea una fila nueva. Se pueden marcar varias filas con la casilla de la izquierda.
+- **Ver en el mapa**: con las filas marcadas, el botón «Ver en el mapa» enseña solo esos clientes. Arriba hay una barra para volver a la tabla.
+- **Las notas del móvil**: lo que se apunta en el móvil aparece en la columna de notas, seguido, con las frases separadas por un punto. Si se cambia el texto en la tabla, lo que se ve en la celda es lo que queda.
+- **Descargar Excel**: baja un Excel con lo que hay en la tabla ahora mismo. Las visitas no salen en el Excel.
+- **Cargar un Excel**: sube un Excel, también uno antiguo. Solo entra lo que ese Excel ha cambiado desde la última vez; lo que se haya cambiado en la app se queda. Nunca se borra ningún cliente al subir.
+
+### Datos distintos en el Excel y en la app: «Nuevo / Antiguo»
+
+Si un mismo dato se ha cambiado en el Excel y también en la app, al terminar de subir sale una tarjeta por cada dato con **Nuevo** (lo del Excel) y **Antiguo** (lo de la app, con cuándo se cambió). Hay tres botones: **Con el nuevo**, **Con el antiguo** y **Decidir más tarde**.
+
+Lo que se deja para más tarde espera en **Clientes → Por revisar** (también está en **Más**). Cuando se quiera, se entra y se elige con calma. Mientras tanto, en el mapa esos clientes salen en naranja con un «!».
+
+### Si una subida falla
+
+A tu padre solo le sale una frase sencilla: **«No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.»** Si solo fallan algunas filas, esas quedan «en pausa» (el resumen dice «filas en pausa») y el resto entra con normalidad. No se pierde nada de lo que ya estaba.
+
+Para ti queda guardado un informe técnico (el «aviso»). Se lee en una sesión con Claude, con el código de recuperación:
+
+```
+export MISCLIENTES_CODIGO='MISCLIENTES1:...'
+node tools/datos.mjs avisos        # los últimos informes de errores
+```
+
+## El mapa
+
+- **Naranja con «!»**: el cliente está «por revisar» (hay datos distintos pendientes de decidir).
+- **Verde**: el cliente se ha visitado hoy.
+- **El ojo** (arriba a la derecha, junto al buscador): esconde los clientes ya visitados, para ver solo los que faltan. Se vuelve a pulsar para mostrarlos. Se recuerda en ese aparato.
+- **Mapa sin cobertura**: **Más → Mapa sin cobertura → Guardar el mapa** guarda en el aparato toda la Comunidad de Madrid con todas sus calles, para verla sin internet. Ocupa entre 70 y 150 MB y tarda unos minutos, así que mejor con wifi. Si se interrumpe, se sigue con «Guardar lo que falta».
 
 ## Historial y volver atrás
 

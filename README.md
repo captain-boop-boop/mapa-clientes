@@ -18,8 +18,8 @@ Es una app web instalable (PWA). Se instala en Android desde un enlace y funcion
 
 - **Mapa claro y limpio** con nombres de calles y números de carretera, sin tiendas ni puntos de interés: solo sus clientes. Los clientes juntos salen como «3 clientes».
 - **Distancias**: a cuántos km está cada cliente y círculos de 2, 5, 10 y 20 km.
-- **Excel**: detecta sola qué columna es cada dato. Al volver a cargarlo enseña los clientes nuevos, los cambiados (campo a campo) y los que ya no están. En cada cambiado se elige: usar lo del Excel, quedarse con lo que hay o **decidir más tarde** (va a «Por revisar»). Si un dato se cambió también en la app, se marca y por defecto se deja para más tarde. Las notas y visitas no se tocan nunca.
-- **Tabla de clientes (Excel definitivo)** con las mismas columnas y en el mismo orden que el Excel del padre, más notas, última visita y posición. Se descarga en Excel con ese formato y se puede volver a cargar sin duplicar nada.
+- **Excel**: reconoce solo qué columna es cada dato y se sube sin preguntar nada. Lo que solo cambió en el Excel entra; lo cambiado solo en la app se queda. Si un dato cambió en los dos sitios, entra lo del Excel y al terminar se pregunta «¿Con cuál me quedo?» con «Nuevo:» y «Antiguo:» («Con el nuevo», «Con el antiguo» o **decidir más tarde**, que lo deja en «Por revisar»). Nunca se borra un cliente al subir. Si falla una columna no se sube nada; si fallan algunas filas, se sube el resto. En los dos casos sale «… avisa a Samuel» y queda un informe técnico (`node tools/datos.mjs avisos`).
+- **Tabla de clientes (Excel definitivo)** con las mismas columnas y en el mismo orden que el Excel del padre. Las notas del móvil van detrás de su texto en su columna de notas (o en una columna «Notas» si su Excel no tiene). Las visitas no van al Excel; la posición y el ID de cada cliente van en columnas escondidas. Se descarga en Excel con ese formato y se puede volver a cargar sin duplicar nada.
 - **Añadir clientes** que se colocan solos en el mapa (o «Estoy aquí»).
 - **Ruta del día**: elegir clientes, ordenarlos por el camino más corto, verla dibujada y cambiar el orden con flechas. Modo guiado parada a parada con «Llévame con Google Maps».
 - **Sincronización automática y cifrada** entre el ordenador y el móvil (ver abajo).
@@ -46,7 +46,7 @@ Sin compilación: HTML, CSS y módulos de JavaScript. Para probar en local:
 
 ```bash
 python3 -m http.server 8000      # y abrir http://localhost:8000
-node tools/build-sw.mjs          # tras cambiar archivos: actualiza la lista del modo sin conexión
+node tools/build-sw.mjs          # tras cambiar archivos: actualiza la lista del modo sin conexión y js/version.js
 node --test tests/unit.test.mjs tests/sync.test.mjs
 python3 tests/e2e.py             # pruebas en Chrome con Playwright (servicios simulados)
 ```
@@ -55,7 +55,8 @@ Estructura:
 
 - `js/store.js`: datos en el aparato. `js/merge.js` y `js/model.js`: unión dato a dato.
 - `js/sync.js` y `js/syncCore.js`: sincronización cifrada con GitHub.
-- `js/importer.js` y `js/excel.js`: leer, comparar y exportar el Excel.
+- `js/importer.js` y `js/excel.js`: leer, comparar y exportar el Excel. `js/uploadPlan.js`: la subida entera; `js/review.js`: «Por revisar».
+- `js/views/importView.js` y `js/views/reviewCards.js`: pantalla de subir y las tarjetas «¿Con cuál me quedo?» (también en «Por revisar»).
 - `js/map.js` y `js/mapstyle.js`: mapa (Leaflet + MapLibre con estilo propio sobre OpenFreeMap).
 - `js/geocode.js` y `geo-frame.html`: buscar direcciones (CartoCiudad aislado, Nominatim de respaldo).
 - `js/routing.js` y `js/tsp.js`: rutas (OSRM) y orden de visita.

@@ -119,7 +119,7 @@ export function homeView(ctx) {
 export function helpView() {
   const item = (ic, title, text) => h('div.info-row', icon(ic), h('div', h('div.v', h('b', title)), h('div', { style: { color: 'var(--muted)' } }, text)));
   const movil = [
-    item('map', 'El mapa', 'Cada marca rosa es un cliente. Tócala y sale su tarjeta para llamar, ir con Google Maps o añadirlo a la ruta. Si hay varios juntos sale «3 clientes»: toca y se acerca. La marca gris con interrogación es que no se encontró la dirección exacta; la morada con ✓, que lo has visitado hoy.'),
+    item('map', 'El mapa', 'Cada marca rosa es un cliente. Tócala y sale su tarjeta para llamar, ir con Google Maps o añadirlo a la ruta. Si hay varios juntos sale «3 clientes»: toca y se acerca. La marca gris con interrogación es que no se encontró la dirección exacta; la naranja con «!» es un cliente con cambios del Excel por revisar, y la verde con ✓, que lo has visitado hoy. El botón del ojo, arriba a la derecha, esconde los clientes visitados hoy y, si lo vuelves a pulsar, los muestra.'),
     item('locate-fixed', 'Dónde estoy y lo lejos que están', 'El botón redondo de abajo a la derecha te pone en el mapa (punto azul). Con «Distancias» salen círculos a 2, 5, 10 y 20 km. En la tarjeta de cada cliente pone a cuántos km está.'),
     item('plus', 'Añadir un cliente', 'Con el botón + grande de abajo. Escribe el nombre y la dirección y pulsa «Guardar cliente»: se coloca solo en el mapa. Si estás en la puerta del cliente, pulsa «Estoy aquí».'),
     item('pencil', 'Cambiar datos y escribir notas', 'Abre el cliente y pulsa «Editar contacto». Ahí cambias los datos, escribes una nota o apuntas la visita de hoy, y pulsas «Guardar cambios». Si sales sin guardar, la app te pregunta.'),

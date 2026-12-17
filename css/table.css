@@ -1,0 +1,190 @@
+/* ---------- Tabla del ordenador (su Excel dentro de la app) ----------
+   Arriba, la barra oscura de la app; desde la fila de títulos hacia abajo, en claro con sus
+   mismos colores: filas blancas, alternas muy suaves, títulos más oscuros, líneas a la vista
+   y el coral para lo elegido. Todo va en «em» para que el zoom lo agrande a la vez. */
+
+body.layout-wide #map-wrap { display: none; }
+body.layout-wide #panel { display: block; overflow: hidden; }
+@media (min-width: 900px) {
+  body.layout-wide #app { grid-template-areas: 'tabs tabs' 'panel panel'; }
+  body.layout-wide #tabs { grid-template-columns: repeat(3, minmax(0, 12rem)); justify-content: start; }
+  body.layout-wide #toast-root { bottom: 3.75rem; }
+}
+
+.table-view { height: 100%; display: flex; flex-direction: column; }
+.table-view .view-header { flex: none; position: static; }
+.table-view .view-header .btn { min-height: 2.7rem; padding: 0.4rem 0.95rem; font-size: 0.95rem; }
+
+.tbl-tools { flex: none; display: flex; align-items: center; gap: 0.6rem 1rem; flex-wrap: wrap; padding: 0.55rem 1rem; background: var(--page); min-height: 3.9rem; }
+.tbl-tools .search { flex: 0 1 24rem; min-height: 2.8rem; }
+.tbl-sel { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.tbl-sel .sel-count { font-weight: 800; color: var(--peach); margin-right: 0.2rem; font-variant-numeric: tabular-nums; }
+.tbl-sel .btn { min-height: 2.6rem; }
+.tbl-sel .btn .ico { width: 1.15rem; height: 1.15rem; }
+.tbl-sel .btn-danger { background: var(--red-soft); border-color: transparent; }
+.tbl-sel .btn-ghost { color: var(--muted); }
+
+.tbl-zone {
+  --t-bg: #ffffff;
+  --t-alt: #faf6f3;
+  --t-head: #e8ded7;
+  --t-head-ink: #1f2b36;
+  --t-ink: #1e2933;
+  --t-muted: #6f7c88;
+  --t-line: #ddd3cc;
+  --t-line-strong: #c3b5ac;
+  --t-hover: #fff2eb;
+  --t-sel: #fde3e5;
+  --t-accent: #f67280;
+  --t-accent-ink: #c4405a;
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  background: var(--t-bg); color: var(--t-ink); color-scheme: light;
+}
+
+.tbl-scroll { --z: 1; flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--t-bg); }
+/* A los lados se desplaza con la barra de abajo (como en Excel); aquí solo queda la vertical */
+.tbl-scroll::-webkit-scrollbar { width: 14px; height: 0; }
+.tbl-scroll::-webkit-scrollbar-track { background: var(--t-alt); box-shadow: inset 1px 0 0 var(--t-line); }
+.tbl-scroll::-webkit-scrollbar-thumb { background: #cbbfb7; border-radius: 8px; border: 3px solid var(--t-alt); }
+.tbl-scroll::-webkit-scrollbar-thumb:hover { background: #ad9f96; }
+.tbl-scroll::-webkit-scrollbar-corner { background: var(--t-alt); }
+
+table.grid-table { table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: calc(0.86rem * var(--z)); line-height: 1.3; }
+table.grid-table th, table.grid-table td {
+  position: relative; padding: 0; text-align: left; vertical-align: middle;
+  background: var(--t-bg); border-right: 1px solid var(--t-line); border-bottom: 1px solid var(--t-line);
+}
+table.grid-table tbody tr:nth-child(even) td { background: var(--t-alt); }
+table.grid-table tbody tr:hover td { background: var(--t-hover); }
+table.grid-table tbody tr.on td { background: var(--t-sel); }
+table.grid-table td[data-col] { cursor: text; }
+.cv { box-sizing: border-box; min-height: 2.3em; padding: 0.5em 0.65em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+td.name .cv { font-weight: 700; }
+td.ro { cursor: default !important; }
+td.ro .cv { color: var(--t-muted); font-style: italic; }
+
+/* Fila de títulos: fija arriba al bajar */
+table.grid-table thead th {
+  position: sticky; top: 0; z-index: 3;
+  background: var(--t-head); color: var(--t-head-ink); font-weight: 700;
+  border-right-color: var(--t-line-strong); border-bottom: 2px solid var(--t-line-strong);
+}
+table.grid-table thead th.sorted { box-shadow: inset 0 -3px 0 var(--t-accent); }
+.th-in { display: flex; align-items: center; gap: 0.1em; min-height: 2.6em; padding: 0.2em 0.25em 0.2em 0.65em; }
+.th-title { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.3em; padding: 0.3em 0; cursor: pointer; border-radius: 0.3em; }
+.th-title .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.th-title.letter .t { color: var(--t-muted); font-weight: 600; letter-spacing: 0.04em; }
+.th-title .arrow { flex: none; color: var(--t-accent-ink); font-size: 0.78em; }
+.th-filter, .th-more {
+  appearance: none; flex: none; display: grid; place-items: center; padding: 0; cursor: pointer;
+  width: 1.75em; height: 1.75em; border: 0; border-radius: 0.45em; background: transparent; color: #7a8792;
+}
+.th-filter .ico, .th-more .ico { width: 1.05em; height: 1.05em; }
+.th-filter:hover, .th-more:hover, .th-filter[aria-expanded='true'], .th-more[aria-expanded='true'] { background: rgba(31, 43, 54, 0.1); color: var(--t-head-ink); }
+.th-filter.on, .th-filter.on:hover { background: var(--t-accent); color: #ffffff; }
+.th-filter.on .ico svg { fill: currentColor; }
+.th-title:focus-visible, .th-filter:focus-visible, .th-more:focus-visible, .row-open:focus-visible, .tbl-zone input:focus-visible {
+  outline: 2px solid var(--t-accent); outline-offset: 1px;
+}
+
+/* Casilla, botón de la ficha, su numeración y el nombre: fijos al ir a los lados */
+table.grid-table .sel, table.grid-table .open { position: sticky; z-index: 2; text-align: center; }
+table.grid-table .sel { left: 0; }
+table.grid-table .open { left: 2.5em; }
+table.grid-table .frozen { position: sticky; z-index: 2; }
+table.grid-table .edge { box-shadow: 2px 0 0 var(--t-line-strong); }
+table.grid-table thead th.sel, table.grid-table thead th.open, table.grid-table thead th.frozen { z-index: 4; }
+.sel input { width: 1.15em; height: 1.15em; margin: 0; vertical-align: middle; accent-color: var(--t-accent); cursor: pointer; }
+.row-open {
+  appearance: none; display: inline-grid; place-items: center; padding: 0; cursor: pointer; vertical-align: middle;
+  width: 1.9em; height: 1.9em; border: 0; border-radius: 0.5em; background: transparent; color: #8794a0;
+}
+.row-open .ico { width: 1.15em; height: 1.15em; }
+.row-open:hover { background: var(--t-accent); color: #ffffff; }
+
+/* Escribiendo en una celda */
+table.grid-table td.editing { z-index: 6; }
+td.editing .cv { visibility: hidden; }
+.cell-editor {
+  position: absolute; left: -1px; top: -1px; z-index: 6; box-sizing: border-box; margin: 0;
+  width: calc(100% + 2px); height: calc(100% + 2px); padding: calc(0.5em - 1px) calc(0.65em - 1px);
+  border: 2px solid var(--t-accent); border-radius: 2px; outline: none;
+  background: #ffffff; color: var(--t-ink); font: inherit; line-height: 1.3;
+  box-shadow: 0 6px 20px rgba(30, 41, 51, 0.2);
+}
+textarea.cell-editor { min-width: max(100%, 26em); height: auto; min-height: calc(100% + 2px); resize: none; white-space: pre-wrap; overflow-y: auto; }
+td.up textarea.cell-editor { top: auto; bottom: -1px; }
+
+/* Barra de abajo, siempre a la vista: cuántos se ven, desplazamiento a los lados y zoom */
+.tbl-bar {
+  flex: none; display: flex; align-items: center; gap: 1rem; min-height: 2.9rem; padding: 0.3rem 0.85rem;
+  background: #efe6e0; border-top: 1px solid var(--t-line-strong); color: var(--t-muted); font-size: 0.86rem;
+}
+.tbl-count { flex: none; min-width: 8rem; font-weight: 700; color: var(--t-head-ink); font-variant-numeric: tabular-nums; }
+.hbar { flex: 1; min-width: 4rem; height: 16px; overflow-x: scroll; overflow-y: hidden; }
+.hbar.none { visibility: hidden; }
+.hbar-in { height: 1px; }
+.hbar::-webkit-scrollbar { height: 14px; }
+.hbar::-webkit-scrollbar-track { background: #e0d5cd; border-radius: 8px; }
+.hbar::-webkit-scrollbar-thumb { background: #b3a39a; border-radius: 8px; border: 3px solid #e0d5cd; }
+.hbar::-webkit-scrollbar-thumb:hover { background: var(--t-accent); }
+@supports not selector(::-webkit-scrollbar) { .hbar { visibility: hidden; } }
+.zoom { flex: none; display: flex; align-items: center; gap: 0.4rem; }
+.zoom-btn {
+  appearance: none; display: grid; place-items: center; padding: 0; cursor: pointer;
+  width: 1.9rem; height: 1.9rem; border: 1px solid var(--t-line-strong); border-radius: 0.55rem; background: #ffffff; color: var(--t-head-ink);
+}
+.zoom-btn .ico { width: 1rem; height: 1rem; }
+.zoom-btn:hover:not(:disabled) { border-color: var(--t-accent); color: var(--t-accent-ink); }
+.zoom-btn:disabled { opacity: 0.4; cursor: default; }
+.zoom input[type='range'] { width: 8rem; margin: 0; accent-color: var(--t-accent); cursor: pointer; }
+.zoom-val { min-width: 3.3rem; text-align: right; font-weight: 700; color: var(--t-head-ink); font-variant-numeric: tabular-nums; }
+
+/* Ventanitas del filtro y del menú de columna (claras, como la tabla) */
+.tbl-pop {
+  position: fixed; z-index: 1500; min-width: 15rem; max-width: 22rem; overflow: auto; padding: 0.5rem;
+  background: #ffffff; color: #1e2933; color-scheme: light; font-size: 0.92rem;
+  border: 1px solid #d6cbc4; border-radius: 0.85rem; box-shadow: 0 14px 36px rgba(16, 24, 32, 0.3);
+  animation: pop-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.pop-title { display: flex; align-items: center; gap: 0.45rem; padding: 0.3rem 0.45rem 0.55rem; color: #56636e; font-weight: 600; }
+.pop-title b { color: #1e2933; }
+.pop-title .ico { width: 1.05rem; height: 1.05rem; color: var(--coral); }
+.pop-search { display: flex; align-items: center; gap: 0.4rem; margin: 0 0.15rem 0.4rem; padding: 0 0.55rem; border: 1px solid #d6cbc4; border-radius: 0.6rem; }
+.pop-search:focus-within { border-color: var(--coral); }
+.pop-search input { flex: 1; min-width: 0; min-height: 2.3rem; border: 0; outline: none; background: transparent; }
+.pop-search .ico { width: 1rem; height: 1rem; color: #8b98a3; }
+.pop-list { max-height: 15rem; overflow-y: auto; margin: 0.2rem 0; padding: 0.2rem 0; border-top: 1px solid #eee6e0; border-bottom: 1px solid #eee6e0; }
+.opt { display: flex; align-items: center; gap: 0.55rem; padding: 0.38rem 0.45rem; border-radius: 0.45rem; cursor: pointer; }
+.opt:hover { background: #fcf1ec; }
+.opt input { flex: none; width: 1.05rem; height: 1.05rem; margin: 0; accent-color: var(--coral); }
+.opt .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt .n { color: #8b98a3; font-size: 0.85em; font-variant-numeric: tabular-nums; }
+.opt.all { font-weight: 700; }
+.opt.blank .lbl { color: #6f7c88; font-style: italic; }
+.pop-foot { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0.5rem 0.15rem 0.15rem; }
+.pop-btn { appearance: none; min-height: 2.4rem; padding: 0 1.05rem; border: 1px solid #d6cbc4; border-radius: 0.6rem; background: #ffffff; color: #1e2933; font-weight: 700; cursor: pointer; }
+.pop-btn.primary { background: var(--coral); border-color: var(--coral); color: var(--on-accent); }
+.pop-btn:disabled { opacity: 0.45; cursor: default; }
+.pop-menu { display: grid; gap: 0.1rem; }
+.pop-item { appearance: none; display: flex; align-items: center; gap: 0.65rem; padding: 0.6rem 0.65rem; border: 0; border-radius: 0.5rem; background: transparent; color: #1e2933; font-weight: 600; text-align: left; cursor: pointer; }
+.pop-item:hover, .pop-item:focus-visible { background: #fcf1ec; outline: none; }
+.pop-item .ico { width: 1.1rem; height: 1.1rem; color: #7a8792; }
+.pop-item.danger, .pop-item.danger .ico { color: #c2344a; }
+
+/* El mapa con los clientes elegidos en la tabla: barra bien visible arriba para volver */
+@media (min-width: 900px) {
+  body.layout-mapa-tabla #app { grid-template-areas: 'tabs tabs' 'map map'; }
+  body.layout-mapa-tabla #panel { display: none; }
+  body.layout-mapa-tabla #tabs { grid-template-columns: repeat(3, minmax(0, 12rem)); justify-content: start; }
+}
+.map-tabla-bar {
+  position: absolute; top: calc(0.85rem + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 4;
+  display: flex; align-items: center; gap: 1rem; max-width: calc(100% - 1.5rem); padding: 0.55rem 0.6rem 0.55rem 1.05rem;
+  border-radius: 1.25rem; background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); color: var(--ink);
+}
+.map-tabla-bar > .ico { width: 1.6rem; height: 1.6rem; color: var(--peach); }
+.map-tabla-bar .txt b { display: block; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.01em; }
+.map-tabla-bar .txt span { color: var(--muted); font-size: 0.88rem; }
+.map-tabla-bar .btn { min-height: 2.9rem; white-space: nowrap; background: var(--coral); border-color: var(--coral); color: var(--on-accent); }

@@ -1,7 +1,7 @@
 // Historial de cambios: cada vez que un aparato sube los datos a GitHub queda
 // una versión guardada. Aquí se compara una versión con la anterior (qué
 // cambió) y se prepara la vuelta atrás. Sin DOM: se prueba en Node.
-import { MERGE_GROUPS, groupKeys, touch } from './model.js';
+import { MERGE_GROUPS, groupKeys, touch, stampAfter, extraChanges } from './model.js';
 
 const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 const vals = (c, g) => JSON.stringify(groupKeys(g).map((k) => (c[k] === undefined ? null : c[k])));
@@ -58,19 +58,44 @@ export function diffVersions(prev, next) {
   return out.sort((x, y) => x.nombre.localeCompare(y.nombre, 'es', { sensitivity: 'base' }));
 }
 
-// Notas o visitas como estaban: lo añadido después se borra; lo borrado después se recupera
+// Última vez que se borró o se recuperó una nota o visita (ver merge.js)
+const lastFlip = (x) => ((x.borrada || '') > (x.restaurada || '') ? x.borrada : (x.restaurada || ''));
+
+// Notas o visitas como estaban: lo añadido después se borra; lo borrado después se recupera.
+// La fecha del borrado o la recuperación va después de la última que tenía (stampAfter), para
+// que gane al unir aunque esa viniera de un aparato con la hora adelantada.
 function restoreList(cur = [], was = [], now) {
   const before = new Map(was.map((x) => [x.id, x]));
   const out = cur.map((x) => {
     const w = before.get(x.id);
-    if (!w) return x.borrada ? x : { ...x, borrada: now };
-    if (w.borrada && !x.borrada) return { ...x, borrada: now };
-    if (!w.borrada && x.borrada) { const { borrada, ...rest } = x; return { ...rest, restaurada: now }; }
+    const t = stampAfter(lastFlip(x), now);
+    if (!w) return x.borrada ? x : { ...x, borrada: t };
+    if (w.borrada && !x.borrada) return { ...x, borrada: t };
+    if (!w.borrada && x.borrada) { const { borrada, ...rest } = x; return { ...rest, restaurada: t }; }
     return x;
   });
   const have = new Set(cur.map((x) => x.id));
   for (const w of was) if (!have.has(w.id)) out.push(clone(w));
   return out;
+}
+
+// `subido` (lo último que trajo una subida del Excel; se une dato a dato por su fecha) como
+// estaba: cada dato distinto vuelve con fecha de ahora (o justo después de la que tenía, si esa
+// viene de un aparato con la hora adelantada) para que la vuelta atrás gane al unir con el otro
+// aparato; lo que entonces no había queda vacío (v: null), no se quita, para que no vuelva desde
+// el otro aparato. null si no cambia nada.
+function restoredSubido(cur, was, now) {
+  const a = cur || {};
+  const b = was || {};
+  const out = { ...a };
+  let changed = false;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (a[k] && b[k] && a[k].v === b[k].v) continue;
+    if (!a[k] && !b[k]) continue;
+    out[k] = { v: b[k] ? b[k].v : null, t: stampAfter(a[k] && a[k].t, now) };
+    changed = true;
+  }
+  return changed ? out : null;
 }
 
 // Clientes tal y como estaban en `old`, pero marcados como cambiados ahora para que
@@ -91,7 +116,12 @@ export function restoreClients(current, old, now = new Date().toISOString()) {
           else c[k] = clone(was[k]);
         }
         changed.push(g);
+        // Cada columna propia lleva también su fecha: si no, al unir con el otro aparato solo
+        // contaría esa y la vuelta atrás podría perder en alguna columna
+        if (g === 'extra') changed.push(...extraChanges(cur.extra, was.extra));
       }
+      const sub = restoredSubido(cur.subido, was.subido, now);
+      if (sub) { c.subido = sub; changed.push('subido'); }
       if (changed.length) touch(c, changed, now);
       c.notas = restoreList(cur.notas, was.notas, now);
       c.visitas = restoreList(cur.visitas, was.visitas, now);
@@ -106,6 +136,13 @@ export function restoreClients(current, old, now = new Date().toISOString()) {
     }
   }
   return out;
+}
+
+// La hoja (columnas) de la versión a la que se vuelve, con fecha de ahora (o justo después de la
+// de la hoja actual, si esa viene de un aparato con la hora adelantada) para que gane al unir.
+// Si la versión no trae hoja, se queda la actual.
+export function restoredSheet(was, cur, now = new Date().toISOString()) {
+  return was ? { ...was, mod: stampAfter(cur && cur.mod, now) } : cur || null;
 }
 
 // «(móvil)» / «(ordenador)» del mensaje con que se guardó la versión

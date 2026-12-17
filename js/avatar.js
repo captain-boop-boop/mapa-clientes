@@ -218,7 +218,7 @@ export function avatarSvgFor(c, size = 40) {
   return `<svg class="avatar" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true" focusable="false">${faceSvg(f, `x${counter}`)}<circle cx="20" cy="20" r="19.4" fill="none" stroke="#ffffff" stroke-width="1.2"/></svg>`;
 }
 
-// Pin del mapa con la cara dentro. color: el del pin; badge: 'check' | '?' | null
+// Pin del mapa con la cara dentro. color: el del pin; badge: 'check' | '?' | '!' | null
 export function pinWithFace(c, { color = '#e2546a', badge = null } = {}) {
   const f = faceFor(c);
   counter += 1;
@@ -226,6 +226,7 @@ export function pinWithFace(c, { color = '#e2546a', badge = null } = {}) {
   const badges = {
     check: '<circle cx="35" cy="6.5" r="6" fill="#174431" stroke="#fff" stroke-width="1.6"/><path d="M32.2 6.6l2 2 3.6-4" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
     '?': '<circle cx="35" cy="6.5" r="6" fill="#87929d" stroke="#fff" stroke-width="1.6"/><text x="35" y="10" text-anchor="middle" font-family="Figtree, sans-serif" font-size="9" font-weight="700" fill="#fff">?</text>',
+    '!': '<circle cx="35" cy="6.5" r="6" fill="#a84300" stroke="#fff" stroke-width="1.6"/><text x="35" y="10" text-anchor="middle" font-family="Figtree, sans-serif" font-size="9" font-weight="700" fill="#fff">!</text>',
   };
   return `<svg viewBox="0 0 42 54" aria-hidden="true">`
     + `<path d="M21 2C11 2 3 10 3 20c0 12.6 18 31.6 18 31.6S39 32.6 39 20C39 10 31 2 21 2z" fill="${color}" stroke="#fff" stroke-width="2.2"/>`

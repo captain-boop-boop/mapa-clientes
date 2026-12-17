@@ -97,19 +97,19 @@ async function runOnce() {
   setStatus('syncing');
   try {
     await store.flush();
-    const snapshot = JSON.parse(JSON.stringify({ clients: state.clients, purgados: state.purgados || {} }));
+    const snapshot = JSON.parse(JSON.stringify({ clients: state.clients, purgados: state.purgados || {}, hoja: state.hoja || null, avisos: state.avisos || [] }));
     const res = await syncOnce({ client: client(), key: cfg.key, local: snapshot, cache, label });
     if (!cfg) return null; // se desenlazó mientras tanto
     cache = res.cache;
     if (res.merged) {
       // Une con lo que haya ahora mismo (por si se tocó algo mientras se subía) y
       // se aplica sin esperas de por medio, para que nada guardado entretanto se pierda
-      const current = { clients: state.clients, purgados: state.purgados || {} };
+      const current = { clients: state.clients, purgados: state.purgados || {}, hoja: state.hoja || null, avisos: state.avisos || [] };
       const final = mergeSync(current, res.merged);
       const finalPayload = payloadOf(final);
       if (stableStringify(finalPayload) !== stableStringify(payloadOf(current))) {
         applying = true;
-        try { store.applySynced(final.clients, final.purgados); } finally { applying = false; }
+        try { store.applySynced(final.clients, final.purgados, final.hoja, final.avisos); } finally { applying = false; }
       }
       if ((await hashOf(finalPayload)) !== cache.hash) again = true;
     }
@@ -168,7 +168,7 @@ export async function setup({ repo, token }, { overwrite = false } = {}) {
   cache = existing.status === 'ok' ? { sha: existing.sha } : {};
   if (existing.status === 'ok') {
     // Se empieza de nuevo: se sube lo de este aparato encima (el historial de GitHub guarda lo anterior)
-    const text = await encryptJSON(payloadOf({ clients: state.clients, purgados: state.purgados }), cfg.key);
+    const text = await encryptJSON(payloadOf({ clients: state.clients, purgados: state.purgados, hoja: state.hoja, avisos: state.avisos }), cfg.key);
     const put = await c.put(text, existing.sha, `Datos de Mis Clientes (${label}, nueva clave)`);
     cache = { sha: put.sha };
   }

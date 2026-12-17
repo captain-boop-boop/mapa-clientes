@@ -4,7 +4,7 @@ import * as store from '../store.js';
 import { state, activeClients, deletedClients, reviewClients } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
 import { exportWorkbook } from '../excel.js';
-import { mergeClients, validateBackup } from '../merge.js';
+import { validateBackup } from '../merge.js';
 import { formatRelative, formatDateLong, byName } from '../model.js';
 import { header, logo } from './common.js';
 import { runGeocoding } from '../geoqueue.js';
@@ -42,8 +42,7 @@ export async function restoreBackup() {
     ok: 'Unir la copia',
   });
   if (!ok) return;
-  const { clients, stats } = mergeClients(state.clients, data.clients);
-  store.replaceClients(clients);
+  const stats = store.mergeBackup(data);
   if (!state.settings.casa && data.settings && data.settings.casa) store.setSetting('casa', data.settings.casa);
   store.askPersistence();
   runGeocoding();
@@ -58,7 +57,7 @@ export async function exportExcel() {
     const XLSX = await loadXLSX();
     const list = activeClients().sort(byName);
     const m = state.meta;
-    const buf = exportWorkbook(list, XLSX, m.importHeaders && m.importMapping ? { headers: m.importHeaders, mapping: m.importMapping } : null);
+    const buf = exportWorkbook(list, XLSX, state.hoja, new Date().toISOString(), m.importSheet || null);
     const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const res = await shareOrDownload(blob, `clientes-${todayStamp()}.xlsx`, 'Clientes');
     if (res === 'downloaded') toast('Excel guardado en Descargas');
@@ -115,10 +114,10 @@ export default function moreView(ctx) {
         !isDesktop() ? null : h('section',
           h('h2.section-title', 'Excel'),
           h('ul.menu',
-            item('file-up', 'Cargar el Excel de clientes', m.lastImport ? `Última vez ${formatRelative(m.lastImport)}. Si lo vuelves a cargar, verás qué ha cambiado.` : 'Pon los clientes del Excel en el mapa.', () => navigate('#/importar')),
+            item('file-up', 'Cargar el Excel de clientes', m.lastImport ? `Última vez ${formatRelative(m.lastImport)}. Si lo vuelves a cargar, se pone al día con lo nuevo.` : 'Pon los clientes del Excel en el mapa.', () => navigate('#/importar')),
             item('file-spreadsheet', 'Ver la tabla de clientes', 'El Excel definitivo, con las columnas de tu Excel y lo apuntado en la app.', () => navigate('#/tabla')),
-            item('file-down', 'Sacar un Excel con todo', 'Con las mismas columnas de tu Excel, más notas, visitas y posiciones.', exportExcel),
-            item('list', 'Por revisar', reviewClients().length ? 'Cambios del Excel que dejaste para decidir más tarde.' : 'Nada pendiente.', () => navigate('#/revisar'), reviewClients().length ? String(reviewClients().length) : null))),
+            item('file-down', 'Sacar un Excel con todo', 'Con las columnas de tu Excel, en su orden, y las notas apuntadas en el móvil.', exportExcel),
+            item('list', 'Por revisar', reviewClients().length ? 'Datos distintos en el Excel y en la app, para elegir con cuál te quedas.' : 'Nada pendiente.', () => navigate('#/revisar'), reviewClients().length ? String(reviewClients().length) : null))),
         h('section',
           h('h2.section-title', isDesktop() ? 'Móvil' : 'Ordenador'),
           h('ul.menu',
@@ -129,7 +128,6 @@ export default function moreView(ctx) {
         h('section',
           h('h2.section-title', 'Ajustes'),
           h('ul.menu',
-            isDesktop() ? null : item('file-spreadsheet', 'Ver la tabla de clientes', 'Todos los clientes en una tabla, como el Excel. Solo para mirar.', () => navigate('#/tabla')),
             item('smile', 'Saludo al abrir', s.saludo ? `«Buenos días, ${s.saludo}»` : 'Sin nombre', async () => {
               const v = await textDialog({ title: '¿Cómo te saludo al abrir la app?', text: 'Por ejemplo: Fernandito. Déjalo vacío para un saludo sin nombre.', value: s.saludo || '', ok: 'Guardar' });
               if (v === null) return;

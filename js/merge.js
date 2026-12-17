@@ -37,6 +37,19 @@ function stamp(c, g) {
 
 const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
 
+// `subido` (lo último que trajo una subida del Excel, ver importer.js): se une dato a dato y de
+// cada dato gana lo que trajo la subida más reciente (t). Así dos ordenadores que suben no se pisan.
+function mergeSubido(a, b) {
+  const out = { ...(a || {}) };
+  for (const [k, v] of Object.entries(b || {})) {
+    const p = out[k];
+    const tv = (v && v.t) || '';
+    const tp = (p && p.t) || '';
+    if (!p || tv > tp || (tv === tp && JSON.stringify(v) > JSON.stringify(p))) out[k] = v;
+  }
+  return out;
+}
+
 // Une dos versiones del mismo cliente dato a dato
 export function mergeOne(loc, inc) {
   const base = (inc.modificado || '') > (loc.modificado || '') ? inc : loc;
@@ -77,6 +90,8 @@ export function mergeOne(loc, inc) {
   }
   if (loc.mod || inc.mod) merged.mod = mod;
   else delete merged.mod;
+  if (loc.subido || inc.subido) merged.subido = mergeSubido(loc.subido, inc.subido);
+  else delete merged.subido;
   merged.notas = unionById(loc.notas, inc.notas);
   merged.visitas = unionById(loc.visitas, inc.visitas);
   merged.modificado = (inc.modificado || '') > (loc.modificado || '') ? inc.modificado : loc.modificado;
@@ -85,6 +100,7 @@ export function mergeOne(loc, inc) {
 
 function differs(a, b) {
   for (const g of MERGE_GROUPS) for (const k of groupKeys(g)) if (!same(a[k], b[k])) return true;
+  if (!same(a.subido, b.subido)) return true;
   return !sameList(a.notas, b.notas) || !sameList(a.visitas, b.visitas);
 }
 

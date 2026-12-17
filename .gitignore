@@ -2,3 +2,5 @@ tests/out/
 node_modules/
 .DS_Store
 .superpowers/
+__pycache__/
+*.pyc

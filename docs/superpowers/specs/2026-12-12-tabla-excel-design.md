@@ -65,3 +65,62 @@ la app tiene que poder salir igual que su Excel.
   España completa serían unos 1,8 GB: no.
 - No comprobado aquí: el modo sin conexión (el navegador de Claude no deja instalar el service
   worker); hay que mirarlo en Chrome.
+
+## Añadido el 16/12/2026 (peticiones de Samuel tras probarla)
+
+### Subir un Excel sin que su padre tenga que comprobar nada
+- **Nunca** se le enseña la pantalla de «comprueba que cada dato está en su columna». La app
+  reconoce las columnas sola (su Excel es casi siempre el mismo).
+- **Problema de columna** (no se encuentra la del nombre, no se puede leer la fila de títulos, el
+  archivo no es un Excel…): afecta a muchas filas, así que **no se sube nada**. A él le sale:
+  «No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.» y queda un informe.
+- **Problema de fila** (fila con datos pero sin nombre, el mismo cliente dos veces…): se sube todo
+  lo demás y solo esas filas quedan en pausa; a él: «N filas se han quedado en pausa: avisa a
+  Samuel.» y queda un informe.
+- **Choque** (la misma celda cambiada en su Excel y en la app desde la última vez): se sube lo del
+  Excel y, al terminar, una revisión: «Este cliente ya estaba, pero su teléfono ha cambiado con
+  este Excel. ¿Con cuál me quedo?», con **Nuevo:** y **Antiguo:** debajo, y botones «Con el
+  nuevo», «Con el antiguo» y «Decidir más tarde» (que lo deja en la lista de «Por revisar» que ya
+  existe). Los cambios que solo vienen del Excel se aplican sin preguntar.
+- Nunca se borra un cliente al subir un Excel (si falta en el Excel, se queda y se apunta en el
+  informe).
+- **Informe de errores**: técnico, para Samuel y para Claude, no para su padre. Se guarda cifrado
+  junto a los datos (viaja con la sincronización) y se lee con `node tools/datos.mjs avisos` y el
+  código de recuperación. Su padre solo ve la frase sencilla.
+
+### Mapa
+- Clientes «Por revisar» con dirección: en el mapa, en naranja (los visitados siguen en verde,
+  los demás en rojo coral, los de ubicación aproximada en gris).
+- Botón arriba a la derecha del mapa, solo icono, sin texto: oculta los visitados; otra pulsación
+  los vuelve a mostrar.
+
+### Lista de clientes
+- Ordenada de la A a la Z: cabeceras finas (un tercio de la altura de una fila) con «Otros»
+  (lo que empieza por número o símbolo) y luego «A», «B»… (Á cuenta como A; Ñ tras N).
+- A la izquierda, un abecedario como el de Apple que aparece al desplazarse; al deslizar el dedo
+  o el ratón por él salta a esa letra y la letra crece con un efecto de lupa.
+- En el ordenador no se repite «Clientes» (fuera el título de debajo de las pestañas).
+
+### Pestañas
+- «Más» solo con los tres puntos, sin la palabra.
+- La pestaña elegida se distingue con una sombra (parece levantada), no solo con el color.
+
+### Tabla (además de lo anterior)
+- Desde la fila de títulos hacia abajo, en claro, con la paleta de la app: la fila de títulos más
+  oscura que las demás y las líneas verticales bien visibles.
+- Abajo, fija, una barra como la de Excel: desplazamiento horizontal siempre a mano y zoom.
+
+### Añadido (16/12, 20:14)
+- Filas en pausa: a su padre le sale el aviso para que avise a Samuel, igual que con un fallo de
+  columna. Nunca se pierde información ni se corta la cadena: lo que no se sube queda guardado en
+  el informe con todos sus valores.
+- Revisión de choques con más información para poder decidir: nombre y dirección del cliente,
+  la columna (con su título del Excel), **Antiguo:** el valor que había y cuándo se cambió en la
+  app, **Nuevo:** el que trae el Excel.
+- Un cliente que falta en el Excel subido no es un error: se queda y se apunta en el informe.
+  Los clientes solo se borran a mano desde la tabla de la app, tras un mensaje de confirmación.
+- **Tabla: seleccionar varias filas** (casilla al principio de cada fila y otra en los títulos para
+  todas las que se ven). Con filas seleccionadas aparece una barra: «Borrar» (con confirmación,
+  van a la papelera como hasta ahora) y «Ver en el mapa»: el mapa muestra solo esos clientes, con
+  una barra bien visible arriba «Viendo N clientes de la tabla» y un botón «Volver a la tabla».
+- Mapa: los «Por revisar» en naranja **y con un signo de exclamación** en el pin.

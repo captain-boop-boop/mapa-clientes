@@ -1,6 +1,13 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
-import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, groupOf, groupKeys, after, lastChange, extraChanges } from './model.js';
-import { applyChanges, reviewItems } from './importer.js';
+import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, after, lastChange, extraChanges, keepCell, stampAfter } from './model.js';
+import { sheetFromMeta, cellValue, cellPatch, addColumn, renameColumn, removeColumn, mergeSheet } from './sheet.js';
+import { joinNotes, splitNotes } from './notesColumn.js';
+import { defaultSheet, NOTES_APP } from './excel.js';
+import { makeAviso, mergeAvisos } from './avisos.js';
+import { mergeClients } from './merge.js';
+import { applyChanges } from './importer.js';
+import { reviewItems, decideReview, undoDecision } from './review.js';
+import { notesAfter } from './importNotes.js';
 
 const DB_NAME = 'mis-clientes';
 const STORE = 'kv';
@@ -11,6 +18,8 @@ function defaults() {
     version: 1,
     clients: {},
     purgados: {}, // id -> fecha: clientes vaciados de la papelera (para que no vuelvan al sincronizar)
+    avisos: [], // informes de errores para Samuel (sin pantalla); viajan cifrados. Ver avisos.js
+    hoja: null, // definición de la tabla (columnas); viaja con los clientes. Ver sheet.js
     settings: {
       font: 'normal',
       saludo: 'Fernandito', // cómo le saluda la app al abrirla
@@ -18,9 +27,10 @@ function defaults() {
       casa: null, // {lat, lng, label}
       routeStart: 'ubicacion', // 'ubicacion' | 'casa'
       routeEnd: 'ultimo', // 'ultimo' | 'casa' | 'salida'
+      ocultarVisitados: false, // el ojo del mapa: esconde los pines verdes (solo en este aparato)
     },
     route: { stops: [], started: false, current: 0, visited: [], skipped: [], fecha: null, usada: null },
-    meta: { created: new Date().toISOString(), lastBackup: null, lastImport: null, importSig: null, importMapping: null, importSheet: null },
+    meta: { created: new Date().toISOString(), lastBackup: null, lastImport: null, importMapping: null, importSheet: null },
   };
 }
 
@@ -85,6 +95,10 @@ export async function load() {
       state.settings = { ...d.settings, ...(saved.settings || {}) };
       state.route = { ...d.route, ...(saved.route || {}) };
       state.meta = { ...d.meta, ...(saved.meta || {}) };
+      state.hoja = saved.hoja || null;
+      state.avisos = saved.avisos || [];
+      // Instalaciones que importaron antes de que existiera la hoja: se monta con la última carga
+      if (!state.hoja) state.hoja = sheetFromMeta(state.meta, new Date().toISOString());
     }
   } catch (e) {
     console.error('No se pudieron leer los datos', e);
@@ -181,6 +195,13 @@ export function addClient(fields, loc = null) {
 }
 
 export function updateClient(id, patch) {
+  const c = patchClient(id, patch);
+  if (c) save('clients');
+  return c;
+}
+
+// Cambia un cliente con la fecha de cada dato, sin guardar todavía (para cambiar muchos de una vez)
+function patchClient(id, patch) {
   const c = state.clients[id];
   if (!c) return null;
   const addrChanged = ADDRESS_KEYS.some((k) => k in patch && (patch[k] || '') !== (c[k] || ''));
@@ -189,7 +210,6 @@ export function updateClient(id, patch) {
   Object.assign(c, patch);
   if (addrChanged && !('lat' in patch) && c.geo !== 'manual') { c.geo = 'pendiente'; changed.push('geo'); }
   touch(c, changed);
-  save('clients');
   return c;
 }
 
@@ -273,8 +293,10 @@ export function deleteVisit(id, visitId) {
   save('clients');
 }
 
-export function replaceClients(clients) {
+export function replaceClients(clients, hoja = null) {
   state.clients = clients;
+  // Al volver a una versión también vuelven sus columnas (con fecha de ahora para que llegue a todos)
+  if (hoja) state.hoja = { ...hoja, mod: after(state.hoja && state.hoja.mod > now() ? state.hoja.mod : now()) };
   // Un cliente que vuelve (por ejemplo, desde una copia) deja de estar vaciado,
   // y se marca como cambiado ahora para que tampoco lo borre el otro aparato
   for (const id of Object.keys(clients)) {
@@ -285,6 +307,73 @@ export function replaceClients(clients) {
   }
   state.route.stops = state.route.stops.filter((id) => clients[id] && !clients[id].borrado);
   save('clients');
+}
+
+// ---------- Tabla del ordenador ----------
+
+// Un cliente nuevo desde la tabla (fila nueva). Sin dirección todavía: no se busca en el mapa
+// hasta que se escriba (como un cliente nuevo sin dirección en «Nuevo»).
+export function addEmptyClient() {
+  const c = newClient({ nombre: 'Cliente nuevo' });
+  c.origen = 'manual';
+  c.geo = 'fallo';
+  state.clients[c.id] = c;
+  save('clients');
+  return c.id;
+}
+
+// Escribe en una celda de la tabla lo que se ha tecleado, tal cual (solo espacios cuenta como
+// vacía). El nombre es obligatorio: vacío no se guarda. En la columna de notas, las notas del
+// móvil que siguen igual al final se quedan como notas; lo demás es su texto.
+export function setCell(clientId, col, value) {
+  const c = state.clients[clientId];
+  if (!c || !col || col.key === NOTES_APP) return { ok: false };
+  const v = keepCell(value);
+  if (col.key === 'nombre' && !v) return { ok: false, motivo: 'nombre' };
+  if (col.key === 'observaciones') {
+    if (v === joinNotes(c.observaciones, c.notas)) return { ok: true };
+    const prev = c.observaciones || '';
+    const { base, borrar } = splitNotes(v, c.notas, prev);
+    if (base !== prev) updateClient(clientId, { observaciones: base });
+    for (const id of borrar) deleteNote(clientId, id);
+    return { ok: true };
+  }
+  if (v !== String(cellValue(c, col) ?? '')) updateClient(clientId, cellPatch(c, col, v));
+  return { ok: true };
+}
+
+// La hoja guardada o, si nunca se cargó un Excel, la de siempre (para poder cambiar columnas)
+function sheetToEdit() {
+  return state.hoja || defaultSheet(activeClients());
+}
+const sheetStamp = () => stampAfter(state.hoja && state.hoja.mod, now());
+
+export function addSheetColumn(title, afterId = null) {
+  const { hoja, col } = addColumn(sheetToEdit(), title, afterId, sheetStamp());
+  setSheet(hoja);
+  return col;
+}
+
+export function renameSheetColumn(id, title) {
+  setSheet(renameColumn(sheetToEdit(), id, title, sheetStamp()));
+}
+
+// Quita la columna. Si es una columna propia, borra también lo escrito en ella en cada cliente
+// (con su fecha, para que se borre en el otro aparato). Si es de un dato (teléfono, población…),
+// el dato se queda en la ficha.
+export function removeSheetColumn(id) {
+  const hoja = sheetToEdit();
+  const col = hoja.cols.find((c) => c.id === id);
+  if (!col) return;
+  if (col.key.startsWith('extra:')) {
+    const name = col.key.slice('extra:'.length);
+    for (const c of Object.values(state.clients)) {
+      if (!c.extra || !(name in c.extra)) continue;
+      const { [name]: _gone, ...rest } = c.extra;
+      patchClient(c.id, { extra: rest });
+    }
+  }
+  setSheet(removeColumn(hoja, id, sheetStamp()));
 }
 
 // ---------- Por revisar (cambios del Excel aplazados) ----------
@@ -301,30 +390,43 @@ export function reviewClients() {
   return Object.values(state.clients).filter(needsReview);
 }
 
-// choice: 'excel' (usar lo del Excel) | 'mio' (quedarme con lo que tengo).
-// Devuelve una copia de antes para poder deshacer.
-export function resolveReview(id, choice) {
+// choice: 'excel' (usar lo del Excel, «Con el nuevo») | 'mio' (quedarme con lo de la app,
+// «Con el antiguo»; en un choque ya aplicado vuelve lo que había). fields: solo esos datos
+// (por defecto todos). Ver decideReview. Devuelve una copia de antes para poder deshacer.
+export function resolveReview(id, choice, fields = null) {
   const c = state.clients[id];
   if (!c || !c.revisar) return null;
   const before = JSON.parse(JSON.stringify(c));
   const touched = ['revisar'];
-  if (choice === 'excel') Object.assign(c, applyChanges(c, reviewItems(c), c.revisar.coords, touched));
-  delete c.revisar;
+  const d = decideReview(c, choice, fields);
+  Object.assign(c, applyChanges(c, d.changes, d.coords, touched));
+  if (d.borrarNotas.length) c.notas = notesAfter(c.notas, d.borrarNotas, '', now());
+  if (d.revisar) c.revisar = d.revisar; else delete c.revisar;
   touch(c, touched);
   save('clients');
-  return { before, touched: [...new Set(touched)] };
+  return { before, fields, touched: [...new Set(touched)], notas: d.borrarNotas };
 }
 
-// Deshace solo lo que tocó resolveReview (no pisa otros datos)
+// Deshace solo esa decisión: sus datos y su pregunta (ver undoDecision). Lo decidido después en
+// otros datos del mismo cliente no se toca.
 export function undoReview(undo) {
   const c = undo && state.clients[undo.before.id];
   if (!c) return;
-  for (const g of undo.touched) {
-    for (const k of groupKeys(groupOf(g))) {
-      if (undo.before[k] === undefined) delete c[k]; else c[k] = undo.before[k];
-    }
+  const r = undoDecision(c, undo);
+  for (const [k, v] of Object.entries(r.patch)) {
+    if (v === undefined) delete c[k]; else c[k] = v;
   }
-  touch(c, undo.touched);
+  if (r.revisar) c.revisar = r.revisar; else delete c.revisar;
+  // Las notas del móvil que se borraron al decidir vuelven
+  const back = new Set(undo.notas || []);
+  if (back.size) {
+    c.notas = (c.notas || []).map((n) => {
+      if (!back.has(n.id) || !n.borrada) return n;
+      const { borrada, ...rest } = n;
+      return { ...rest, restaurada: now() };
+    });
+  }
+  touch(c, r.touched);
   save('clients');
 }
 
@@ -414,6 +516,17 @@ export function setSetting(key, value) {
   state.settings[key] = value;
   save('settings');
 }
+// Guarda un informe técnico para Samuel; su padre no lo ve. `aparato`: 'ordenador' o 'móvil'
+export function addAviso(info, aparato = 'aparato') {
+  const aviso = makeAviso(info, now(), aparato);
+  state.avisos = mergeAvisos(state.avisos, [aviso]);
+  save('avisos');
+  return aviso;
+}
+export function setSheet(hoja) {
+  state.hoja = hoja;
+  save('hoja');
+}
 export function setMeta(key, value) {
   state.meta[key] = value;
   save('meta');
@@ -427,14 +540,30 @@ export function backupData() {
     version: 1,
     exportado: now(),
     clients: state.clients,
+    ...(state.hoja ? { hoja: state.hoja } : {}), // las columnas de la tabla (títulos y orden)
     settings: { casa: state.settings.casa },
   };
+}
+
+// Une una copia (ya validada con validateBackup) con lo que hay aquí, sin borrar nada: los
+// clientes dato a dato y la hoja, la más nueva. Las copias de antes no traen hoja: se queda la
+// de aquí. Devuelve las cuentas de mergeClients ({ nuevos, actualizados }).
+export function mergeBackup(data) {
+  const { clients, stats } = mergeClients(state.clients, data.clients);
+  replaceClients(clients);
+  if (data.hoja && Array.isArray(data.hoja.cols)) {
+    const hoja = mergeSheet(state.hoja, data.hoja);
+    if (hoja !== state.hoja) setSheet(hoja);
+  }
+  return stats;
 }
 
 export async function wipeAll() {
   const d = defaults();
   state.clients = {};
   state.purgados = {};
+  state.hoja = null;
+  state.avisos = [];
   state.route = d.route;
   state.meta = { ...d.meta, created: state.meta.created };
   await flush();
@@ -442,9 +571,11 @@ export async function wipeAll() {
 }
 
 // Aplica lo que llega de la sincronización sin pisar cambios hechos mientras tanto
-export function applySynced(clients, purgados) {
+export function applySynced(clients, purgados, hoja, avisos) {
   state.clients = clients;
   state.purgados = purgados || {};
+  if (hoja) state.hoja = hoja;
+  if (avisos) state.avisos = mergeAvisos(state.avisos, avisos);
   state.route.stops = state.route.stops.filter((id) => clients[id] && !clients[id].borrado);
   save('clients');
 }
