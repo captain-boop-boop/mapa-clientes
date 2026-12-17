@@ -116,7 +116,7 @@ export default function moreView(ctx) {
           h('ul.menu',
             item('file-up', 'Cargar el Excel de clientes', m.lastImport ? `Última vez ${formatRelative(m.lastImport)}. Si lo vuelves a cargar, se pone al día con lo nuevo.` : 'Pon los clientes del Excel en el mapa.', () => navigate('#/importar')),
             item('file-spreadsheet', 'Ver la tabla de clientes', 'El Excel definitivo, con las columnas de tu Excel y lo apuntado en la app.', () => navigate('#/tabla')),
-            item('file-down', 'Sacar un Excel con todo', 'Con las mismas columnas de tu Excel, más notas, visitas y posiciones.', exportExcel),
+            item('file-down', 'Sacar un Excel con todo', 'Con las columnas de tu Excel, en su orden, y las notas apuntadas en el móvil.', exportExcel),
             item('list', 'Por revisar', reviewClients().length ? 'Datos distintos en el Excel y en la app, para elegir con cuál te quedas.' : 'Nada pendiente.', () => navigate('#/revisar'), reviewClients().length ? String(reviewClients().length) : null))),
         h('section',
           h('h2.section-title', isDesktop() ? 'Móvil' : 'Ordenador'),

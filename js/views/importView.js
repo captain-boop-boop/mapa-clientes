@@ -158,7 +158,7 @@ export default function importView(ctx) {
     show(h('section',
       h('p', first
         ? 'Elige el archivo Excel con tus clientes. La app busca sola qué columna es el nombre, la dirección, el teléfono… y coloca a cada cliente en el mapa.'
-        : 'Elige el Excel actualizado. La app lo compara con lo que ya tienes y pone al día lo que ha cambiado. No se borra ningún cliente, y tus notas y visitas no se tocan.'),
+        : 'Elige el Excel actualizado. La app lo compara con lo que ya tienes y pone al día lo que ha cambiado. Lo que escribiste en sus celdas se queda tal cual. No se borra ningún cliente y las visitas no se tocan.'),
       h('button.btn.btn-primary.btn-block.big', { onclick: choose }, icon('file-spreadsheet'), 'Elegir el archivo Excel'),
       h('p.hint', { style: { marginTop: '0.75rem' } }, 'Vale cualquier Excel (.xlsx, .xls) o .csv. Si te lo han mandado por WhatsApp o correo, búscalo en Descargas.')));
   }

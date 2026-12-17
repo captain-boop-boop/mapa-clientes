@@ -1942,6 +1942,7 @@ test('letras: agrupar con «Otros» primero, Ñ tras N y cada grupo de la A a la
 });
 
 // ---------- Revisión final de la tabla: arreglos ----------
+import { readFileSync } from 'node:fs';
 import { defaultSheet } from '../js/excel.js';
 import { restoredSheet } from '../js/history.js';
 import { saveOnLeave } from '../js/views/tableCells.js';
@@ -2121,4 +2122,11 @@ test('M-6: al cerrar la pestaña o esconder la ventana se guarda lo escrito en l
   win.dispatchEvent(new Event('pagehide'));
   doc.dispatchEvent(new Event('visibilitychange'));
   assert.equal(log.length, 4);
+});
+
+test('M-7: los textos no prometen lo que la app ya no hace', () => {
+  const leer = (f) => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+  assert.ok(!leer('js/views/moreView.js').includes('notas, visitas y posiciones'));
+  assert.ok(!leer('js/views/importView.js').includes('tus notas y visitas no se tocan'));
+  assert.ok(!leer('README.md').includes('más notas, última visita y posición'));
 });
