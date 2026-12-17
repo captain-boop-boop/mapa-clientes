@@ -13,7 +13,7 @@ import { runGeocoding } from '../geoqueue.js';
 import { header } from './common.js';
 import { exportExcel } from './moreView.js';
 import { buildTable, columnWidths, fillCell } from './tableGrid.js';
-import { cellEditor } from './tableCells.js';
+import { cellEditor, saveOnLeave } from './tableCells.js';
 import { tableBar } from './tableBar.js';
 import { openFilter } from './tableFilter.js';
 import { openColumnMenu } from './tableColumns.js';
@@ -297,6 +297,8 @@ export default function tableView(ctx) {
     if (quiet) return;
     if (reason === 'clients' || reason === 'hoja') refreshSoon();
   });
+  // Cerrar la pestaña con una celda abierta no pierde lo escrito
+  const stopSaveOnLeave = saveOnLeave(cells, store.flush);
   render();
 
   return {
@@ -307,6 +309,7 @@ export default function tableView(ctx) {
       bar.measure();
     },
     cleanup: () => {
+      stopSaveOnLeave();
       cells.close(true);
       closePopover();
       clearTimeout(later);

@@ -1944,6 +1944,7 @@ test('letras: agrupar con «Otros» primero, Ñ tras N y cada grupo de la A a la
 // ---------- Revisión final de la tabla: arreglos ----------
 import { defaultSheet } from '../js/excel.js';
 import { restoredSheet } from '../js/history.js';
+import { saveOnLeave } from '../js/views/tableCells.js';
 
 // Su Excel con anchos de columna, como el de verdad
 const ANCHOS = [4, 34, 30, 14, 8, 14, 12, 16, 60];
@@ -2095,4 +2096,29 @@ test('M-3: la copia de seguridad lleva la hoja; al unirla vuelven sus columnas y
   assert.equal(stats.nuevos, 1);
   assert.ok(store.state.clients[otro.id] && store.state.clients[c.id]);
   assert.equal(store.state.hoja, nueva);
+});
+
+test('M-6: al cerrar la pestaña o esconder la ventana se guarda lo escrito en la celda abierta', () => {
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const log = [];
+  let open = true;
+  const editor = { editing: () => open, close: (keep) => { log.push('cerrar:' + keep); open = false; } };
+  const stop = saveOnLeave(editor, () => log.push('guardar'), win, doc);
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.deepEqual(log, [], 'visible: nada');
+  doc.visibilityState = 'hidden';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.deepEqual(log, ['cerrar:true', 'guardar']);
+  open = true;
+  win.dispatchEvent(new Event('pagehide'));
+  assert.deepEqual(log, ['cerrar:true', 'guardar', 'cerrar:true', 'guardar']);
+  win.dispatchEvent(new Event('pagehide'));
+  assert.equal(log.length, 4, 'sin celda abierta no hace nada');
+  // Al salir de la tabla se quitan
+  open = true;
+  stop();
+  win.dispatchEvent(new Event('pagehide'));
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(log.length, 4);
 });

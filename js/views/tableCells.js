@@ -91,3 +91,21 @@ export function cellEditor({ root, textOf, multiline, save, onClose }) {
     editingCell: () => (cur ? cur.td : null),
   };
 }
+
+// Al cerrar la pestaña o la ventana puede que la celda abierta no llegue a perder el foco (y sin
+// eso no se guarda): al esconderse la página se cierra guardando lo escrito y `flush` lo escribe
+// en el aparato en ese momento. Devuelve la función que quita los avisos (al salir de la tabla).
+export function saveOnLeave(editor, flush, win = globalThis.window, doc = globalThis.document) {
+  const commit = () => {
+    if (!editor.editing()) return;
+    editor.close(true);
+    flush();
+  };
+  const onVisibility = () => { if (doc.visibilityState === 'hidden') commit(); };
+  win.addEventListener('pagehide', commit);
+  doc.addEventListener('visibilitychange', onVisibility);
+  return () => {
+    win.removeEventListener('pagehide', commit);
+    doc.removeEventListener('visibilitychange', onVisibility);
+  };
+}

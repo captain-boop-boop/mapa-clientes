@@ -1481,6 +1481,17 @@ def scenario_table(pw):
     page.locator('.cell-editor').press('Escape')
     page.wait_for_timeout(200)
     check(page.locator('.cell-editor').count() == 0 and client('Bar Luis')['telefono'] == '600000002', 'Esc deja la celda como estaba')
+    # Cerrar la pestaña con una celda abierta (sin salir de ella): lo escrito se guarda en el aparato
+    cell('Ferretería Ana', 'Reference Field 1').click()
+    page.locator('.cell-editor').wait_for()
+    page.locator('.cell-editor').fill('Ruta 7')
+    page.evaluate("() => window.dispatchEvent(new PageTransitionEvent('pagehide'))")
+    page.wait_for_timeout(400)
+    saved = page.evaluate('''(id) => new Promise((ok) => { const r = indexedDB.open('mis-clientes'); r.onsuccess = () => {
+      const g = r.result.transaction('kv').objectStore('kv').get('state');
+      g.onsuccess = () => ok((((g.result || {}).clients || {})[id] || {}).extra || {}); }; })''', ids['Ferretería Ana'])
+    check(page.locator('.cell-editor').count() == 0 and saved.get('Reference Field 1') == 'Ruta 7',
+          'al cerrar la pestaña con la celda abierta, lo escrito queda guardado: ' + repr(saved))
 
     # Celda con salto de línea (Alt+Intro en su Excel): pasar por ella sin escribir no la cambia
     paco = client('Taller Paco')
