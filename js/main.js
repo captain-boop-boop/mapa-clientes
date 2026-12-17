@@ -278,8 +278,11 @@ async function start() {
     },
   });
 
+  let shownHideVisited = !!state.settings.ocultarVisitados;
   on((reason) => {
-    if (['clients', 'geo', 'geo-progress', 'route', 'settings'].includes(reason)) refreshMarkers();
+    if (['clients', 'geo', 'geo-progress', 'route'].includes(reason)) refreshMarkers();
+    // Un ajuste cualquiera no redibuja los pines: solo el ojo de «ocultar visitados»
+    if (reason === 'settings' && !!state.settings.ocultarVisitados !== shownHideVisited) { shownHideVisited = !!state.settings.ocultarVisitados; refreshMarkers(); }
     if (['clients', 'route', 'settings', 'geo'].includes(reason)) scheduleRoute();
     if (reason === 'route-geo' || reason === 'route') drawRouteLayer();
     if (reason === 'route' || reason === 'clients') { renderTabs(tabFor(parseHash().path)); updateTabsVisibility(parseHash().path); }

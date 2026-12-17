@@ -1757,6 +1757,21 @@ def scenario_map_filter(pw):
     app.shot('82-mapa-con-visitados')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
+    # En un móvil estrecho el ojo no tapa los chips (ni con el aviso de ubicando)
+    app = App(pw, width=360, height=740)
+    app.open()
+    load_demo(app)
+    app.page.evaluate("() => { const s = window.__app.store; const c = Object.values(s.state.clients)[0]; s.state.route.stops = []; s.save('route'); }")
+    app.page.wait_for_timeout(500)
+    boxes = app.page.evaluate("""() => {
+      const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
+      return { eye: r(document.querySelector('.map-eye')), chips: [...document.querySelectorAll('.map-chip')].map(r) };
+    }""")
+    ey = boxes['eye']
+    solape = [c for c in boxes['chips'] if not (c[2] <= ey[0] or c[0] >= ey[2] or c[3] <= ey[1] or c[1] >= ey[3])]
+    check(not solape, 'a 360 px el ojo no tapa los chips: %s %s' % (ey, boxes['chips']))
+    app.shot('83-mapa-360')
+    app.close()
 
 
 SCENARIOS = {

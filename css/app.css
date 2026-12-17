@@ -729,16 +729,17 @@ a { color: var(--peach); }
 
 /* Ojo: ocultar / mostrar los visitados */
 .map-eye {
-  position: absolute; z-index: 3; right: 0.75rem; top: calc(4.6rem + var(--safe-t));
+  position: absolute; z-index: 3; right: 0.75rem; top: calc(0.75rem + var(--safe-t));
   width: var(--tap); height: var(--tap); padding: 0; border-radius: 50%; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
   color: var(--ink); border: 1px solid var(--line-strong); box-shadow: var(--shadow-1);
 }
 .map-eye .ico { width: 1.6rem; height: 1.6rem; color: var(--ink); }
-.map-eye[aria-pressed='true'] { background: var(--peach); border-color: transparent; }
-.map-eye[aria-pressed='true'] .ico { color: var(--on-accent); }
-@media (min-width: 36rem) { .map-eye { top: calc(0.75rem + var(--safe-t)); } }
+.map-eye.off { background: var(--peach); border-color: transparent; }
+.map-eye.off .ico { color: var(--on-accent); }
+/* En móvil el ojo va en la fila del buscador: el buscador se acorta para dejarle sitio */
+@media (max-width: 35.99rem) { .map-search { right: calc(var(--tap) + 1.25rem); } }
 
 /* Tarjeta del cliente sobre el mapa */
 .sheet {

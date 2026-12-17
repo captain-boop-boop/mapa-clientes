@@ -143,10 +143,10 @@ export default function mapView(ctx) {
   function renderEye() {
     const off = !!state.settings.ocultarVisitados;
     clear(eyeBtn);
+    eyeBtn.classList.toggle('off', off);
     eyeBtn.append(icon(off ? 'eye-off' : 'eye'));
     eyeBtn.setAttribute('aria-label', off ? 'Mostrar visitados' : 'Ocultar visitados');
     eyeBtn.setAttribute('title', off ? 'Mostrar visitados' : 'Ocultar visitados');
-    eyeBtn.setAttribute('aria-pressed', String(off));
   }
   renderEye();
 
