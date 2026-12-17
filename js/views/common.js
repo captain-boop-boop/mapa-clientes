@@ -7,10 +7,13 @@ import { haversine, hasLocation, formatDistance, formatDriveTime, formatRelative
 import * as store from '../store.js';
 import { inRoute, getClient } from '../store.js';
 
+// Con flecha de volver, en el ordenador se quitan las pestañas de arriba y este
+// título sube a su sitio (ver .has-back en app.css). Sin título (title null)
+// quedan solo los botones.
 export function header(title, { back = true, backTo = '#/mapa', actions = [] } = {}) {
-  return h('header.view-header',
+  return h('header.view-header' + (back ? '.has-back' : '') + (title == null ? '.no-title' : ''),
     back ? h('button.btn.btn-icon.btn-ghost', { onclick: () => goBack(backTo), 'aria-label': 'Volver' }, icon('arrow-left')) : null,
-    h('h1', title),
+    title == null ? null : h('h1', title),
     ...actions);
 }
 

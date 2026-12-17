@@ -1097,3 +1097,59 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   .print-code .pc-qr svg { width: 100%; height: auto; display: block; }
   .print-code .pc-text { font: 10.5pt/1.5 ui-monospace, 'Courier New', monospace; white-space: pre-wrap; word-break: break-all; border: 0.6pt solid #999; padding: 4mm; border-radius: 2mm; }
 }
+
+/* ---------- Pestañas: la elegida, levantada; «Más» solo con los tres puntos ---------- */
+.tab[aria-current='page'] .ico { box-shadow: 0 6px 12px -5px rgba(0, 0, 0, 0.9), 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.16); }
+@media (min-width: 900px) {
+  #tabs.pc { grid-template-columns: 1fr 1fr 4.4rem; gap: 0.4rem; }
+  body.layout-wide #tabs.pc, body.layout-mapa-tabla #tabs.pc { grid-template-columns: minmax(0, 12rem) minmax(0, 12rem) 4.4rem; }
+  .tab .ico, .tab[aria-current='page'] .ico { box-shadow: none; }
+  .tab[aria-current='page'] {
+    background: linear-gradient(180deg, rgba(248, 177, 149, 0.27), rgba(248, 177, 149, 0.17));
+    box-shadow: 0 10px 18px -8px rgba(0, 0, 0, 0.95), 0 2px 5px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    transform: translateY(-1px);
+  }
+  .tab.icon-only .ico { width: 1.75rem; height: 1.75rem; padding: 0; }
+  /* Pantallas con flecha de volver: fuera las pestañas de arriba; su título sube a su sitio */
+  #app:has(#panel .view-header.has-back) #tabs { display: none; }
+}
+
+/* Cabecera sin título (la lista en el ordenador): solo sus botones, a lo ancho */
+.view-header.no-title { gap: 0.6rem; }
+.view-header.no-title > .btn { flex: 1; }
+
+/* ---------- Lista: cabecera fina por letra ---------- */
+.letter-head {
+  height: 1.55rem; line-height: 1.55rem; padding: 0 1rem 0 calc(1rem + 46px + 0.85rem);
+  background: var(--bar); color: var(--peach); font-size: 0.8rem; font-weight: 800; letter-spacing: 0.06em;
+  box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line);
+}
+
+/* ---------- Abecedario a la izquierda (como el del iPhone) ---------- */
+.alpha-index {
+  position: fixed; z-index: 6; width: 2.5rem; padding-left: 0.3rem;
+  display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
+  opacity: 0; pointer-events: none; transition: opacity 0.35s ease;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.alpha-index.on { opacity: 1; pointer-events: auto; transition-duration: 0.12s; }
+.alpha-rail {
+  position: relative; width: 1.6rem; padding: 0.3rem 0; border-radius: 0.8rem;
+  display: flex; flex-direction: column; align-items: stretch;
+  background: var(--glass); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow-1);
+}
+.alpha-item {
+  display: block; height: var(--step, 20px); line-height: var(--step, 20px); text-align: center;
+  font-size: min(0.74rem, calc(var(--step, 20px) * 0.7)); font-weight: 800; color: var(--peach);
+  transition: transform 0.12s ease-out, color 0.12s ease-out; will-change: transform;
+}
+.alpha-item.on { color: #ffffff; }
+.alpha-bubble {
+  position: absolute; left: 4.2rem; top: 0; transform: translateY(-50%);
+  width: 4.8rem; height: 4.8rem; border-radius: 50%; display: grid; place-items: center; pointer-events: none;
+  background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow-2);
+  color: var(--peach); font-size: 2.5rem; font-weight: 800; line-height: 1;
+}
+.alpha-bubble.word { font-size: 1.15rem; letter-spacing: 0.01em; }

@@ -59,7 +59,7 @@ const TABS_MOVIL = [
 const TABS_PC = [
   { id: 'clientes', label: 'Clientes', icon: 'users', hash: '#/clientes' },
   { id: 'ruta', label: 'Ruta', icon: 'route', hash: '#/ruta' },
-  { id: 'mas', label: 'Más', icon: 'ellipsis', hash: '#/mas' },
+  { id: 'mas', label: 'Más', icon: 'ellipsis', hash: '#/mas', iconOnly: true },
 ];
 
 let current = null; // {view, path, cleanup, onMarker, onMapClick}
@@ -100,12 +100,15 @@ function renderTabs(active) {
         h('span', t.label)));
       continue;
     }
-    nav.appendChild(h('button.tab', {
+    // «Más» va solo con los tres puntos: su nombre lo leen el lector de pantalla y el ratón
+    nav.appendChild(h('button.tab' + (t.iconOnly ? '.icon-only' : ''), {
       type: 'button',
       dataset: { tab: t.id },
       'aria-current': t.id === active ? 'page' : null,
+      'aria-label': t.iconOnly ? t.label : null,
+      title: t.iconOnly ? t.label : null,
       onclick: () => navigate(t.hash, { replace: t.id === active }),
-    }, icon(t.icon), t.label, t.id === 'ruta' && n ? h('span.badge', String(n)) : null));
+    }, icon(t.icon), t.iconOnly ? null : t.label, t.id === 'ruta' && n ? h('span.badge', String(n)) : null));
   }
 }
 

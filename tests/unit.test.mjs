@@ -12,6 +12,7 @@ import { parseCartoCiudad, parseNominatim, geocodeText } from '../js/geocode.js'
 import { googleRouteUrl, googleNavigateUrl, optimizeOrder } from '../js/routing.js';
 import { pendingPastRoute, dayLabel, visitDateFor, dayKey } from '../js/pastRoute.js';
 import { diffVersions, restoreClients, deviceOf } from '../js/history.js';
+import { letterOf, groupByLetter, LETRAS } from '../js/letters.js';
 import { sheetFromImport, sheetFromMeta, addColumn, renameColumn, removeColumn, notesColumn, mergeSheet, cellValue, cellPatch, fichaExtras } from '../js/sheet.js';
 
 const require = createRequire(import.meta.url);
@@ -1901,4 +1902,41 @@ test('ficha: columnas propias con el título actual de la hoja y en su orden', (
   const c = { extra: { z: 'Sur', 'Columna A': '12', 'Columna C': 'texto', y: '', quitada: 'x' } };
   assert.deepEqual(fichaExtras(c, hoja), [['Nº', '12'], ['Área', 'Sur'], ['C', 'texto']]);
   assert.equal(fichaExtras(c, null), null);
+});
+
+// ---------- Lista: cabeceras por letra ----------
+
+test('letras: la letra de cada cliente (sin tildes, Ñ aparte, números y símbolos en Otros)', () => {
+  assert.equal(letterOf('Ácaro Limpiezas'), 'A');
+  assert.equal(letterOf('abogados'), 'A');
+  assert.equal(letterOf('  Él y Ella'), 'E');
+  assert.equal(letterOf('3GH Instalaciones'), 'Otros');
+  assert.equal(letterOf('(Bar) La Esquina'), 'Otros');
+  assert.equal(letterOf('«Kiosco»'), 'Otros');
+  assert.equal(letterOf('Ñu Distribuciones'), 'Ñ');
+  assert.equal(letterOf('ñandú'), 'Ñ');
+  assert.equal(letterOf('Nuria'), 'N');
+  assert.equal(letterOf('Çava'), 'C');
+  assert.equal(letterOf('Über'), 'U');
+  assert.equal(letterOf(''), 'Otros');
+  assert.equal(letterOf(null), 'Otros');
+  assert.equal(letterOf(undefined), 'Otros');
+  assert.equal(letterOf(2024), 'Otros');
+});
+
+test('letras: agrupar con «Otros» primero, Ñ tras N y cada grupo de la A a la Z', () => {
+  const cs = ['Zapatería Luz', 'Ñu Distribuciones', '3GH Instalaciones', 'Ácaro Limpiezas', 'Nuria Peluquería', 'abeto Muebles', '24 Horas Kiosco', 'Óptica Sol', 'Bar Pepe']
+    .map((nombre, i) => ({ id: 'c' + i, nombre }));
+  const g = groupByLetter(cs);
+  assert.deepEqual(g.map((x) => x.letra), ['Otros', 'A', 'B', 'N', 'Ñ', 'O', 'Z']);
+  assert.deepEqual(g[0].clientes.map((c) => c.nombre), ['24 Horas Kiosco', '3GH Instalaciones']);
+  assert.deepEqual(g[1].clientes.map((c) => c.nombre), ['abeto Muebles', 'Ácaro Limpiezas']);
+  assert.equal(g.reduce((n, x) => n + x.clientes.length, 0), cs.length); // no se pierde ninguno
+  assert.deepEqual(groupByLetter([]), []);
+  // Sin «Otros» si nadie empieza por número o símbolo
+  assert.equal(groupByLetter([{ nombre: 'Bar' }, { nombre: 'Asador' }])[0].letra, 'A');
+  // El orden de las letras: Otros, A…N, Ñ, O…Z
+  assert.equal(LETRAS[0], 'Otros');
+  assert.equal(LETRAS.indexOf('Ñ'), LETRAS.indexOf('N') + 1);
+  assert.equal(LETRAS.length, 28);
 });

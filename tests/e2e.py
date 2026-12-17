@@ -239,11 +239,12 @@ def install_mocks(page, calls, offline=False):
 class App:
     def __init__(self, pw, width=412, height=880, mobile=True, geo=(40.3290, -3.7650), offline=False, dpr=None):
         self.browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
+        # geo=None: sin permiso de ubicación (no se sabe dónde está)
+        where = {'geolocation': {'latitude': geo[0], 'longitude': geo[1], 'accuracy': 25}, 'permissions': ['geolocation']} if geo else {}
         self.ctx = self.browser.new_context(
             viewport={'width': width, 'height': height}, device_scale_factor=dpr or (2 if mobile else 1),
             is_mobile=mobile, has_touch=mobile, locale='es-ES', timezone_id='Europe/Madrid',
-            geolocation={'latitude': geo[0], 'longitude': geo[1], 'accuracy': 25}, permissions=['geolocation'],
-            accept_downloads=True)
+            accept_downloads=True, **where)
         self.page = self.ctx.new_page()
         self.calls = []
         self.errors = []
@@ -1774,7 +1775,293 @@ def scenario_map_filter(pw):
     app.close()
 
 
+# Clientes inventados: empiezan por números, símbolos, tildes y Ñ (como los de su Excel)
+NOMBRES_LETRAS = [
+    '3GH Instalaciones', '24 Horas Kiosco', '(Bar) La Esquina', '7 Llaves Cerrajería',
+    'Ácaro Limpiezas', 'Abeto Muebles', 'Asesoría Prado', 'Autos Lince',
+    'Bar Pepe', 'Bodegas Rivas', 'Bazar Oriente', 'Cafetería Sol', 'Carpintería Hermanos Gil', 'Cristalería Norte',
+    'Droguería Luna', 'Distribuciones Sur', 'Electricidad Ortiz', 'Estanco Mayor', 'Él y Ella Moda',
+    'Ferretería Centro', 'Fruterías Vega', 'Fontanería Rápida', 'Gestoría Alba', 'Gráficas Alba',
+    'Hostal Paloma', 'Herboristería Salud', 'Imprenta Rayo', 'Inmobiliaria Puerta', 'Joyería Brillo', 'Jardinería Verde',
+    'Librería Papel', 'Lavandería Blanca', 'Mercería Hilo', 'Muebles Roble', 'Mármoles Sierra',
+    'Nuria Peluquería', 'Neumáticos Paco', 'Ñu Distribuciones', 'Ñandú Viajes', 'Óptica Sol', 'Oficinas Torre',
+    'Panadería Espiga', 'Papelería Lápiz', 'Pinturas Arco', 'Restaurante Olivo', 'Reformas Ladrillo',
+    'Seguros Faro', 'Supermercado Plaza', 'Talleres Motor', 'Tintorería Seda', 'Viveros Rosal', 'Veterinaria Huellas',
+    'Zapatería Luz',
+]
+LETRAS_ESPERADAS = ['Otros', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'L', 'M', 'N', 'Ñ', 'O', 'P', 'R', 'S', 'T', 'V', 'Z']
+
+
+def add_named_clients(app, names, bad=0):
+    app.page.evaluate("""async ({ names, bad }) => {
+      const { newClient } = await import('./js/model.js');
+      const s = window.__app.store;
+      names.forEach((nombre, i) => {
+        const c = newClient({ nombre, poblacion: 'Getafe', direccion: 'Calle Mayor ' + (i + 1) });
+        c.lat = 40.30 + i * 0.002; c.lng = -3.73 - i * 0.002; c.geo = i < bad ? 'fallo' : 'exacta';
+        if (i < bad) { c.lat = null; c.lng = null; }
+        s.state.clients[c.id] = c;
+      });
+      s.save('clients');
+    }""", {'names': names, 'bad': bad})
+    app.page.wait_for_timeout(400)
+
+
+def no_greeting(app):
+    app.page.wait_for_timeout(100)
+    app.page.evaluate("() => document.querySelectorAll('.greeting').forEach((g) => g.remove())")
+
+
+def letter_heads(app):
+    return app.page.eval_on_selector_all('.letter-head', 'els => els.map((e) => e.textContent)')
+
+
+def head_offset(app, letra):
+    """Distancia (px) entre la cabecera de esa letra y el borde de abajo del buscador."""
+    return app.page.evaluate("""(l) => {
+      const h = document.querySelector(`.letter-head[data-letra="${l}"]`);
+      return h ? h.getBoundingClientRect().top - document.querySelector('.list-tools').getBoundingClientRect().bottom : null;
+    }""", letra)
+
+
+def index_item_center(app, letra):
+    return app.page.evaluate("""(l) => {
+      const it = document.querySelector(`.alpha-item[data-letra="${l}"]`);
+      const r = it.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];
+    }""", letra)
+
+
+def scroll_panel(app, dy):
+    app.page.evaluate('(dy) => document.getElementById("panel").scrollBy(0, dy)', dy)
+    app.page.wait_for_timeout(200)
+
+
+def scenario_list_letters(pw):
+    print('Escenario: lista con cabeceras por letra, abecedario y pestañas')
+    # ----- Móvil sin ubicación: sin «Más cerca» -----
+    app = App(pw, geo=None)
+    app.open()
+    add_named_clients(app, NOMBRES_LETRAS)
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_selector('.letter-head')
+    app.page.wait_for_timeout(1200)
+    check(app.page.locator('.chip', has_text='Más cerca').count() == 0, 'sin ubicación no sale «Más cerca»')
+    check(app.page.get_by_text('De la A a la Z').count() == 0, 'ya no está el botón «De la A a la Z»')
+    app.close()
+
+    # ----- Móvil con ubicación -----
+    app = App(pw)
+    app.open()
+    add_named_clients(app, NOMBRES_LETRAS)
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_selector('.letter-head')
+    app.page.wait_for_timeout(600)
+    no_greeting(app)
+    heads = letter_heads(app)
+    check(heads == LETRAS_ESPERADAS, 'cabeceras en orden, «Otros» primero y Ñ tras N: %s' % heads)
+    otros = app.page.evaluate("""() => {
+      const out = []; let inOtros = false;
+      for (const li of document.querySelectorAll('.client-list > li')) {
+        if (li.classList.contains('letter-head')) { inOtros = li.dataset.letra === 'Otros'; continue; }
+        if (inOtros) out.push(li.querySelector('.name').textContent);
+      }
+      return out;
+    }""")
+    check(sorted(otros) == sorted(['3GH Instalaciones', '24 Horas Kiosco', '(Bar) La Esquina', '7 Llaves Cerrajería']), 'en «Otros» los que empiezan por número o símbolo: %s' % otros)
+    a_group = app.page.evaluate("""() => {
+      const h = document.querySelector('.letter-head[data-letra="A"]'); const out = [];
+      for (let li = h.nextElementSibling; li && !li.classList.contains('letter-head'); li = li.nextElementSibling) out.push(li.querySelector('.name').textContent);
+      return out;
+    }""")
+    check('Ácaro Limpiezas' in a_group, 'Ácaro va en la A: %s' % a_group)
+    ratio = app.page.evaluate("() => document.querySelector('.letter-head').offsetHeight / document.querySelector('.client-row').offsetHeight")
+    check(0.25 <= ratio <= 0.42, 'la cabecera es fina, más o menos un tercio de una fila (%.2f)' % ratio)
+    check(app.page.get_by_text('De la A a la Z').count() == 0, 'no está el botón «De la A a la Z»')
+    near = app.page.locator('.chip', has_text='Más cerca')
+    check(near.count() == 1 and near.get_attribute('aria-pressed') == 'false', 'con ubicación sale «Más cerca», apagado')
+    check('on' not in (app.page.get_attribute('.alpha-index', 'class') or ''), 'el abecedario no se ve sin desplazar')
+    app.shot('90-lista-letras-movil')
+    scroll_panel(app, 500)
+    check('on' in app.page.get_attribute('.alpha-index', 'class'), 'al desplazar aparece el abecedario')
+    labels = app.page.eval_on_selector_all('.alpha-item', 'els => els.map((e) => e.textContent)')
+    check(labels[0] == '#' and labels[1:] == LETRAS_ESPERADAS[1:], 'el abecedario tiene «#» y solo las letras con clientes: %s' % labels)
+    box = app.page.eval_on_selector('.alpha-index', 'e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.bottom]; }')
+    tools_bottom = app.page.eval_on_selector('.list-tools', 'e => e.getBoundingClientRect().bottom')
+    check(box[0] < 10 and abs(box[1] - tools_bottom) < 2, 'va a la izquierda, debajo del buscador: %s' % box)
+    app.shot('91-lista-abecedario')
+    # Deslizar el dedo de la B a la M (toques de verdad, como en Android)
+    cdp = app.ctx.new_cdp_session(app.page)
+    bx, by = index_item_center(app, 'B')
+    mx, my = index_item_center(app, 'M')
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': bx, 'y': by}]})
+    app.page.wait_for_timeout(120)
+    check(abs(head_offset(app, 'B')) < 2, 'al tocar la B salta a la B')
+    for k in range(1, 9):
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': bx, 'y': by + (my - by) * k / 8}]})
+        app.page.wait_for_timeout(40)
+    app.page.wait_for_timeout(250)
+    check(abs(head_offset(app, 'M')) < 2, 'al deslizar el dedo hasta la M la lista va a la M (%s)' % head_offset(app, 'M'))
+    bubble = app.page.eval_on_selector('.alpha-bubble', 'e => [e.hidden, e.textContent]')
+    check(bubble == [False, 'M'], 'sale la burbuja grande con la M: %s' % bubble)
+    scales = app.page.evaluate("""() => ['L', 'M', 'N', 'B'].map((l) => {
+      const t = getComputedStyle(document.querySelector(`.alpha-item[data-letra="${l}"]`)).transform;
+      return t === 'none' ? 1 : new DOMMatrix(t).a;
+    })""")
+    check(scales[1] > 1.6 and 1.05 < scales[0] < scales[1] and 1.05 < scales[2] < scales[1] and scales[3] < 1.01,
+          'efecto lupa: la M crece y sus vecinas algo menos: %s' % [round(x, 2) for x in scales])
+    app.shot('92-lista-lupa')
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    app.page.wait_for_timeout(200)
+    check(app.page.eval_on_selector('.alpha-bubble', 'e => e.hidden'), 'al soltar se va la burbuja')
+    # Un toque en la R (aún visible)
+    rx, ry = index_item_center(app, 'R')
+    app.page.touchscreen.tap(rx, ry)
+    app.page.wait_for_timeout(250)
+    check(abs(head_offset(app, 'R')) < 2, 'un toque en la R salta a la R')
+    app.page.wait_for_timeout(2200)
+    check('on' not in app.page.get_attribute('.alpha-index', 'class'), 'al rato se esconde el abecedario')
+    # Con «menos movimiento» no crece, pero salta y sale la burbuja
+    app.page.emulate_media(reduced_motion='reduce')
+    scroll_panel(app, -300)
+    gx, gy = index_item_center(app, 'G')
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': gx, 'y': gy}]})
+    app.page.wait_for_timeout(150)
+    still = app.page.eval_on_selector('.alpha-item[data-letra="G"]', 'e => getComputedStyle(e).transform')
+    check(abs(head_offset(app, 'G')) < 2 and still == 'none', 'con «menos movimiento» salta a la G sin agrandar letras (%s)' % still)
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    app.page.emulate_media(reduced_motion='no-preference')
+    # «Más cerca»: encendido, por distancia y sin letras; apagado, otra vez de la A a la Z
+    app.page.evaluate('() => document.getElementById("panel").scrollTo(0, 0)')
+    near.click()
+    app.page.wait_for_timeout(300)
+    check(near.get_attribute('aria-pressed') == 'true', '«Más cerca» se enciende')
+    check(app.page.locator('.letter-head').count() == 0, 'encendido no hay cabeceras de letras')
+    scroll_panel(app, 400)
+    check('on' not in app.page.get_attribute('.alpha-index', 'class'), 'ni abecedario al desplazar')
+    app.page.evaluate('() => document.getElementById("panel").scrollTo(0, 0)')
+    app.shot('93-lista-mas-cerca')
+    near.click()
+    app.page.wait_for_timeout(300)
+    check(near.get_attribute('aria-pressed') == 'false' and letter_heads(app) == LETRAS_ESPERADAS, 'apagado vuelven las letras')
+    # Pestaña elegida con sombra (móvil: la pastilla de Clientes)
+    sh = app.page.evaluate("""() => [...document.querySelectorAll('#tabs .tab')].map((t) => [t.dataset.tab, getComputedStyle(t.querySelector('.ico')).boxShadow])""")
+    sel = [x for x in sh if x[0] == 'clientes'][0][1]
+    others = [x[1] for x in sh if x[0] != 'clientes']
+    check(sel != 'none' and all(o == 'none' for o in others), 'en el móvil la pestaña elegida lleva sombra: %s' % sh)
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # ----- Móvil estrecho: el buscador del mapa no se corta -----
+    app = App(pw, width=360, height=740)
+    app.open()
+    add_named_clients(app, NOMBRES_LETRAS[:6])
+    app.page.wait_for_selector('.map-search input')
+    app.page.wait_for_timeout(500)
+    no_greeting(app)
+    ph = app.page.get_attribute('.map-search input', 'placeholder')
+    fits = app.page.evaluate("""() => {
+      const i = document.querySelector('.map-search input'); const cs = getComputedStyle(i);
+      const c = document.createElement('canvas').getContext('2d'); c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      return c.measureText(i.placeholder).width <= i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    }""")
+    check(ph == 'Buscar cliente' and fits, 'a 360 px el buscador del mapa dice «Buscar cliente» y cabe (%s)' % ph)
+    app.shot('94-mapa-buscar-360')
+    app.close()
+
+    # ----- Ordenador -----
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open('#/clientes')
+    add_named_clients(app, ['Sin Sitio Talleres'] + NOMBRES_LETRAS, bad=1)
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_selector('.letter-head')
+    app.page.wait_for_timeout(600)
+    no_greeting(app)
+    check(app.page.locator('#panel .view-header h1').count() == 0, 'en el ordenador no se repite el título «Clientes»')
+    check(app.page.locator('#panel .view-header .btn', has_text='Nuevo').count() == 1, 'siguen los botones Tabla y Nuevo')
+    mas = app.page.locator('#tabs .tab[data-tab="mas"]')
+    check(mas.inner_text().strip() == '' and mas.get_attribute('aria-label') == 'Más', '«Más» va solo con los tres puntos y aria-label «Más»')
+    svg = mas.locator('svg').bounding_box()
+    check(svg and svg['width'] > 18, 'y los tres puntos se ven (%s)' % svg)
+    sh = app.page.evaluate("""() => [...document.querySelectorAll('#tabs .tab')].map((t) => [t.dataset.tab, getComputedStyle(t).boxShadow])""")
+    check(dict(sh)['clientes'] != 'none' and dict(sh)['ruta'] == 'none' and dict(sh)['mas'] == 'none', 'la pestaña elegida lleva sombra, las otras no: %s' % sh)
+    check(letter_heads(app)[:2] == ['Otros', 'A'] and app.page.locator('.chip', has_text='Más cerca').count() == 0, 'cabeceras también en el ordenador (sin «Más cerca»)')
+    app.shot('95-lista-letras-pc')
+    app.page.mouse.move(200, 600)
+    app.page.mouse.wheel(0, 700)
+    app.page.wait_for_timeout(300)
+    check('on' in app.page.get_attribute('.alpha-index', 'class'), 'con la rueda del ratón aparece el abecedario')
+    gx, gy = index_item_center(app, 'G')
+    app.page.mouse.move(gx, gy - 40)
+    app.page.mouse.move(gx, gy, steps=6)
+    app.page.wait_for_timeout(250)
+    check(abs(head_offset(app, 'G')) < 2, 'al pasar el ratón por la G salta a la G')
+    check(app.page.eval_on_selector('.alpha-bubble', 'e => [e.hidden, e.textContent]') == [False, 'G'], 'y sale la burbuja con la G')
+    app.shot('96-lista-lupa-pc')
+    app.page.mouse.move(300, 400)
+    app.page.wait_for_timeout(2200)
+    check('on' not in app.page.get_attribute('.alpha-index', 'class'), 'al quitar el ratón se esconde al rato')
+    # Con el ratón quieto en el borde mientras gira la rueda, no salta al aparecer debajo
+    app.page.mouse.move(14, 560)
+    app.page.mouse.wheel(0, 200)
+    app.page.wait_for_timeout(300)
+    before = app.page.evaluate('() => document.getElementById("panel").scrollTop')
+    app.page.mouse.move(16, 575)
+    app.page.wait_for_timeout(200)
+    after = app.page.evaluate('() => document.getElementById("panel").scrollTop')
+    check('on' in app.page.get_attribute('.alpha-index', 'class') and before == after, 'el abecedario aparece bajo el ratón quieto y no salta solo (%s → %s)' % (before, after))
+    app.page.mouse.move(300, 400)
+    app.page.wait_for_timeout(2200)
+    # Más de 150 clientes (su padre tiene unos 320): la T está más allá de «Ver más» y se llega igual
+    extra = [f'{w} {k}' for w in ['Almacenes', 'Bares', 'Comercial', 'Dental', 'Electro', 'Farmacia', 'Gráficas', 'Hostal', 'Imprenta', 'Joyas',
+                                  'Lácteos', 'Muebles', 'Neumáticos', 'Ópticas', 'Papelería', 'Recambios', 'Suministros', 'Textil', 'Viajes', 'Zumos'] for k in range(1, 9)]
+    add_named_clients(app, extra)
+    app.page.wait_for_timeout(300)
+    check(app.page.locator('text=Ver más').count() == 1 and app.page.locator('.letter-head[data-letra="T"]').count() == 0, 'con %d clientes la T aún no está pintada' % (len(extra) + 54))
+    scroll_panel(app, 300)
+    tx, ty = index_item_center(app, 'T')
+    app.page.mouse.move(tx, ty - 30)
+    app.page.mouse.move(tx, ty, steps=5)
+    app.page.wait_for_timeout(300)
+    check(abs(head_offset(app, 'T')) < 2 and app.page.locator('text=Ver más').count() == 0, 'al ir a la T se pintan todos y salta a la T')
+    app.page.mouse.move(300, 400)
+    # «Hace más que no voy» también se enciende y se apaga (encendido, sin letras)
+    app.page.evaluate("() => { const s = window.__app.store; const c = Object.values(s.state.clients).find((x) => x.nombre === 'Bar Pepe'); s.addVisit(c.id); }")
+    app.page.wait_for_timeout(400)
+    visita = app.page.locator('.chip', has_text='Hace más que no voy')
+    check(visita.count() == 1 and visita.get_attribute('aria-pressed') == 'false', 'con visitas sale «Hace más que no voy», apagado')
+    visita.click()
+    app.page.wait_for_timeout(300)
+    check(visita.get_attribute('aria-pressed') == 'true' and app.page.locator('.letter-head').count() == 0, 'encendido, sin letras')
+    visita.click()
+    app.page.wait_for_timeout(300)
+    check(visita.get_attribute('aria-pressed') == 'false' and app.page.locator('.letter-head').count() > 0, 'apagado, otra vez con letras')
+    # Pantallas con flecha de volver: sin pestañas arriba y su título en su sitio
+    app.page.evaluate('() => document.getElementById("panel").scrollTo(0, 0)')
+    app.page.locator('.chip.alert').click()
+    app.page.wait_for_selector('text=Clientes sin ubicar')
+    app.page.wait_for_timeout(500)
+    check(not app.page.locator('#tabs').is_visible(), '«Clientes sin ubicar»: sin las pestañas de arriba')
+    top = app.page.eval_on_selector('#panel .view-header', 'e => e.getBoundingClientRect().top')
+    check(top < 2 and app.page.inner_text('#panel .view-header h1') == 'Clientes sin ubicar', 'el título sube arriba del todo (%s)' % top)
+    app.shot('97-sin-ubicar-pc')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('#tabs').is_visible(), 'al volver, otra vez las pestañas')
+    app.page.locator('.client-row', has_text='Bar Pepe').click()
+    app.page.wait_for_timeout(600)
+    check(not app.page.locator('#tabs').is_visible() and app.page.inner_text('#panel .view-header h1') == 'Bar Pepe', 'la ficha en el panel: sin pestañas y con su nombre arriba')
+    app.shot('98-ficha-pc')
+    app.page.goto(BASE + '#/mas')
+    app.page.wait_for_timeout(500)
+    app.page.goto(BASE + '#/ayuda')
+    app.page.wait_for_timeout(500)
+    check(not app.page.locator('#tabs').is_visible(), 'ajustes («Cómo se usa»): sin pestañas')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
 SCENARIOS = {
+    'lista-letras': scenario_list_letters,
     'mapa-filtro': scenario_map_filter,
     'tabla': scenario_table,
     'extra': scenario_extra,

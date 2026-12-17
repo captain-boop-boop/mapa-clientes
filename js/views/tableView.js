@@ -250,7 +250,7 @@ export default function tableView(ctx) {
     }
     const ok = await confirmDialog({
       title: list.length === 1 ? `¿Borrar a ${list[0].nombre || 'Sin nombre'}?` : `¿Borrar ${list.length} clientes?`,
-      text: `${parts.join(' ')} ${list.length === 1 ? 'Irá' : 'Irán'} a la papelera; desde «Más» se pueden recuperar.`.trim(),
+      text: `${parts.join(' ')} ${list.length === 1 ? 'Irá' : 'Irán'} a la papelera; se pueden recuperar desde los tres puntos (⋯) que hay junto a «Ruta».`.trim(),
       ok: list.length === 1 ? 'Borrar cliente' : `Borrar ${list.length} clientes`,
       danger: true,
     });

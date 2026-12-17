@@ -10,6 +10,7 @@ import { geo } from '../geoqueue.js';
 import { norm, addressLine, hasLocation, telHref, primaryPhone, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
 import { distanceTo, emptyClients, isApprox, phoneAttrs, dotClass } from './common.js';
+import { fitPlaceholder } from './fitPlaceholder.js';
 
 let fittedOnce = false;
 
@@ -50,7 +51,9 @@ export default function mapView(ctx) {
 
   // ----- Buscador -----
   const results = h('div.search-results', { hidden: true });
-  const input = h('input', { type: 'search', placeholder: 'Buscar cliente o pueblo', 'aria-label': 'Buscar cliente', enterkeyhint: 'search', autocomplete: 'off' });
+  const input = h('input', { type: 'search', 'aria-label': 'Buscar cliente', enterkeyhint: 'search', autocomplete: 'off' });
+  // En el móvil estrecho no cabe entero: entonces solo «Buscar cliente»
+  const offFit = fitPlaceholder(input, ['Buscar cliente o pueblo', 'Buscar cliente']);
   const clearBtn = h('button.btn.btn-icon.small.btn-ghost', { type: 'button', 'aria-label': 'Borrar búsqueda', hidden: true, onclick: () => { input.value = ''; showResults(); input.focus(); } }, icon('x'));
   function showResults() {
     const q = input.value.trim();
@@ -240,7 +243,7 @@ export default function mapView(ctx) {
     overlay,
     onMarker: (id) => select(id),
     onMapClick: () => { if (selectedId) select(null); },
-    cleanup: () => mapMod.setRings(false),
+    cleanup: () => { mapMod.setRings(false); offFit(); },
     afterMount: () => {
       mapMod.refresh();
       // Desde la tabla se encuadran los elegidos cuando el mapa ya tiene su tamaño nuevo
