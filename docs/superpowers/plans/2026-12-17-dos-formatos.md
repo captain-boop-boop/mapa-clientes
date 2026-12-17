@@ -95,3 +95,23 @@ Lo decide Samuel en el chat el 17/12 (20:29–20:53). No cambia el spec; lo comp
 - [ ] «Editar contacto» y «Añadir»: fuera las casillas «Persona de contacto», «Correo» y «Código de cliente», salvo que su Excel tenga esa columna o el cliente ya tenga algo escrito en ella (para no esconder nada). Los correos y las personas los apunta él en Observaciones.
 - [ ] Excel descargado: las columnas ocultas («Latitud», «Longitud», «ID de la app») además de ocultas, sin ancho, para que no se noten.
 - [ ] «Reference Field 1» y el resto de sus columnas, como están.
+
+### Task 7: Coherencia (de la auditoría del 17/12; decisiones de Samuel a las 20:57)
+
+Hallazgos con su número en `.superpowers/sdd/2026-12-17-dos-formatos/auditoria.md`.
+
+**Files:** los que toque cada punto (sobre todo `js/views/editView.js`, `clientView.js`, `mapView.js`, `routeView.js`, `extraViews.js`, `tableView.js`, `syncView.js`, `common.js`, `css/app.css`), `docs/puesta-en-marcha.md`, `tests/e2e.py`.
+
+- [ ] (1) En el ordenador no se pide la ubicación: fuera «Estoy aquí» de «Editar contacto» y su frase de ayuda (y cualquier otro botón que use `getMyPosition`) cuando `isDesktop()`.
+- [ ] (3) Ningún texto dice que el Excel lleva las visitas; «Descargar Excel» describe lo que hace.
+- [ ] (4) «Vaciar la ruta» al terminar la ruta guiada: con `confirmDialog` como el otro «Vaciar» y con aspecto discreto (no primario, sin icono de papelera).
+- [ ] (8) Al borrar un cliente, en todos los sitios la misma frase para recuperarlo: «Lo tienes en Ajustes, Papelera.»
+- [ ] (9) Editar se llama siempre «Editar contacto», con un solo botón en la ficha del ordenador.
+- [ ] (11) Crear se llama siempre «Añadir cliente» (botón flotante, vacíos, tabla, título de la pantalla).
+- [ ] (12) La tabla: «Tabla», «Cargar Excel», «Descargar Excel».
+- [ ] (13) Clientes fuera del mapa: siempre «ubicar» («Sin ubicar», «Ubicar en el mapa», «Ubicando clientes…», «Ubicación aproximada»…), nunca «colocar».
+- [ ] (17) Comillas «» en todos los textos; (21) botones de peligro con el mismo estilo.
+- [ ] (24) La tarjeta del mapa tiene «WhatsApp» cuando la ficha lo tiene (mismo criterio).
+- [ ] Papelera: sin «Vaciar la papelera» (ni en el móvil ni en el ordenador: «ningún borrar todo»); la lista va por fecha de borrado, la más reciente arriba, con cabeceras finas por día como las de las letras («Hoy», «Ayer», «15 de diciembre»…). «Recuperar» se queda.
+- [ ] Móvil: «Desenlazar este aparato» fuera del móvil (se queda en el ordenador, en Sincronizar). «Borrar cliente», notas, visitas y «Ya lo he visitado» se quedan.
+- [ ] (2) del resto, (5), (14)–(16), (18)–(20), (22), (23), (25), (26): solo si es redacción o código muerto evidente y no choca con las tareas 1–6; lo demás, al informe para Samuel.
