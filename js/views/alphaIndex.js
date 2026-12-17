@@ -148,15 +148,15 @@ export function alphaIndex({ scroller, topOf, onPick }) {
     }
   }
 
-  el.addEventListener('pointerdown', (e) => {
+  rail.addEventListener('pointerdown', (e) => {
     if (!el.classList.contains('on')) return;
     e.preventDefault();
     dragging = true;
-    try { el.setPointerCapture(e.pointerId); } catch (err) { /* nada */ }
+    try { rail.setPointerCapture(e.pointerId); } catch (err) { /* nada */ }
     clearTimeout(hideTimer);
     point(e);
   });
-  el.addEventListener('pointermove', (e) => {
+  rail.addEventListener('pointermove', (e) => {
     if (!el.classList.contains('on')) return;
     // Con el ratón basta con pasar por encima; con el dedo, deslizarlo
     if (dragging || (e.pointerType === 'mouse' && armed)) point(e);
@@ -167,10 +167,10 @@ export function alphaIndex({ scroller, topOf, onPick }) {
     release();
     scheduleHide();
   };
-  el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', end);
-  el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { hovering = true; clearTimeout(hideTimer); } });
-  el.addEventListener('pointerleave', (e) => {
+  rail.addEventListener('pointerup', end);
+  rail.addEventListener('pointercancel', end);
+  rail.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { hovering = true; clearTimeout(hideTimer); } });
+  rail.addEventListener('pointerleave', (e) => {
     if (e.pointerType !== 'mouse') return;
     hovering = false;
     armed = true;

@@ -1127,12 +1127,14 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 
 /* ---------- Abecedario a la izquierda (como el del iPhone) ---------- */
 .alpha-index {
-  position: fixed; z-index: 6; width: 2.5rem; padding-left: 0.3rem;
+  position: fixed; z-index: 6; width: 1.9rem; padding-left: 0.3rem;
   display: flex; flex-direction: column; justify-content: center; align-items: flex-start;
   opacity: 0; pointer-events: none; transition: opacity 0.35s ease;
-  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
-.alpha-index.on { opacity: 1; pointer-events: auto; transition-duration: 0.12s; }
+.alpha-index.on { opacity: 1; transition-duration: 0.12s; }
+/* Solo la barra de letras recoge toques: junto a ella se llega a la fila del cliente */
+.alpha-index.on .alpha-rail { pointer-events: auto; touch-action: none; }
 .alpha-rail {
   position: relative; width: 1.6rem; padding: 0.3rem 0; border-radius: 0.8rem;
   display: flex; flex-direction: column; align-items: stretch;

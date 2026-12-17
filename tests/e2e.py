@@ -1891,6 +1891,10 @@ def scenario_list_letters(pw):
     tools_bottom = app.page.eval_on_selector('.list-tools', 'e => e.getBoundingClientRect().bottom')
     check(box[0] < 10 and abs(box[1] - tools_bottom) < 2, 'va a la izquierda, debajo del buscador: %s' % box)
     app.shot('91-lista-abecedario')
+    # Junto a las letras (donde está el avatar del cliente) el toque llega a la fila, no al abecedario
+    bx0, by0 = index_item_center(app, 'B')
+    quien = app.page.evaluate("([x, y]) => { const e = document.elementFromPoint(x, y); return e && !!e.closest('.alpha-index'); }", [bx0 + 30, by0])
+    check(quien is False, 'un toque junto a las letras no lo recoge el abecedario')
     # Deslizar el dedo de la B a la M (toques de verdad, como en Android)
     cdp = app.ctx.new_cdp_session(app.page)
     bx, by = index_item_center(app, 'B')
