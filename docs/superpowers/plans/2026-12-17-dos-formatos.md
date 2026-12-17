@@ -83,3 +83,15 @@ Spec, decisión 14.
 - [ ] Al arrancar y en `online`: si toca, guardar el mapa en segundo plano con `saveMap` (poco a poco, sin bloquear), una sola descarga a la vez, se puede reanudar.
 - [ ] En Ajustes, una línea: «Mapa sin internet: guardado» / «guardándose, N %» / «se guardará con wifi».
 - [ ] e2e: con la región de prueba pequeña (`window.__MAPA_REGION`), al abrir se guarda sola y Ajustes lo dice.
+
+### Task 6: Su Excel, sus nombres (añadido el 17/12 por la noche)
+
+Lo decide Samuel en el chat el 17/12 (20:29–20:53). No cambia el spec; lo completa.
+
+**Files:** `js/sheet.js`, `js/uploadPlan.js` (al construir o rehacer la hoja desde su archivo), `js/excel.js` (columnas ocultas), `js/views/tableGrid.js`, `js/views/editView.js`, `js/model.js` si hace falta, `tests/unit.test.mjs`, `tests/e2e.py`.
+
+- [ ] Columna de notas con un título que es una frase (como su columna I, «Nada: pero creo que es perro de presa…»): su título en la app y en el Excel descargado pasa a ser «Observaciones». Su `id` sigue siendo el título original, para que su Excel antiguo se siga reconociendo. Un título normal («Notas», «Observaciones», «Comentarios») no se toca. Pruebas unitarias: primera carga, subir su Excel antiguo después (sin columna repetida ni cambios falsos), y el Excel descargado.
+- [ ] Columna sin título (su columna A): en la app se llama «#» (cabecera de la tabla, ficha, menús de columna). En el Excel descargado sigue sin título, como en el suyo.
+- [ ] «Editar contacto» y «Añadir»: fuera las casillas «Persona de contacto», «Correo» y «Código de cliente», salvo que su Excel tenga esa columna o el cliente ya tenga algo escrito en ella (para no esconder nada). Los correos y las personas los apunta él en Observaciones.
+- [ ] Excel descargado: las columnas ocultas («Latitud», «Longitud», «ID de la app») además de ocultas, sin ancho, para que no se noten.
+- [ ] «Reference Field 1» y el resto de sus columnas, como están.
