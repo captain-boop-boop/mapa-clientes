@@ -6,6 +6,11 @@ un guion con los tiempos de cada rótulo y cada toque; luego `demo_compose.py`
 monta el vídeo.
 
     python3 tests/demo_video.py movil
+
+AVISO: la parte de «Cargar el Excel» está al día en la primera subida (sin pantalla de
+columnas). La SEGUNDA subida (v2, «Para cada cambio elige…», «Aplicar los cambios») sigue
+con la pantalla antigua de diferencias: ahora son tarjetas «Nuevo / Antiguo» con «Con el
+nuevo», «Con el antiguo» y «Decidir más tarde». Hay que actualizarla antes de volver a grabar.
 """
 import base64, json, os, sys, time, subprocess
 os.environ['DEMO_TILES'] = '1'
@@ -286,11 +291,9 @@ def pc(pw):
         rec.tap(pg.get_by_text('Elegir el archivo Excel'), wait=200)
     fc.value.set_files(x1)
     rec.wait(1500)
-    rec.cap('Reconoce las columnas él solo. Si alguna no cuadra, se cambia aquí')
-    rec.wait(3500)
-    rec.tap(pg.get_by_role('button', name='Continuar'), wait=1500)
+    rec.cap('Se sube sin preguntar nada: las columnas se reconocen solas')
+    rec.wait(2500)
     rec.cap('Y busca cada dirección para colocarla en el mapa')
-    rec.tap(pg.get_by_role('button', name='Añadir los clientes'), wait=1000)
     for _ in range(40):
         if not pg.evaluate("() => Object.values(window.__app.state.clients).some((c) => c.geo === 'pendiente')"):
             break
