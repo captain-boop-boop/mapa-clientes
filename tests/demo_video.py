@@ -171,8 +171,8 @@ def movil(pw):
     rec.wait(3200)
     rec.tap(pg.locator('.map-chip', has_text='Distancias'), wait=700)
 
-    rec.cap('«Ruta del día»: elige a quién va a ver hoy')
-    rec.tap(pg.locator('.map-chip', has_text='Ruta del día'), wait=1300)
+    rec.cap('«Ruta»: elige a quién va a ver hoy')
+    rec.tap(pg.locator('.map-ui .route-chip'), wait=1300)
     rec.tap(pg.locator('button', has_text='Elegir clientes'), wait=1200)
     for name in ['Seguros Lozano', 'Gestoría Ruiz', 'Constructora Móstoles Sur', 'Clínica Dental Alcorcón', 'Autoescuela Parla Centro']:
         rec.tap(pg.locator('.client-row', has_text=name), wait=350, pause=200)

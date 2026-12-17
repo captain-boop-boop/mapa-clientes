@@ -123,7 +123,7 @@ export function helpView() {
     item('locate-fixed', 'Dónde estoy y lo lejos que están', 'El botón redondo de abajo a la derecha, encima de «Añadir», te pone en el mapa (punto azul). Con «Distancias» salen círculos a 2, 5, 10 y 20 km. En la tarjeta de cada cliente pone a cuántos km está.'),
     item('plus', 'Añadir un cliente', 'Con el botón «Añadir», abajo a la derecha (en el mapa y en Clientes). Escribe el nombre y la dirección y pulsa «Guardar cliente»: se coloca solo en el mapa. Si estás en la puerta del cliente, pulsa «Estoy aquí».'),
     item('pencil', 'Cambiar datos y escribir notas', 'Abre el cliente y pulsa «Editar contacto». Ahí cambias los datos, escribes una nota o apuntas la visita de hoy, y pulsas «Guardar cambios». Si sales sin guardar, la app te pregunta.'),
-    item('route', 'La ruta', 'En el mapa, «Ruta del día»: elige a quién vas a ver y pulsa «Ordenar por el camino más corto». Si no te gusta el orden, cámbialo con las flechas. Con «Empezar la ruta» te dice a quién toca, y «Llévame con Google Maps» abre el navegador.'),
+    item('route', 'La ruta', 'En el mapa, «Ruta»: elige a quién vas a ver y pulsa «Ordenar por el camino más corto». Si no te gusta el orden, cámbialo con las flechas. Con «Empezar la ruta» te dice a quién toca, y «Llévame con Google Maps» abre el navegador.'),
     item('phone', 'Llamar', 'Antes de llamar la app siempre pregunta, para no llamar sin querer. Lo mismo al borrar.'),
     item('refresh-cw', 'El ordenador', 'Lo que apuntas en el móvil pasa solo al ordenador, y lo del ordenador llega aquí. No hay que hacer nada. Todo se guarda primero en el móvil: aunque no haya cobertura, no se pierde.'),
     item('type', 'Letra más grande', 'En Ajustes (los tres puntos, a la derecha del buscador) puedes poner la letra Grande o Muy grande.'),
@@ -133,7 +133,7 @@ export function helpView() {
     item('list', 'Por revisar', 'Lo que dejas para más tarde va a «Por revisar» (en Clientes, arriba). Ahí ves lo de ahora y lo del Excel, y eliges con calma.'),
     item('file-spreadsheet', 'La tabla (Excel definitivo)', 'En Clientes, «Tabla»: todos los clientes con las mismas columnas de tu Excel. «Descargar Excel» lo saca con las notas y las visitas al final.'),
     item('refresh-cw', 'Sincronizar con el móvil', 'En Ajustes, «Sincronizar con el móvil». Se activa una vez, se enseña un código al móvil y desde entonces va solo. Los datos viajan cifrados y en GitHub no se pueden leer.'),
-    item('map', 'El mapa', 'A la derecha. Toca una marca para abrir la ficha del cliente. En el ordenador los teléfonos se ven, pero no se llama.'),
+    item('map', 'El mapa', 'A la derecha. Toca una marca para abrir la ficha del cliente. Arriba a la izquierda, «Ruta» abre la ruta en este lado (lleva el número de paradas). Arriba a la derecha, el ojo esconde los clientes visitados hoy y, si lo vuelves a pulsar, los muestra. En el ordenador los teléfonos se ven, pero no se llama.'),
     item('plus', 'Añadir un cliente', 'Con el botón «Añadir», abajo a la derecha del mapa.'),
     item('share-2', 'Copia de seguridad', 'En Ajustes, «Enviar copia de seguridad» guarda un archivo con todo. Ojo: ese archivo no va cifrado.'),
   ];

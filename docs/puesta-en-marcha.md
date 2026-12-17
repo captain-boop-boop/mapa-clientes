@@ -81,7 +81,10 @@ node tools/datos.mjs avisos        # los últimos informes de errores
 
 - **Naranja con «!»**: el cliente está «por revisar» (hay datos distintos pendientes de decidir).
 - **Verde**: el cliente se ha visitado hoy.
-- **El ojo** (arriba a la derecha, junto al buscador): esconde los clientes ya visitados, para ver solo los que faltan. Se vuelve a pulsar para mostrarlos. Se recuerda en ese aparato.
+- **El ojo** (arriba a la derecha del mapa; en el móvil, junto al buscador): esconde los clientes ya visitados, para ver solo los que faltan. Se vuelve a pulsar para mostrarlos. Se recuerda en ese aparato.
+- **Ruta** (en el móvil, debajo del buscador; en el ordenador, arriba a la izquierda del mapa): abre la ruta y lleva el número de paradas. En el ordenador la ruta se abre en el panel de la izquierda.
+- En el ordenador no salen «Distancias», «Dónde estoy» ni el buscador sobre el mapa: no se usa la ubicación y se busca en el panel.
+- Los clientes que no se han podido ubicar no salen como aviso en el mapa: están en **Clientes → Sin ubicar**. Sobre el mapa solo salen avisos pasajeros (mientras se ubican clientes nuevos y sin conexión).
 - **Mapa sin cobertura**: **Ajustes → Mapa sin cobertura → Guardar el mapa** guarda en el aparato toda la Comunidad de Madrid con todas sus calles, para verla sin internet. Ocupa entre 70 y 150 MB y tarda unos minutos, así que mejor con wifi. Si se interrumpe, se sigue con «Guardar lo que falta».
 
 ## Historial y volver atrás

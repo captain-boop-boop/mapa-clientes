@@ -60,6 +60,7 @@ Elegida: **PWA** alojada en GitHub Pages.
 
 - Móvil: abajo solo Mapa y Clientes. Ordenador: sin pestañas, la lista a la izquierda y el mapa a la derecha; la ficha, la ruta, los ajustes y lo demás se abren en ese panel con la flecha de volver.
 - En los dos formatos, «Ajustes» son los tres puntos a la derecha del buscador, y «Añadir» es un botón flotante melocotón abajo a la derecha (en el ordenador, sobre el mapa; en el móvil, en el mapa y en Clientes, con «Dónde estoy» encima). La barra de abajo del móvil y «Añadir» se quitan al crear o editar un cliente y en la ruta guiada, para no salir sin querer.
+- Sobre el mapa, los mismos botones en los dos formatos: «Ruta» (con el número de paradas; en el ordenador abre la ruta en el panel) y el ojo de los visitados. El móvil tiene además el buscador, «Distancias» y «Dónde estoy»; en el ordenador no salen, porque no se usa la ubicación y el buscador es el del panel. En el mapa solo hay avisos pasajeros (mientras se ubican clientes y sin conexión); los que no se han podido ubicar están en Clientes, «Sin ubicar».
 - Al salir de «Editar contacto» con cambios sin guardar, se pregunta (y cerrar el aviso cuenta como guardar).
 - Los grupos de clientes juntos dicen «3 clientes» para no confundirlos con las paradas de la ruta.
 - Botones grandes (mínimo 56 px), letra grande y ajustable (Normal, Grande, Muy grande).

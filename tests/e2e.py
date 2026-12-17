@@ -1758,7 +1758,7 @@ def scenario_map_filter(pw):
     check('#2ba376' in f and '#ee6a1c' in f and '#e2546a' in f, 'se ven el verde, el naranja y el coral: %s' % f)
     check(app.page.locator('.pin-face svg text', has_text='!').count() == 1, 'el pin por revisar lleva un «!»')
     app.shot('80-mapa-colores')
-    btn = app.page.locator('button.map-eye')
+    btn = app.page.locator('.map-ui button.map-eye')
     check(btn.count() == 1 and btn.get_attribute('aria-label') == 'Ocultar visitados', 'el botón del ojo dice «Ocultar visitados»')
     check(btn.inner_text().strip() == '', 'el botón no lleva texto')
     btn.click()
@@ -1773,13 +1773,13 @@ def scenario_map_filter(pw):
     app.page.wait_for_selector(READY, state='attached')
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
     app.page.wait_for_timeout(1500)
-    check(app.page.locator('button.map-eye').get_attribute('aria-label') == 'Mostrar visitados', 'tras recargar sigue oculto')
+    check(app.page.locator('.map-ui button.map-eye').get_attribute('aria-label') == 'Mostrar visitados', 'tras recargar sigue oculto')
     check('#2ba376' not in fills(), 'tras recargar no sale el verde')
-    app.page.locator('button.map-eye').click()
+    app.page.locator('.map-ui button.map-eye').click()
     app.page.evaluate("async (pts) => { (await import('./js/map.js')).fitPoints(pts, 120); }", pts)
     app.page.wait_for_timeout(1500)
     check('#2ba376' in fills(), 'al pulsar otra vez vuelve el verde')
-    check(app.page.locator('button.map-eye').get_attribute('aria-label') == 'Ocultar visitados', 'y vuelve a decir «Ocultar visitados»')
+    check(app.page.locator('.map-ui button.map-eye').get_attribute('aria-label') == 'Ocultar visitados', 'y vuelve a decir «Ocultar visitados»')
     app.shot('82-mapa-con-visitados')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
@@ -1791,11 +1791,15 @@ def scenario_map_filter(pw):
     app.page.wait_for_timeout(500)
     boxes = app.page.evaluate("""() => {
       const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
-      return { eye: r(document.querySelector('.map-eye')), chips: [...document.querySelectorAll('.map-chip')].map(r) };
+      return { eye: r(document.querySelector('.map-ui .map-eye')), chips: [...document.querySelectorAll('.map-ui .map-chip')].map(r),
+               bar: r(document.querySelector('.map-search .search')) };
     }""")
     ey = boxes['eye']
     solape = [c for c in boxes['chips'] if not (c[2] <= ey[0] or c[0] >= ey[2] or c[3] <= ey[1] or c[1] >= ey[3])]
     check(not solape, 'a 360 px el ojo no tapa los chips: %s %s' % (ey, boxes['chips']))
+    bar = boxes['bar']
+    check(abs(ey[1] - bar[1]) < 1.5 and abs(ey[3] - bar[3]) < 1.5 and bar[2] <= ey[0], 'el ojo va a la derecha del buscador, igual de alto: %s %s' % (ey, bar))
+    check(all(c[1] >= bar[3] + 2 for c in boxes['chips']), 'los chips van debajo del buscador: %s' % boxes['chips'])
     app.shot('83-mapa-360')
     app.close()
 
@@ -2291,8 +2295,198 @@ def scenario_formats(pw):
     app.close()
 
 
+
+def overlap(a, b):
+    return not (a['r'] <= b['l'] or a['l'] >= b['r'] or a['b'] <= b['t'] or a['t'] >= b['b'])
+
+
+def scenario_map_buttons(pw):
+    print('Escenario: el mapa igual en los dos formatos («Ruta», el ojo, sin el aviso de «por colocar bien»)')
+    # ----- Móvil -----
+    app = App(pw)
+    app.open()
+    add_named_clients(app, NOMBRES_LETRAS[:12], bad=3)
+    app.page.wait_for_timeout(800)
+    no_greeting(app)
+    st = app.state()
+    sin = [c for c in st['clients'].values() if c.get('geo') == 'fallo']
+    check(len(sin) == 3, 'hay 3 clientes sin ubicar')
+    over = app.page.inner_text('#map-overlay')
+    check(app.page.locator('.map-ui .map-banner').count() == 0 and 'colocar bien' not in over and 'Revisar' not in over,
+          'con clientes sin ubicar, el mapa del móvil ya no saca el aviso de «por colocar bien»')
+    chips = app.page.eval_on_selector_all('.map-ui .map-chip', 'els => els.map((e) => e.innerText.trim())')
+    check(chips == ['Distancias', 'Ruta'] and 'Ruta del día' not in app.page.inner_text('body'), '«Ruta del día» ahora es «Ruta»: %s' % chips)
+    check(not app.page.locator('.map-ui .route-chip .badge').is_visible(), 'sin paradas, «Ruta» no lleva número')
+    app.page.evaluate("""() => { const s = window.__app.store; Object.values(s.state.clients).filter((c) => c.lat).slice(0, 2).forEach((c) => s.addToRoute(c.id)); }""")
+    app.page.wait_for_timeout(300)
+    check(app.page.inner_text('.map-ui .route-chip .badge') == '2', 'con 2 paradas, «Ruta» lleva un 2')
+    # Buscador más fino, con los botones fáciles de tocar y la letra de 16 px o más
+    app.page.fill('.map-search input', 'zzz')
+    app.page.wait_for_timeout(200)
+    bar = rect(app, '.map-search .search')
+    dots = rect(app, '.map-search button[aria-label="Ajustes"]')
+    clr = rect(app, '.map-search button[aria-label="Borrar búsqueda"]')
+    fs = app.page.eval_on_selector('.map-search input', 'e => parseFloat(getComputedStyle(e).fontSize)')
+    alto = bar['b'] - bar['t']
+    check(alto <= 58, 'el buscador del mapa es más fino (%.0f px; antes 65)' % alto)
+    check(min(dots['b'] - dots['t'], dots['r'] - dots['l'], clr['b'] - clr['t'], clr['r'] - clr['l']) >= 44 and fs >= 16,
+          'sus botones miden 44 px o más y la letra %s px' % fs)
+    check(dots['t'] >= bar['t'] and dots['b'] <= bar['b'] and clr['t'] >= bar['t'] and clr['b'] <= bar['b'], 'y caben dentro de la barra')
+    app.page.fill('.map-search input', '')
+    eye = rect(app, '.map-ui .map-eye')
+    check(abs(eye['t'] - bar['t']) < 1.5 and abs(eye['b'] - bar['b']) < 1.5, 'el ojo, igual de alto que el buscador: %s %s' % (eye, bar))
+    app.shot('110-movil-mapa-fino')
+    # Los avisos pasajeros se quedan: colocando clientes y sin conexión
+    app.page.evaluate("""async () => { const g = (await import('./js/geoqueue.js')).geo; g.running = true; g.total = 10; g.done = 4; window.__app.store.emit('geo-progress'); }""")
+    app.page.wait_for_timeout(200)
+    check('Colocando clientes en el mapa: 4 de 10' in app.page.inner_text('.map-ui .map-banner'), 'el aviso de «Colocando clientes» se queda')
+    ch = app.page.eval_on_selector_all('.map-ui .map-chip', 'els => els.map((e) => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; })')
+    bn = rect(app, '.map-ui .map-banner')
+    check(all(c['b'] <= bn['t'] for c in ch), 'y va debajo de los chips')
+    app.page.evaluate("""async () => { const g = (await import('./js/geoqueue.js')).geo; g.running = false; g.offline = true; window.__app.store.emit('geo'); }""")
+    app.page.wait_for_timeout(200)
+    check('Sin conexión' in app.page.inner_text('.map-ui .map-banner'), 'y el de «Sin conexión», también')
+    app.page.evaluate("""async () => { const g = (await import('./js/geoqueue.js')).geo; g.offline = false; window.__app.store.emit('geo'); }""")
+    app.page.wait_for_timeout(200)
+    check(app.page.locator('.map-ui .map-banner').count() == 0, 'al acabar se quitan')
+    app.page.locator('.map-ui .route-chip').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/ruta') and app.page.inner_text('#panel .view-header h1') == 'Mi ruta', 'en el móvil, «Ruta» abre la ruta')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # ----- Ordenador -----
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open('#/clientes')
+    add_named_clients(app, NOMBRES_LETRAS[:12], bad=3)
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_selector('.letter-head')
+    app.page.wait_for_timeout(700)
+    # El saludo al abrir va sobre el mapa, debajo de «Ruta» y el ojo, sin taparlos
+    app.page.wait_for_selector('.greeting')
+    g = rect(app, '.greeting')
+    tapa = [s_ for s_ in ('#map-controls .route-chip', '#map-controls .map-eye', '.list-tools .search') if overlap(g, rect(app, s_))]
+    check(not tapa and g['l'] >= rect(app, '#map-wrap')['l'], 'el saludo sale sobre el mapa sin tapar «Ruta», el ojo ni el buscador: %s %s' % (g, tapa))
+    no_greeting(app)
+    ruta = app.page.locator('#map-controls .route-chip')
+    ojo = app.page.locator('#map-controls .map-eye')
+    add = app.page.locator('#map-controls .fab-add')
+    check(ruta.is_visible() and ruta.inner_text().strip() == 'Ruta' and ojo.is_visible() and add.is_visible(),
+          'sobre el mapa del ordenador: «Ruta», el ojo y «Añadir»')
+    check(ojo.get_attribute('aria-label') == 'Ocultar visitados' and ojo.inner_text().strip() == '', 'el ojo, sin texto, dice «Ocultar visitados»')
+    check(app.page.locator('#map-overlay .map-search').count() == 0 and app.page.locator('.map-chip:visible', has_text='Distancias').count() == 0
+          and app.page.locator('button[aria-label="Dónde estoy"]:visible').count() == 0,
+          'sin buscador sobre el mapa, sin «Distancias» y sin «Dónde estoy»')
+    m = rect(app, '#map-wrap')
+    r = rect(app, '#map-controls .route-chip')
+    e = rect(app, '#map-controls .map-eye')
+    a = rect(app, '#map-controls .fab-add')
+    check(r['l'] - m['l'] < 30 and r['t'] - m['t'] < 30, '«Ruta» arriba a la izquierda del mapa: %s' % r)
+    check(m['r'] - e['r'] < 30 and e['t'] - m['t'] < 30, 'el ojo arriba a la derecha: %s' % e)
+    check(abs((r['t'] + r['b']) / 2 - (e['t'] + e['b']) / 2) < 2, 'los dos a la misma altura')
+    otros = {'zoom': rect(app, '.leaflet-control-zoom'), 'créditos': rect(app, '.leaflet-control-attribution'), 'Añadir': a}
+    choques = [(n, k) for n, b in (('Ruta', r), ('ojo', e)) for k, o in otros.items() if overlap(b, o)]
+    check(not choques, 'no se montan con los botones de acercar, los créditos ni «Añadir»: %s' % choques)
+    check(not app.page.locator('#map-controls .route-chip .badge').is_visible(), 'sin paradas, sin número')
+    app.shot('111-pc-mapa-botones')
+    # El ojo esconde los visitados, como en el móvil
+    pts = app.page.evaluate("""() => {
+      const s = window.__app.store;
+      const all = Object.values(s.state.clients).filter((c) => c.lat).sort((a, b) => a.lat - b.lat).slice(3, 6);
+      s.addVisit(all[1].id);
+      return all.map((c) => [c.lat, c.lng]);
+    }""")
+    app.page.wait_for_timeout(400)
+    app.page.evaluate("async (pts) => { (await import('./js/map.js')).fitPoints(pts, 120); }", pts)
+    app.page.wait_for_timeout(1500)
+    fills = lambda: app.page.evaluate("() => [...document.querySelectorAll('.pin-face svg > path:first-child')].map((p) => p.getAttribute('fill'))")
+    check('#2ba376' in fills(), 'se ve el visitado en verde: %s' % fills())
+    ojo.click()
+    app.page.wait_for_timeout(900)
+    check('#2ba376' not in fills() and ojo.get_attribute('aria-label') == 'Mostrar visitados' and app.state()['settings'].get('ocultarVisitados') is True,
+          'el ojo del ordenador esconde el visitado y se guarda: %s' % fills())
+    app.shot('112-pc-ojo')
+    # Con «Ruta» se abre la ruta en el panel y los botones se quedan
+    app.page.evaluate("""() => { const s = window.__app.store; Object.values(s.state.clients).filter((c) => c.lat).slice(0, 2).forEach((c) => s.addToRoute(c.id)); }""")
+    app.page.wait_for_timeout(300)
+    check(app.page.inner_text('#map-controls .route-chip .badge') == '2', 'con 2 paradas, «Ruta» lleva un 2')
+    ruta.click()
+    app.page.wait_for_timeout(600)
+    check(app.page.url.endswith('#/ruta') and app.page.inner_text('#panel .view-header h1') == 'Mi ruta'
+          and app.page.locator('#panel .view-header button[aria-label="Volver"]').count() == 1, '«Ruta» abre la ruta en el panel, con flecha de volver')
+    check(ruta.is_visible() and ojo.is_visible() and add.is_visible(), 'con la ruta abierta siguen «Ruta», el ojo y «Añadir»')
+    app.shot('113-pc-ruta')
+    ruta.click()
+    app.page.wait_for_timeout(400)
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes') and app.page.locator('.letter-head').count() > 0, 'pulsar «Ruta» otra vez no hace nada: un «Volver» lleva a la lista')
+    app.page.locator('.list-tools button[aria-label="Ajustes"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.inner_text('#panel .view-header h1') == 'Ajustes' and ruta.is_visible() and ojo.is_visible(), 'con Ajustes abierto, también')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    app.page.locator('.client-row', has_text='Bar Pepe').click()
+    app.page.wait_for_timeout(600)
+    check(app.page.inner_text('#panel .view-header h1') == 'Bar Pepe' and ruta.is_visible() and ojo.is_visible(), 'y con la ficha')
+    # Colocando un punto a mano, creando o editando: se apartan
+    app.page.locator('#panel .btn', has_text='Mover en el mapa').click()
+    app.page.wait_for_timeout(400)
+    check(not ruta.is_visible() and not ojo.is_visible(), 'mientras se mueve un cliente en el mapa no salen «Ruta» ni el ojo')
+    app.page.locator('#panel .btn', has_text='Cancelar').click()
+    app.page.wait_for_timeout(400)
+    check(ruta.is_visible() and ojo.is_visible(), 'al cancelar vuelven')
+    app.page.goto(BASE + '#/nuevo')
+    app.page.wait_for_timeout(500)
+    check(not ruta.is_visible() and not ojo.is_visible() and not add.is_visible(), 'creando un cliente no sale ninguno')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(ruta.is_visible() and ojo.is_visible() and add.is_visible(), 'al salir vuelven')
+    # «Ver en el mapa» desde la tabla: ni ruta ni visitados que esconder
+    app.page.goto(BASE + '#/tabla')
+    app.page.wait_for_timeout(600)
+    app.page.evaluate("""async () => { const ids = Object.values(window.__app.state.clients).filter((c) => c.lat).slice(0, 2).map((c) => c.id);
+      (await import('./js/selection.js')).showOnMap(ids); window.__app.navigate('#/mapa?tabla=1'); }""")
+    app.page.wait_for_selector('.map-tabla-bar')
+    app.page.wait_for_timeout(500)
+    check(not ruta.is_visible() and not ojo.is_visible(), 'en «Ver en el mapa» desde la tabla no salen «Ruta» ni el ojo')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(500)
+    check(ruta.is_visible() and ojo.is_visible(), 'y de vuelta en la lista, sí')
+    # Al estrechar la ventana, el ojo del móvil sigue igual (el mismo ajuste)
+    app.page.set_viewport_size({'width': 412, 'height': 820})
+    app.page.wait_for_timeout(500)
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(600)
+    check(not app.page.locator('#map-controls').is_visible() and app.page.locator('.map-ui .map-eye').get_attribute('aria-label') == 'Mostrar visitados'
+          and app.page.inner_text('.map-ui .route-chip .badge') == '2', 'al estrecharla salen los del móvil, con el mismo ojo y el mismo número')
+    app.page.locator('.map-ui .map-eye').click()
+    app.page.wait_for_timeout(300)
+    app.page.set_viewport_size({'width': 1366, 'height': 820})
+    app.page.wait_for_timeout(700)
+    check(ojo.is_visible() and ojo.get_attribute('aria-label') == 'Ocultar visitados', 'y al ensancharla, el ojo del ordenador sabe lo que se cambió en el estrecho')
+    app.page.evaluate('() => window.__app.store.clearRoute()')
+    app.page.wait_for_timeout(300)
+    check(not app.page.locator('#map-controls .route-chip .badge').is_visible(), 'al vaciar la ruta se quita el número')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # ----- Ordenador sin clientes: solo «Añadir» (como el móvil, que sin clientes no enseña «Ruta» ni el ojo) -----
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open('#/clientes')
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('#map-controls .fab-add').is_visible() and not app.page.locator('#map-controls .route-chip').is_visible()
+          and not app.page.locator('#map-controls .map-eye').is_visible(), 'sin clientes: «Añadir», sin «Ruta» ni el ojo')
+    add_named_clients(app, NOMBRES_LETRAS[:2])
+    app.page.wait_for_timeout(400)
+    check(app.page.locator('#map-controls .route-chip').is_visible() and app.page.locator('#map-controls .map-eye').is_visible(), 'al llegar clientes, salen')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
 SCENARIOS = {
     'formatos': scenario_formats,
+    'mapa-botones': scenario_map_buttons,
     'lista-letras': scenario_list_letters,
     'mapa-filtro': scenario_map_filter,
     'tabla': scenario_table,

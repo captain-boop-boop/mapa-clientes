@@ -28,6 +28,44 @@ export function addButton() {
   return h('button.fab-add', { type: 'button', onclick: () => navigate('#/nuevo') }, icon('plus'), h('span', 'Añadir'));
 }
 
+// Botones sobre el mapa que comparten los dos formatos (móvil: mapView; ordenador:
+// mapControls). subscribe: cómo enterarse de los cambios (en una pantalla,
+// ctx.subscribe, que se quita sola al salir; fuera de las pantallas, on del store).
+
+// «Ruta»: abre la ruta y lleva el número de paradas
+export function routeChip(subscribe) {
+  const badge = h('span.badge', { hidden: true });
+  const btn = h('button.map-chip.route-chip', {
+    type: 'button',
+    // Si la ruta ya está abierta no se apila otra vez (si no, «Volver» tendría que pulsarse dos veces)
+    onclick: () => { if (location.hash !== '#/ruta') navigate('#/ruta'); },
+  }, icon('route'), 'Ruta', badge);
+  const render = () => {
+    const n = store.state.route.stops.length;
+    badge.textContent = n ? String(n) : '';
+    badge.hidden = !n;
+  };
+  render();
+  subscribe((reason) => { if (reason === 'route' || reason === 'clients') render(); });
+  return btn;
+}
+
+// El ojo: esconde o enseña los clientes visitados hoy (se recuerda en este aparato)
+export function eyeButton(subscribe) {
+  const btn = h('button.map-eye', { type: 'button', onclick: () => store.setSetting('ocultarVisitados', !store.state.settings.ocultarVisitados) });
+  const render = () => {
+    const off = !!store.state.settings.ocultarVisitados;
+    const label = off ? 'Mostrar visitados' : 'Ocultar visitados';
+    btn.classList.toggle('off', off);
+    btn.replaceChildren(icon(off ? 'eye-off' : 'eye'));
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  };
+  render();
+  subscribe((reason) => { if (reason === 'settings') render(); });
+  return btn;
+}
+
 export function distanceTo(c) {
   if (!me.pos || !hasLocation(c)) return Infinity;
   return haversine(me.pos, [c.lat, c.lng]);
