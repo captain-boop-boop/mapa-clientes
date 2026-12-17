@@ -191,7 +191,7 @@ export default function clientView(ctx) {
     if (pc) body.append(h('section',
       h('button.btn.btn-danger.btn-block', {
         onclick: async () => {
-          const ok = await confirmDialog({ title: `¿Borrar a ${c.nombre}?`, text: 'Irá a la papelera. Desde "Más" puedes recuperarlo.', ok: 'Borrar cliente', danger: true });
+          const ok = await confirmDialog({ title: `¿Borrar a ${c.nombre}?`, text: 'Irá a la papelera. Desde Ajustes puedes recuperarlo.', ok: 'Borrar cliente', danger: true });
           if (!ok) return;
           store.deleteClient(c.id);
           toast('Cliente borrado', { action: 'Deshacer', onAction: () => store.restoreClient(c.id) });

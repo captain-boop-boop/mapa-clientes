@@ -6,8 +6,7 @@
 body.layout-wide #map-wrap { display: none; }
 body.layout-wide #panel { display: block; overflow: hidden; }
 @media (min-width: 900px) {
-  body.layout-wide #app { grid-template-areas: 'tabs tabs' 'panel panel'; }
-  body.layout-wide #tabs { grid-template-columns: repeat(3, minmax(0, 12rem)); justify-content: start; }
+  body.layout-wide #app { grid-template-areas: 'panel panel'; }
   body.layout-wide #toast-root { bottom: 3.75rem; }
 }
 
@@ -174,9 +173,8 @@ td.up textarea.cell-editor { top: auto; bottom: -1px; }
 
 /* El mapa con los clientes elegidos en la tabla: barra bien visible arriba para volver */
 @media (min-width: 900px) {
-  body.layout-mapa-tabla #app { grid-template-areas: 'tabs tabs' 'map map'; }
+  body.layout-mapa-tabla #app { grid-template-areas: 'map map'; }
   body.layout-mapa-tabla #panel { display: none; }
-  body.layout-mapa-tabla #tabs { grid-template-columns: repeat(3, minmax(0, 12rem)); justify-content: start; }
 }
 .map-tabla-bar {
   position: absolute; top: calc(0.85rem + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 4;

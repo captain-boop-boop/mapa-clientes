@@ -8,7 +8,7 @@ Es una app web instalable (PWA). Se instala en Android desde un enlace y funcion
 |---|---|---|
 | Mapa con su posición | Sí (pide ubicación) | Sí (no pide ubicación) |
 | Cargar el Excel | No | Sí |
-| Añadir clientes | Con el + central | Botón «Nuevo» |
+| Añadir clientes | Botón «Añadir», abajo a la derecha | El mismo botón «Añadir», sobre el mapa |
 | Cambiar datos y notas | En la ficha, «Editar contacto» | En la ficha |
 | Llamar | Sí, preguntando antes | Solo enseña el número |
 | Tabla tipo Excel definitivo | Solo para mirar | Sí, y se descarga |

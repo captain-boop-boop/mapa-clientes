@@ -17,11 +17,11 @@ Tiene que poder:
 ## Decisiones tomadas con Samuel
 
 - **Los datos viven en los aparatos.** Al principio, nada de nube; después Samuel eligió **sincronización automática y cifrada**: el archivo en GitHub no se puede leer sin la clave de los aparatos.
-- **Ordenador + móvil**, con funciones distintas: el ordenador carga el Excel, ve la tabla definitiva, decide los cambios aplazados y no llama ni pide ubicación; el móvil ve el mapa, pide ubicación, llama preguntando antes y solo cambia clientes con el + o con «Editar contacto».
+- **Ordenador + móvil**, con funciones distintas: el ordenador carga el Excel, ve la tabla definitiva, decide los cambios aplazados y no llama ni pide ubicación; el móvil ve el mapa, pide ubicación, llama preguntando antes y solo cambia clientes con «Añadir» o con «Editar contacto».
 - **Google Maps para conducir**, pero la ruta se ve y se decide dentro de la app. La ruta se usará poco; lo importante es moverse por el mapa y ver lo lejos que están los clientes.
 - **Reimportar el Excel** detectando nuevos, cambiados y desaparecidos, con «Usar lo del Excel / Quedarme con lo mío / Decidir más tarde» y una sección «Por revisar».
 - **«¿Seguro?»** antes de llamar, borrar o tomar decisiones.
-- **Interfaz A**: abajo, Mapa | + grande | Clientes. Tema oscuro con su paleta (#F8B195, #F67280, #C06C84, #6C5B7B, #355C7D) y el mapa en tonos claros.
+- **Interfaz A**: abajo, Mapa | Clientes, y «Añadir» flotante abajo a la derecha. Tema oscuro con su paleta (#F8B195, #F67280, #C06C84, #6C5B7B, #355C7D) y el mapa en tonos claros.
 - **Bienvenida**: círculos que crecen a distinta velocidad y la caricatura del padre inclinándose a un lado y a otro (3,2 s).
 
 ## Enfoques considerados
@@ -58,7 +58,8 @@ Elegida: **PWA** alojada en GitHub Pages.
 
 ## Interfaz
 
-- Móvil: abajo Mapa, el + grande y Clientes; los ajustes con la rueda de arriba. La barra de abajo se quita al crear o editar un cliente y en la ruta guiada, para no salir sin querer. Ordenador: Clientes, Ruta y Más, con el mapa a la derecha.
+- Móvil: abajo solo Mapa y Clientes. Ordenador: sin pestañas, la lista a la izquierda y el mapa a la derecha; la ficha, la ruta, los ajustes y lo demás se abren en ese panel con la flecha de volver.
+- En los dos formatos, «Ajustes» son los tres puntos a la derecha del buscador, y «Añadir» es un botón flotante melocotón abajo a la derecha (en el ordenador, sobre el mapa; en el móvil, en el mapa y en Clientes, con «Dónde estoy» encima). La barra de abajo del móvil y «Añadir» se quitan al crear o editar un cliente y en la ruta guiada, para no salir sin querer.
 - Al salir de «Editar contacto» con cambios sin guardar, se pregunta (y cerrar el aviso cuenta como guardar).
 - Los grupos de clientes juntos dicen «3 clientes» para no confundirlos con las paradas de la ruta.
 - Botones grandes (mínimo 56 px), letra grande y ajustable (Normal, Grande, Muy grande).

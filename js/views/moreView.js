@@ -1,4 +1,4 @@
-// Pestaña Más: Excel, copias de seguridad, casa, tamaño de letra, papelera, ayuda.
+// Ajustes (los tres puntos del buscador): Excel, copias de seguridad, casa, tamaño de letra, papelera, ayuda.
 import { h, icon, clear, toast, textDialog, confirmDialog, pickFile, shareOrDownload, loadXLSX, todayStamp } from '../ui.js';
 import * as store from '../store.js';
 import { state, activeClients, deletedClients, reviewClients } from '../store.js';
@@ -104,7 +104,7 @@ export default function moreView(ctx) {
       h('button', { type: 'button', 'aria-pressed': String(s[key] === v), onclick: () => { store.setSetting(key, v); render(); } }, label)));
 
     el.append(
-      header(isDesktop() ? 'Más' : 'Ajustes', { back: !isDesktop(), backTo: '#/mapa' }),
+      header('Ajustes', { backTo: isDesktop() ? '#/clientes' : '#/mapa' }),
       h('div.view-body',
         h('section.brand',
           logo(52),

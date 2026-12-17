@@ -254,7 +254,7 @@ export default function routeView(ctx) {
         },
       }, 'Vaciar'));
     }
-    el.append(header('Mi ruta', { back: !isDesktop(), backTo: '#/mapa', actions }));
+    el.append(header('Mi ruta', { backTo: isDesktop() ? '#/clientes' : '#/mapa', actions }));
     const body = h('div.view-body');
     el.append(body);
     if (!stops.length) {

@@ -9,7 +9,7 @@ import { me } from '../map.js';
 import { geo } from '../geoqueue.js';
 import { norm, addressLine, hasLocation, telHref, primaryPhone, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
-import { distanceTo, emptyClients, isApprox, phoneAttrs, dotClass } from './common.js';
+import { distanceTo, emptyClients, isApprox, phoneAttrs, dotClass, settingsButton, addButton } from './common.js';
 import { fitPlaceholder } from './fitPlaceholder.js';
 
 let fittedOnce = false;
@@ -73,8 +73,7 @@ export default function mapView(ctx) {
   }
   input.addEventListener('input', showResults);
   const search = h('div.map-search',
-    h('div.search', icon('search'), input, clearBtn,
-      h('button.menu-btn', { type: 'button', 'aria-label': 'Ajustes', onclick: () => navigate('#/mas') }, icon('settings'))),
+    h('div.search', icon('search'), input, clearBtn, settingsButton()),
     results);
 
   // ----- Botones sobre el mapa: distancias y ruta -----
@@ -128,9 +127,9 @@ export default function mapView(ctx) {
     }
   }
 
-  // ----- Botones flotantes -----
+  // ----- Botones flotantes: «Dónde estoy» encima de «Añadir» -----
   const locateBtn = h('button.fab.round', { type: 'button', 'aria-label': 'Dónde estoy', title: 'Dónde estoy', onclick: centerOnMe }, icon('locate-fixed'));
-  const fabs = h('div.fab-col', locateBtn);
+  const fabs = h('div.fab-col', locateBtn, addButton());
 
   async function centerOnMe() {
     if (me.pos) { mapMod.focusPoint(me.pos[0], me.pos[1], 15); return; }

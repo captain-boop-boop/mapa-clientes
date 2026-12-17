@@ -23,6 +23,7 @@ import reviewView from './views/reviewView.js';
 import tableView from './views/tableView.js';
 import offlineView from './views/offlineView.js';
 import historyView from './views/historyView.js';
+import { initMapControls, setMapControlsEditing } from './views/mapControls.js';
 import * as sync from './sync.js';
 
 const ROUTES = [
@@ -50,16 +51,12 @@ const ROUTES = [
   [/^escanear$/, scanView],
 ];
 
-// Móvil: Mapa, el + en el centro y Clientes. Ordenador: Clientes, Ruta y Más.
+// Móvil: abajo solo Mapa y Clientes («Añadir» es un botón flotante y los ajustes
+// van con los tres puntos del buscador). Ordenador: sin pestañas, porque se ven a
+// la vez la lista y el mapa; lo demás se abre en el panel con la flecha de volver.
 const TABS_MOVIL = [
   { id: 'mapa', label: 'Mapa', icon: 'map', hash: '#/mapa' },
-  { id: 'nuevo', label: 'Añadir', icon: 'plus', hash: '#/nuevo', central: true },
   { id: 'clientes', label: 'Clientes', icon: 'users', hash: '#/clientes' },
-];
-const TABS_PC = [
-  { id: 'clientes', label: 'Clientes', icon: 'users', hash: '#/clientes' },
-  { id: 'ruta', label: 'Ruta', icon: 'route', hash: '#/ruta' },
-  { id: 'mas', label: 'Más', icon: 'ellipsis', hash: '#/mas', iconOnly: true },
 ];
 
 let current = null; // {view, path, cleanup, onMarker, onMapClick}
@@ -72,51 +69,45 @@ function parseHash() {
   return { path, params };
 }
 
+// Pestaña de abajo (móvil) que se enciende en cada pantalla; null, ninguna
 function tabFor(path) {
-  const wide = isWide();
-  if (path === 'nuevo') return wide ? 'clientes' : 'nuevo';
-  if (path.startsWith('ruta')) return wide ? 'ruta' : 'mapa';
   if (path.startsWith('cliente') || path === 'clientes' || path === 'sin-ubicar' || path === 'revisar' || path === 'tabla') return 'clientes';
-  if (['mas', 'importar', 'papelera', 'casa', 'ayuda', 'enlazar', 'sincronizar', 'escanear', 'mapa-guardado'].includes(path)) return wide ? 'mas' : null;
-  return wide ? 'clientes' : 'mapa';
+  if (path === '' || path === 'mapa' || path.startsWith('ruta')) return 'mapa';
+  return null;
 }
+
+const isEditing = (path) => path === 'nuevo' || /\/editar$/.test(path);
 
 let lastActiveTab = null;
 function renderTabs(active) {
   const nav = document.getElementById('tabs');
   clear(nav);
-  const n = state.route.stops.length;
-  const tabs = isWide() ? TABS_PC : TABS_MOVIL;
-  nav.className = isWide() ? 'pc' : 'movil';
-  // El + solo sobresale en Mapa y Clientes; en las demás pantallas va más bajo para no tapar botones
-  nav.dataset.raised = active === 'mapa' || active === 'clientes' ? 'si' : 'no';
+  // En el ordenador no hay pestañas
+  if (isWide()) { nav.className = 'pc'; nav.hidden = true; lastActiveTab = null; return; }
+  nav.hidden = false;
+  nav.className = 'movil';
   // La pastilla de la pestaña activa solo se anima cuando cambia de pestaña
   nav.dataset.changed = active !== lastActiveTab ? 'si' : 'no';
   lastActiveTab = active;
-  for (const t of tabs) {
-    if (t.central) {
-      nav.appendChild(h('div.tab-central',
-        h('button.tab-add', { type: 'button', 'aria-label': 'Añadir cliente', onclick: () => navigate(t.hash) }, icon('plus')),
-        h('span', t.label)));
-      continue;
-    }
-    // «Más» va solo con los tres puntos: su nombre lo leen el lector de pantalla y el ratón
-    nav.appendChild(h('button.tab' + (t.iconOnly ? '.icon-only' : ''), {
+  for (const t of TABS_MOVIL) {
+    nav.appendChild(h('button.tab', {
       type: 'button',
       dataset: { tab: t.id },
       'aria-current': t.id === active ? 'page' : null,
-      'aria-label': t.iconOnly ? t.label : null,
-      title: t.iconOnly ? t.label : null,
       onclick: () => navigate(t.hash, { replace: t.id === active }),
-    }, icon(t.icon), t.iconOnly ? null : t.label, t.id === 'ruta' && n ? h('span.badge', String(n)) : null));
+    }, icon(t.icon), t.label));
   }
 }
 
 // En el móvil se quita la barra de abajo al crear o editar un cliente (para no salir
-// sin querer) y durante la ruta guiada (para que se vea el botón «Ya lo he visitado»)
-function updateTabsVisibility(path) {
-  const off = !isWide() && (path === 'nuevo' || /\/editar$/.test(path) || (path === 'ruta' && state.route.started && state.route.stops.length > 0));
+// sin querer) y durante la ruta guiada (para que se vea el botón «Ya lo he visitado»).
+// «Añadir» tampoco sale al crear o editar (en el móvil va dentro del mapa y de la
+// lista, así que ahí ya no está; en el ordenador se esconde el de encima del mapa).
+function updateChrome(path) {
+  const off = !isWide() && (isEditing(path) || (path === 'ruta' && state.route.started && state.route.stops.length > 0));
   document.documentElement.dataset.tabs = off ? 'off' : 'on';
+  setMapControlsEditing(isEditing(path));
+  renderTabs(tabFor(path));
 }
 
 function setLayout(layout) {
@@ -203,12 +194,11 @@ function mountView(view, path, params, match) {
     onMapClick: res.onMapClick || null,
     beforeLeave: res.beforeLeave || null,
   };
-  // En el móvil, al crear o editar un cliente se quita la barra de abajo para no salir sin querer
-  updateTabsVisibility(path);
   if (res.el) panel.appendChild(res.el);
   if (res.overlay) document.getElementById('map-overlay').appendChild(res.overlay);
   setLayout(res.layout || 'panel');
-  renderTabs(tabFor(path));
+  // Barra de abajo (móvil) y «Añadir» de encima del mapa (ordenador)
+  updateChrome(path);
   if (res.afterMount) requestAnimationFrame(() => res.afterMount());
 }
 
@@ -268,6 +258,9 @@ async function start() {
   store.askPersistence();
   document.documentElement.dataset.font = state.settings.font;
 
+  // Botones de encima del mapa del ordenador («Añadir»), fuera de las pantallas
+  initMapControls(document.getElementById('map-wrap'));
+
   mapMod.initMap(document.getElementById('map'), {
     onSelect: (id) => {
       if (current && current.onMarker) current.onMarker(id);
@@ -275,7 +268,7 @@ async function start() {
     },
     onClick: (latlng) => { if (current && current.onMapClick) current.onMapClick(latlng); },
     // Dejar el dedo pulsado solo sirve en pantallas que colocan un punto (no crea clientes:
-    // los clientes nuevos se añaden siempre con el botón +)
+    // los clientes nuevos se añaden siempre con el botón «Añadir»)
     onLongPress: (latlng) => {
       if (current && current.onMapClick && current.path !== 'mapa' && current.path !== '') current.onMapClick(latlng);
     },
@@ -288,7 +281,7 @@ async function start() {
     if (reason === 'settings' && !!state.settings.ocultarVisitados !== shownHideVisited) { shownHideVisited = !!state.settings.ocultarVisitados; refreshMarkers(); }
     if (['clients', 'route', 'settings', 'geo'].includes(reason)) scheduleRoute();
     if (reason === 'route-geo' || reason === 'route') drawRouteLayer();
-    if (reason === 'route' || reason === 'clients') { renderTabs(tabFor(parseHash().path)); updateTabsVisibility(parseHash().path); }
+    if (reason === 'route') updateChrome(parseHash().path);
     if (reason === 'save-error') toast('No se ha podido guardar en este aparato (puede que falte espacio). Se vuelve a intentar solo; no cierres la app todavía.');
     if (reason === 'save-ok') toast('Guardado de nuevo correctamente.');
     if (reason === 'settings') {
@@ -310,7 +303,7 @@ async function start() {
     if (isWide() !== wasWide) {
       wasWide = isWide();
       // Si se está escribiendo (Editar contacto), no se redibuja: se perdería lo escrito
-      if (current && current.beforeLeave) { renderTabs(tabFor(parseHash().path)); updateTabsVisibility(parseHash().path); }
+      if (current && current.beforeLeave) updateChrome(parseHash().path);
       else route(true);
     }
     mapMod.refresh();
@@ -326,7 +319,7 @@ async function start() {
   // Antes de llamar o abrir WhatsApp se pregunta, para no hacerlo sin querer
   // Un toque de vibración muy corto al pulsar los botones principales (como el teclado de Android)
   document.addEventListener('click', (e) => {
-    const t = e.target.closest && e.target.closest('.btn-primary, .btn-green, .tab-add, .btn-danger');
+    const t = e.target.closest && e.target.closest('.btn-primary, .btn-green, .fab-add, .btn-danger');
     if (t && navigator.vibrate && !t.disabled) { try { navigator.vibrate(12); } catch (err) { /* nada */ } }
   }, true);
 

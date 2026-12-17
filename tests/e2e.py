@@ -98,6 +98,8 @@ def parse_coords(path):
 
 # GitHub falso compartido por todos los "aparatos" de una prueba
 FAILS = []
+# La app ya ha pintado su primera pantalla (en el ordenador no hay pestañas)
+READY = '#panel > *, #map-overlay > *'
 GH = {'file': None, 'sha': None, 'n': 0, 'puts': 0, 'token': 'github_pat_PRUEBA123', 'private': True, 'down': False, 'history': []}
 GH_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag',
            'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match, Accept',
@@ -254,7 +256,7 @@ class App:
 
     def open(self, hash_='#/mapa'):
         self.page.goto(BASE + hash_)
-        self.page.wait_for_selector('#tabs .tab', state='attached')
+        self.page.wait_for_selector(READY, state='attached')
         # La bienvenida tapa la pantalla 2,5 s: en las pruebas se quita
         self.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
         self.page.wait_for_timeout(400)
@@ -339,7 +341,7 @@ def scenario_empty(pw):
     app.open()
     app.shot('01-vacia-mapa')
     check(app.page.get_by_text('Todavía no hay clientes').count() > 0, 'muestra el estado vacío')
-    check(app.page.locator('.tab-add').count() == 1, 'botón + en el centro de la barra')
+    check(app.page.locator('.tab-add').count() == 0 and app.page.locator('.map-ui .fab-add').is_visible(), 'sin el + de la barra: «Añadir» flota sobre el mapa')
     check(app.page.locator('#tabs .tab').count() == 2, 'dos pestañas: Mapa y Clientes')
     app.click_text('Clientes', exact=True)
     app.shot('02-vacia-clientes')
@@ -511,7 +513,7 @@ def scenario_upload_stop(pw):
     # Un fallo después de guardar los clientes (la pantalla de después no puede avisar): la subida
     # está hecha, así que ve la subida hecha (no la frase de parada) y el fallo va al informe
     app.page.reload()  # sin el fallo de antes
-    app.page.wait_for_selector('#tabs .tab', state='attached')
+    app.page.wait_for_selector(READY, state='attached')
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
     nuevo = os.path.join(OUT, 'parada_nuevo.xlsx')
     make_excel(nuevo, EXCEL_V1[2:] + [['C012', 'Óptica Sur', 'Rafa', '916123123', 'Calle Mayor 2', 28901, 'Getafe', '', 'Sur']])
@@ -959,7 +961,7 @@ def scenario_extra(pw):
     app.page.wait_for_timeout(800)
     app.page.goto(BASE + '#/mapa')
     app.page.reload()
-    app.page.wait_for_selector('#tabs .tab', state='attached')
+    app.page.wait_for_selector(READY, state='attached')
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
     app.page.wait_for_selector('.toast button:has-text("Seguir")', timeout=5000)
     check('Dejaste cambios sin guardar' in app.page.inner_text('#toast-root'), 'al volver a abrir avisa de lo que quedó sin guardar')
@@ -996,7 +998,7 @@ def scenario_extra(pw):
     
     p2 = app.ctx.new_page()
     p2.goto(BASE + '#/clientes')
-    p2.wait_for_selector('#tabs .tab', state='attached')
+    p2.wait_for_selector(READY, state='attached')
     p2.wait_for_timeout(500)
     p2.evaluate("() => window.__app.store.addClient({nombre: 'Desde la otra ventana', poblacion: 'Getafe'}, {lat: 40.3, lng: -3.73})")
     app.page.evaluate("() => window.__app.store.addClient({nombre: 'Desde esta ventana', poblacion: 'Parla'}, {lat: 40.24, lng: -3.77})")
@@ -1762,7 +1764,7 @@ def scenario_map_filter(pw):
     app.shot('81-mapa-sin-visitados')
     app.page.wait_for_timeout(500)
     app.page.reload()
-    app.page.wait_for_selector('#tabs .tab', state='attached')
+    app.page.wait_for_selector(READY, state='attached')
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
     app.page.wait_for_timeout(1500)
     check(app.page.locator('button.map-eye').get_attribute('aria-label') == 'Mostrar visitados', 'tras recargar sigue oculto')
@@ -2008,13 +2010,13 @@ def scenario_list_letters(pw):
     app.page.wait_for_timeout(600)
     no_greeting(app)
     check(app.page.locator('#panel .view-header h1').count() == 0, 'en el ordenador no se repite el título «Clientes»')
-    check(app.page.locator('#panel .view-header .btn', has_text='Nuevo').count() == 1, 'siguen los botones Tabla y Nuevo')
-    mas = app.page.locator('#tabs .tab[data-tab="mas"]')
-    check(mas.inner_text().strip() == '' and mas.get_attribute('aria-label') == 'Más', '«Más» va solo con los tres puntos y aria-label «Más»')
+    check(app.page.locator('#panel .view-header .btn', has_text='Tabla').count() == 1 and app.page.locator('#panel .btn', has_text='Nuevo').count() == 0,
+          'sigue «Tabla» y ya no está «Nuevo» (ahora es «Añadir», sobre el mapa)')
+    mas = app.page.locator('.list-tools .search button[aria-label="Ajustes"]')
+    check(mas.inner_text().strip() == '' and mas.get_attribute('title') == 'Ajustes', '«Ajustes» va solo con los tres puntos, a la derecha del buscador')
     svg = mas.locator('svg').bounding_box()
     check(svg and svg['width'] > 18, 'y los tres puntos se ven (%s)' % svg)
-    sh = app.page.evaluate("""() => [...document.querySelectorAll('#tabs .tab')].map((t) => [t.dataset.tab, getComputedStyle(t).boxShadow])""")
-    check(dict(sh)['clientes'] != 'none' and dict(sh)['ruta'] == 'none' and dict(sh)['mas'] == 'none', 'la pestaña elegida lleva sombra, las otras no: %s' % sh)
+    check(not app.page.locator('#tabs').is_visible(), 'en el ordenador no hay pestañas')
     check(letter_heads(app)[:2] == ['Otros', 'A'] and app.page.locator('.chip', has_text='Más cerca').count() == 0, 'cabeceras también en el ordenador (sin «Más cerca»)')
     app.shot('95-lista-letras-pc')
     app.page.mouse.move(200, 600)
@@ -2070,13 +2072,14 @@ def scenario_list_letters(pw):
     app.page.locator('.chip.alert').click()
     app.page.wait_for_selector('text=Clientes sin ubicar')
     app.page.wait_for_timeout(500)
-    check(not app.page.locator('#tabs').is_visible(), '«Clientes sin ubicar»: sin las pestañas de arriba')
+    check(not app.page.locator('#tabs').is_visible(), '«Clientes sin ubicar»: sin pestañas')
     top = app.page.eval_on_selector('#panel .view-header', 'e => e.getBoundingClientRect().top')
     check(top < 2 and app.page.inner_text('#panel .view-header h1') == 'Clientes sin ubicar', 'el título sube arriba del todo (%s)' % top)
     app.shot('97-sin-ubicar-pc')
     app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
     app.page.wait_for_timeout(500)
-    check(app.page.locator('#tabs').is_visible(), 'al volver, otra vez las pestañas')
+    check(app.page.url.endswith('#/clientes') and app.page.locator('.list-tools .search button[aria-label="Ajustes"]').count() == 1,
+          'al volver, otra vez la lista con su buscador')
     app.page.locator('.client-row', has_text='Bar Pepe').click()
     app.page.wait_for_timeout(600)
     check(not app.page.locator('#tabs').is_visible() and app.page.inner_text('#panel .view-header h1') == 'Bar Pepe', 'la ficha en el panel: sin pestañas y con su nombre arriba')
@@ -2089,8 +2092,181 @@ def scenario_list_letters(pw):
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
+def rect(app, sel):
+    return app.page.eval_on_selector(sel, 'e => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; }')
+
+
+def dots_ok(app, sel):
+    """El botón de Ajustes: sin texto y con los tres puntos (tres círculos), no la rueda."""
+    b = app.page.locator(sel)
+    return b.count() == 1 and b.inner_text().strip() == '' and b.locator('svg circle').count() == 3
+
+
+def scenario_formats(pw):
+    print('Escenario: los dos formatos («Añadir» abajo a la derecha y los tres puntos de Ajustes)')
+    # ----- Móvil -----
+    W = 412
+    app = App(pw)
+    app.open()
+    add_named_clients(app, NOMBRES_LETRAS)
+    app.page.wait_for_timeout(600)
+    no_greeting(app)
+    tabs = app.page.eval_on_selector_all('#tabs .tab', 'els => els.map((e) => e.dataset.tab)')
+    check(tabs == ['mapa', 'clientes'] and app.page.locator('.tab-add').count() == 0, 'abajo solo Mapa y Clientes, sin el +: %s' % tabs)
+    bar = rect(app, '#tabs')
+    add = rect(app, '.map-ui .fab-add')
+    check(app.page.inner_text('.map-ui .fab-add').strip() == 'Añadir', 'en el mapa, el botón dice «Añadir»')
+    check(W - 24 <= add['r'] <= W and bar['t'] - 70 <= add['b'] <= bar['t'] - 8, 'en el mapa, «Añadir» abajo a la derecha, encima de la barra: %s' % add)
+    loc = rect(app, '.map-ui button[aria-label="Dónde estoy"]')
+    check(loc['b'] <= add['t'] and abs(loc['r'] - add['r']) < 2, '«Dónde estoy» va justo encima de «Añadir»: %s' % loc)
+    attr = rect(app, '.leaflet-control-attribution')
+    check(add['b'] <= attr['t'] + 1, '«Añadir» no tapa los créditos del mapa: %s %s' % (add, attr))
+    bg = app.page.eval_on_selector('.map-ui .fab-add', 'e => getComputedStyle(e).backgroundColor')
+    check(bg == 'rgb(248, 177, 149)' and add['b'] - add['t'] >= 44, 'melocotón y de al menos 44 px de alto (%s, %.0f px)' % (bg, add['b'] - add['t']))
+    check(dots_ok(app, '.map-search .search button[aria-label="Ajustes"]'), 'en la barra del mapa, los tres puntos de Ajustes (no la rueda)')
+    app.shot('100-movil-mapa-anadir')
+    app.page.locator('.map-search button[aria-label="Ajustes"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/mas') and app.page.inner_text('#panel .view-header h1') == 'Ajustes'
+          and app.page.locator('#panel .view-header button[aria-label="Volver"]').count() == 1, 'los tres puntos abren «Ajustes», con flecha de volver')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/mapa') and app.page.locator('.map-ui .fab-add').is_visible(), 'volver lleva al mapa')
+    # Tarjeta de un cliente abierta: el botón no la tapa
+    cid = app.page.evaluate("() => Object.values(window.__app.state.clients).find((c) => c.nombre === 'Bar Pepe').id")
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(300)
+    app.page.goto(BASE + '#/mapa?sel=' + cid)
+    app.page.wait_for_selector('.sheet')
+    app.page.wait_for_timeout(400)
+    check(not app.page.locator('.map-ui .fab-add').is_visible(), 'con la tarjeta de un cliente abierta no sale «Añadir»')
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(400)
+    # Clientes
+    app.page.locator('#tabs .tab[data-tab="clientes"]').click()
+    app.page.wait_for_selector('.letter-head')
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('#panel .view-header').count() == 0, 'en Clientes, sin el título «Clientes» arriba')
+    check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'en Clientes, los tres puntos a la derecha del buscador')
+    top = rect(app, '.list-tools .search')
+    check(top['t'] < 30, 'el buscador va arriba del todo (%s)' % top)
+    add2 = rect(app, '.list-add .fab-add')
+    check(abs(add2['r'] - add['r']) < 2 and abs(add2['b'] - add['b']) < 2, '«Añadir» en el mismo sitio que en el mapa: %s %s' % (add2, add))
+    app.page.evaluate('() => document.getElementById("panel").scrollTo(0, 1e6)')
+    app.page.wait_for_timeout(400)
+    last = app.page.eval_on_selector_all('.client-row', 'els => { const r = els[els.length - 1].getBoundingClientRect(); return r.bottom; }')
+    check(last <= add2['t'], 'al final de la lista, «Añadir» no tapa el último cliente (%.0f ≤ %.0f)' % (last, add2['t']))
+    app.shot('101-movil-clientes-anadir')
+    app.page.locator('.list-tools button[aria-label="Ajustes"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.inner_text('#panel .view-header h1') == 'Ajustes', 'desde Clientes, los tres puntos también abren Ajustes')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes'), 'y volver lleva a Clientes')
+    app.page.locator('.list-add .fab-add').click()
+    app.page.wait_for_timeout(600)
+    check(app.page.url.endswith('#/nuevo') and app.page.inner_text('#panel .view-header h1') == 'Nuevo cliente', '«Añadir» abre «Nuevo cliente»')
+    check(app.page.locator('.fab-add:visible').count() == 0 and not app.page.locator('#tabs').is_visible(), 'al crear un cliente no salen «Añadir» ni la barra de abajo')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    app.page.goto(BASE + f'#/cliente/{cid}/editar')
+    app.page.wait_for_timeout(600)
+    check(app.page.locator('.fab-add:visible').count() == 0, 'al editar un cliente tampoco')
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(400)
+    # Ruta guiada: sin «Añadir»
+    app.page.evaluate("""() => { const s = window.__app.store; const ids = Object.values(s.state.clients).filter((c) => !c.borrado).slice(0, 2).map((c) => c.id);
+      ids.forEach((i) => s.addToRoute(i)); s.startRoute(); }""")
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(700)
+    check(app.page.locator('.fab-add:visible').count() == 0 and not app.page.locator('#tabs').is_visible(), 'en la ruta guiada no salen «Añadir» ni la barra')
+    app.page.evaluate('() => { const s = window.__app.store; s.stopRoute(); s.clearRoute(); }')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # ----- Ordenador -----
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open('#/clientes')
+    add_named_clients(app, NOMBRES_LETRAS)
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_selector('.letter-head')
+    app.page.wait_for_timeout(600)
+    no_greeting(app)
+    check(not app.page.locator('#tabs').is_visible(), 'sin pestañas: el panel empieza en la lista')
+    check(app.page.locator('#panel .btn', has_text='Nuevo').count() == 0, 'sin «Nuevo» en el panel')
+    check(app.page.locator('.fab-add:visible').count() == 1, 'un solo «Añadir»')
+    a = rect(app, '#map-controls .fab-add')
+    m = rect(app, '#map-wrap')
+    p = rect(app, '#panel')
+    check(a['l'] > p['r'] and m['r'] - 40 <= a['r'] <= m['r'] and m['b'] - 90 <= a['b'] <= m['b'] - 10, 'sobre el mapa, abajo a la derecha: %s' % a)
+    attr = rect(app, '.leaflet-control-attribution')
+    check(a['b'] <= attr['t'] + 1, 'sin tapar los créditos del mapa')
+    bg = app.page.eval_on_selector('#map-controls .fab-add', 'e => getComputedStyle(e).backgroundColor')
+    check(bg == 'rgb(248, 177, 149)' and app.page.inner_text('#map-controls .fab-add').strip() == 'Añadir', 'el mismo botón melocotón «Añadir»')
+    check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'los tres puntos a la derecha del buscador del panel')
+    app.shot('102-pc-anadir')
+    # Con el teclado: se llega y se ve el foco
+    app.page.focus('#map-controls .fab-add')
+    app.page.keyboard.press('Shift+Tab')
+    app.page.keyboard.press('Tab')
+    ring = app.page.eval_on_selector('#map-controls .fab-add', 'e => [e.matches(":focus-visible"), getComputedStyle(e).outlineStyle]')
+    check(ring[0] and ring[1] == 'solid', 'con el teclado se ve el foco en «Añadir» (%s)' % ring)
+    app.page.locator('.list-tools button[aria-label="Ajustes"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.inner_text('#panel .view-header h1') == 'Ajustes' and app.page.locator('#panel .view-header button[aria-label="Volver"]').count() == 1,
+          'los tres puntos abren «Ajustes» (nunca «Más») con flecha de volver')
+    check(app.page.locator('#map-controls .fab-add').is_visible(), 'con Ajustes abierto, «Añadir» sigue sobre el mapa')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes') and app.page.locator('.letter-head').count() > 0, 'volver lleva a la lista')
+    app.page.locator('.client-row', has_text='Bar Pepe').click()
+    app.page.wait_for_timeout(600)
+    check(app.page.inner_text('#panel .view-header h1') == 'Bar Pepe' and app.page.locator('#map-controls .fab-add').is_visible(), 'con la ficha abierta, «Añadir» sigue sobre el mapa')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes'), 'y volver de la ficha lleva a la lista')
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(600)
+    check(app.page.locator('#panel .view-header button[aria-label="Volver"]').count() == 1 and app.page.locator('#map-controls .fab-add').is_visible(),
+          'la ruta se abre en el panel con flecha de volver, y «Añadir» sigue')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes') and app.page.locator('.letter-head').count() > 0, 'volver de la ruta lleva a la lista')
+    app.page.locator('#map-controls .fab-add').click()
+    app.page.wait_for_timeout(600)
+    check(app.page.url.endswith('#/nuevo') and not app.page.locator('#map-controls .fab-add').is_visible(), '«Añadir» abre «Nuevo cliente» y se esconde mientras se crea')
+    # Estrechar y ensanchar la ventana mientras se crea: sigue sin salir
+    app.page.set_viewport_size({'width': 412, 'height': 820})
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('.fab-add:visible').count() == 0 and not app.page.locator('#tabs').is_visible(), 'al estrecharla creando un cliente, ni «Añadir» ni barra')
+    app.page.set_viewport_size({'width': 1366, 'height': 820})
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('.fab-add:visible').count() == 0, 'y al ensancharla otra vez, tampoco')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('#map-controls .fab-add').is_visible(), 'al salir de crear, vuelve «Añadir»')
+    app.page.goto(BASE + '#/tabla')
+    app.page.wait_for_timeout(800)
+    check(app.page.locator('.fab-add:visible').count() == 0, 'con la tabla a lo ancho (sin mapa) no sale')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(600)
+    # De ancha a estrecha y al revés con la lista abierta
+    app.page.set_viewport_size({'width': 412, 'height': 820})
+    app.page.wait_for_timeout(700)
+    check(app.page.locator('#tabs').is_visible() and app.page.locator('.list-add .fab-add').is_visible() and not app.page.locator('#map-controls').is_visible(),
+          'al estrecharla: barra de abajo y «Añadir» de la lista, sin los botones del mapa del ordenador')
+    check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'y los tres puntos en su sitio')
+    app.page.set_viewport_size({'width': 1366, 'height': 820})
+    app.page.wait_for_timeout(700)
+    check(not app.page.locator('#tabs').is_visible() and app.page.locator('#map-controls .fab-add').is_visible() and app.page.locator('.list-add').count() == 0,
+          'al ensancharla: sin pestañas y «Añadir» otra vez sobre el mapa')
+    app.shot('103-pc-tras-estrechar')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
 
 SCENARIOS = {
+    'formatos': scenario_formats,
     'lista-letras': scenario_list_letters,
     'mapa-filtro': scenario_map_filter,
     'tabla': scenario_table,

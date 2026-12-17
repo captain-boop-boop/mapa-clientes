@@ -7,14 +7,25 @@ import { haversine, hasLocation, formatDistance, formatDriveTime, formatRelative
 import * as store from '../store.js';
 import { inRoute, getClient } from '../store.js';
 
-// Con flecha de volver, en el ordenador se quitan las pestañas de arriba y este
-// título sube a su sitio (ver .has-back en app.css). Sin título (title null)
-// quedan solo los botones.
+// Cabecera de una pantalla, con la flecha de volver (backTo: adónde, si no hay
+// pantalla anterior). Sin título (title null) quedan solo los botones.
 export function header(title, { back = true, backTo = '#/mapa', actions = [] } = {}) {
   return h('header.view-header' + (back ? '.has-back' : '') + (title == null ? '.no-title' : ''),
     back ? h('button.btn.btn-icon.btn-ghost', { onclick: () => goBack(backTo), 'aria-label': 'Volver' }, icon('arrow-left')) : null,
     title == null ? null : h('h1', title),
     ...actions);
+}
+
+// Ajustes: los tres puntos, siempre a la derecha de la fila del buscador
+// (en el mapa del móvil y en Clientes, en los dos formatos)
+export function settingsButton() {
+  return h('button.menu-btn', { type: 'button', 'aria-label': 'Ajustes', title: 'Ajustes', onclick: () => navigate('#/mas') }, icon('ellipsis'));
+}
+
+// «Añadir»: el mismo botón en los dos formatos, abajo a la derecha (móvil: en
+// el mapa y en Clientes; ordenador: sobre el mapa, ver mapControls.js)
+export function addButton() {
+  return h('button.fab-add', { type: 'button', onclick: () => navigate('#/nuevo') }, icon('plus'), h('span', 'Añadir'));
 }
 
 export function distanceTo(c) {
@@ -63,9 +74,7 @@ export function emptyClients() {
     return h('div.empty',
       logo(72),
       h('h2', 'Todavía no hay clientes'),
-      h('p', 'Cuando este móvil esté enlazado con el ordenador, aquí saldrán los clientes del Excel. Mientras, puedes añadir uno con el botón +.'),
-      h('div.stack',
-        h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir un cliente')));
+      h('p', { style: { marginBottom: 0 } }, 'Cuando este móvil esté enlazado con el ordenador, aquí saldrán los clientes del Excel. Mientras, puedes añadir uno con el botón «Añadir» de abajo.'));
   }
   return h('div.empty',
     logo(72),

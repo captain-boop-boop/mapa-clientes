@@ -29,18 +29,18 @@ Aquí la app guardará un único archivo cifrado (`mis-clientes.datos`). Sin la 
 ## 4. Activar en el ordenador
 
 1. Abre la app en Chrome o Edge en el ordenador.
-2. **Más → Sincronizar con el móvil**.
+2. **Ajustes (los tres puntos, a la derecha del buscador) → Sincronizar con el móvil**.
 3. Repositorio: `captain-boop-boop/mapa-clientes-datos`. Pega la llave. **Activar la sincronización**.
 4. La app comprueba que el repositorio es privado y que la llave sirve, y sube los datos cifrados.
 5. **Copia el código de recuperación** (en esa misma pantalla, abajo) y guárdalo en tu gestor de contraseñas. Es lo único que permite recuperar los datos si se pierden el móvil y el ordenador a la vez, porque la clave de cifrado solo vive en los aparatos. No lo compartas.
-6. Para meter el Excel de tu padre: **Más → Cargar el Excel de clientes** (o, en la tabla, **Cargar un Excel**). Desde ese momento la tabla del ordenador sustituye a su Excel (mira «La tabla del ordenador» más abajo).
+6. Para meter el Excel de tu padre: **Ajustes → Cargar el Excel de clientes** (o, en la tabla, **Cargar un Excel**). Desde ese momento la tabla del ordenador sustituye a su Excel (mira «La tabla del ordenador» más abajo).
 
 ## 5. Instalar en el móvil de tu padre y enlazar
 
 1. En el móvil, abre el enlace de la app en **Chrome**.
 2. Menú ⋮ → **Instalar aplicación** (o «Añadir a pantalla de inicio»). Ábrela desde el icono y acepta la ubicación.
-3. En el ordenador: **Más → Sincronizar con el móvil → Mostrar código para el móvil**.
-4. En el móvil: **Ajustes (la rueda) → Sincronizar con el ordenador → Escanear el código**. Acepta el permiso de la cámara y apunta al código.
+3. En el ordenador: **Ajustes → Sincronizar con el móvil → Mostrar código para el móvil**.
+4. En el móvil: **Ajustes (los tres puntos del buscador) → Sincronizar con el ordenador → Escanear el código**. Acepta el permiso de la cámara y apunta al código.
 5. **Sí, enlazar**. En unos segundos aparecen los clientes.
 
 Si el móvil no puede escanear desde la app (móviles muy antiguos), en el ordenador pulsa «El otro aparato no puede escanearlo» y lee el código con la cámara normal. Es menos seguro porque el enlace queda en el historial del navegador.
@@ -64,7 +64,7 @@ En el ordenador, **Clientes → Tabla** es su Excel hecho app. Tiene las mismas 
 
 Si un mismo dato se ha cambiado en el Excel y también en la app, al terminar de subir sale una tarjeta por cada dato con **Nuevo** (lo del Excel) y **Antiguo** (lo de la app, con cuándo se cambió). Hay tres botones: **Con el nuevo**, **Con el antiguo** y **Decidir más tarde**.
 
-Lo que se deja para más tarde espera en **Clientes → Por revisar** (también está en **Más**). Cuando se quiera, se entra y se elige con calma. Mientras tanto, en el mapa esos clientes salen en naranja con un «!».
+Lo que se deja para más tarde espera en **Clientes → Por revisar** (también está en **Ajustes**). Cuando se quiera, se entra y se elige con calma. Mientras tanto, en el mapa esos clientes salen en naranja con un «!».
 
 ### Si una subida falla
 
@@ -82,13 +82,13 @@ node tools/datos.mjs avisos        # los últimos informes de errores
 - **Naranja con «!»**: el cliente está «por revisar» (hay datos distintos pendientes de decidir).
 - **Verde**: el cliente se ha visitado hoy.
 - **El ojo** (arriba a la derecha, junto al buscador): esconde los clientes ya visitados, para ver solo los que faltan. Se vuelve a pulsar para mostrarlos. Se recuerda en ese aparato.
-- **Mapa sin cobertura**: **Más → Mapa sin cobertura → Guardar el mapa** guarda en el aparato toda la Comunidad de Madrid con todas sus calles, para verla sin internet. Ocupa entre 70 y 150 MB y tarda unos minutos, así que mejor con wifi. Si se interrumpe, se sigue con «Guardar lo que falta».
+- **Mapa sin cobertura**: **Ajustes → Mapa sin cobertura → Guardar el mapa** guarda en el aparato toda la Comunidad de Madrid con todas sus calles, para verla sin internet. Ocupa entre 70 y 150 MB y tarda unos minutos, así que mejor con wifi. Si se interrumpe, se sigue con «Guardar lo que falta».
 
 ## Historial y volver atrás
 
 Cada vez que un aparato guarda cambios, GitHub guarda una versión completa (cifrada) en el repositorio privado. Hay dos formas de usarla:
 
-- **Desde la app**: Más (o Ajustes → Opciones avanzadas en el móvil) → **Historial de cambios**. Cada versión dice cuándo, desde qué aparato y qué cambió, y tiene «Volver a como estaba aquí».
+- **Desde la app**: Ajustes (en el móvil, dentro de Opciones avanzadas) → **Historial de cambios**. Cada versión dice cuándo, desde qué aparato y qué cambió, y tiene «Volver a como estaba aquí».
 - **Sin la app, en una sesión con Claude**: con el código de recuperación y la herramienta `tools/datos.mjs`:
 
   ```

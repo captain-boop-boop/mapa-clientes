@@ -146,7 +146,7 @@ body.layout-panel #panel { display: block; }
 #tabs {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   height: calc(var(--tabs-h) + var(--safe-b));
   padding-bottom: var(--safe-b);
   background: var(--blue);
@@ -162,40 +162,24 @@ body.layout-panel #panel { display: block; }
 .tab .ico { width: 3.2rem; height: 1.9rem; padding: 0.2rem 0.85rem; border-radius: 1rem; }
 .tab[aria-current='page'] { color: #ffffff; }
 .tab[aria-current='page'] .ico { background: var(--peach); color: var(--blue); }
-/* Botón + central, más grande y por encima de la barra */
-.tab-central { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.15rem; padding-bottom: 0.45rem; color: #ffffff; font-size: 0.82rem; font-weight: 700; }
-.tab-add {
-  appearance: none; cursor: pointer; margin-top: -2.1rem;
-  width: 4.3rem; height: 4.3rem; border-radius: 50%;
-  background: var(--coral); color: var(--blue-dark);
-  border: 0.28rem solid #ffffff; box-shadow: 0 4px 14px rgba(53, 92, 125, 0.4);
-  display: grid; place-items: center;
-}
-.tab-add .ico { width: 2.1rem; height: 2.1rem; }
-.tab-add .ico svg { stroke-width: 2.8; }
-.tab-add:active { transform: scale(0.96); }
 .tab .badge {
   position: absolute; top: 0.3rem; left: calc(50% + 0.6rem);
   min-width: 1.35rem; height: 1.35rem; padding: 0 0.3rem; border-radius: 0.7rem;
   background: var(--amber); color: var(--ink); font-size: 0.78rem; line-height: 1.35rem; text-align: center;
 }
 
+/* Ordenador: la lista (o la pantalla abierta) a la izquierda y el mapa a la derecha, sin pestañas */
 @media (min-width: 900px) {
   #app {
     display: grid;
     grid-template-columns: 27rem 1fr;
-    grid-template-rows: auto 1fr;
-    grid-template-areas: 'tabs map' 'panel map';
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'panel map';
   }
   #stage { display: contents; }
   #map-wrap, body.layout-panel #map-wrap, body.layout-split #map-wrap { grid-area: map; display: block; height: auto; }
   #panel, body.layout-map #panel { grid-area: panel; display: block; border-right: 1px solid var(--line); border-top: 0; }
-  #tabs { grid-area: tabs; grid-template-columns: repeat(3, 1fr); height: auto; padding: 0.5rem; border-top: 0; }
-  .tab { flex-direction: row; gap: 0.4rem; font-size: 0.9rem; padding: 0.5rem; border-radius: 0.6rem; }
-  .tab .ico { width: 1.4rem; height: 1.4rem; padding: 0; background: none !important; }
-  .tab[aria-current='page'] { background: var(--peach); color: var(--blue); }
-  .tab[aria-current='page'] .ico { color: var(--blue); }
-  .tab .badge { position: static; }
+  #tabs { display: none; }
   .only-mobile { display: none !important; }
 }
 @media (max-width: 899px) { .only-desktop { display: none !important; } }
@@ -619,27 +603,14 @@ a { color: var(--peach); }
 .hint { color: var(--muted); }
 #map, .leaflet-container { background: #f2f4f5; }
 
-/* Barra de abajo: el + va dentro de la barra, como una píldora */
+/* Barra de abajo (móvil): Mapa y Clientes */
 #tabs { background: var(--bar); box-shadow: 0 -1px 0 var(--line); }
 .tab { color: #8ea1b2; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.005em; }
 .tab .ico { width: 3.3rem; height: 1.95rem; padding: 0.25rem 0.95rem; border-radius: 1rem; }
 .tab[aria-current='page'] { color: var(--ink); }
 /* La elegida, como los botones de la cabecera («Tabla»): un poco más clara, sin tinte */
 .tab[aria-current='page'] .ico { background: rgba(255, 255, 255, 0.08); color: var(--peach); box-shadow: var(--highlight); }
-.tab-central { justify-content: center; padding-bottom: 0; gap: 0.15rem; color: var(--ink); font-size: 0.78rem; }
-.tab-add {
-  margin-top: 0; width: 4rem; height: 2.45rem; border-radius: 1.25rem; border: 0;
-  background: var(--coral); color: var(--on-accent); box-shadow: 0 4px 14px rgba(246, 114, 128, 0.28);
-}
-.tab-add .ico { width: 1.6rem; height: 1.6rem; }
-.tab-add .ico svg { stroke-width: 2.7; }
 .tab .badge, .map-chip .badge { background: var(--coral); color: var(--on-accent); }
-@media (min-width: 900px) {
-  #tabs { box-shadow: 0 1px 0 var(--line); }
-  .tab { border-radius: 0.8rem; font-size: 0.92rem; color: var(--muted); }
-  .tab[aria-current='page'] { background: rgba(255, 255, 255, 0.08); color: var(--ink); box-shadow: var(--shadow-1), var(--highlight); }
-  .tab[aria-current='page'] .ico { color: var(--peach); background: none; }
-}
 
 /* Cabeceras */
 .view-header { background: var(--bar); box-shadow: 0 1px 0 var(--line); }
@@ -971,8 +942,6 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 .btn:active, .action:active, .map-chip:active { filter: brightness(0.9); }
 .menu-item:active, .client-row:active { transform: scale(0.985); }
 .tab:active .ico { transform: scale(0.9); }
-.tab-add { transition: transform 0.12s ease, box-shadow 0.12s ease; }
-.tab-add:active { transform: scale(0.94); }
 
 /* Pestaña activa: su pastilla se abre al cambiar de pestaña */
 .tab .ico { transition: background-color 0.18s ease, transform 0.1s ease; }
@@ -1099,16 +1068,6 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   .print-code .pc-text { font: 10.5pt/1.5 ui-monospace, 'Courier New', monospace; white-space: pre-wrap; word-break: break-all; border: 0.6pt solid #999; padding: 4mm; border-radius: 2mm; }
 }
 
-/* ---------- Pestañas: la elegida, con la superficie de los botones; «Más» solo con los tres puntos ---------- */
-@media (min-width: 900px) {
-  #tabs.pc { grid-template-columns: 1fr 1fr 4.4rem; gap: 0.4rem; }
-  body.layout-wide #tabs.pc, body.layout-mapa-tabla #tabs.pc { grid-template-columns: minmax(0, 12rem) minmax(0, 12rem) 4.4rem; }
-  .tab .ico, .tab[aria-current='page'] .ico { box-shadow: none; background: none; }
-  .tab.icon-only .ico { width: 1.75rem; height: 1.75rem; padding: 0; }
-  /* Pantallas con flecha de volver: fuera las pestañas de arriba; su título sube a su sitio */
-  #app:has(#panel .view-header.has-back) #tabs { display: none; }
-}
-
 /* Cabecera sin título (la lista en el ordenador): solo sus botones, a lo ancho */
 .view-header.no-title { gap: 0.6rem; }
 .view-header.no-title > .btn { flex: 1; }
@@ -1150,3 +1109,37 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 
 /* «Por revisar» y «Sin ubicar» con 0: a la vista, pero tranquilos */
 .chip.zero, .chip.alert.zero, .chip.review.zero { background: var(--surface); color: var(--muted); box-shadow: var(--highlight); border-color: transparent; }
+
+/* ---------- «Añadir»: el mismo botón en los dos formatos, abajo a la derecha ---------- */
+.fab-add {
+  appearance: none; cursor: pointer; border: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
+  min-height: var(--tap); padding: 0 1.3rem 0 1.05rem; border-radius: 999px;
+  background: var(--peach); color: var(--on-accent); font-weight: 800; font-size: 1.02rem; letter-spacing: -0.005em; white-space: nowrap;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22), 0 8px 22px rgba(6, 12, 18, 0.32);
+  transition: transform 0.1s ease, filter 0.14s ease;
+}
+.fab-add .ico { width: 1.5rem; height: 1.5rem; color: var(--on-accent); }
+.fab-add .ico svg { stroke-width: 2.6; }
+.fab-add:active { transform: scale(0.96); filter: brightness(0.92); }
+/* Anillo claro y oscuro: se ve igual sobre el mapa claro que sobre la lista oscura */
+.fab-add:focus-visible { outline: 3px solid var(--bar); outline-offset: 2px; box-shadow: 0 0 0 7px var(--ink), 0 8px 22px rgba(6, 12, 18, 0.32); }
+/* Móvil, mapa: en la columna de abajo a la derecha, debajo de «Dónde estoy» y por
+   encima de los créditos del mapa (OpenStreetMap), que tienen que leerse */
+:root { --fab-b: 1.9rem; }
+.fab-col { right: calc(0.75rem + env(safe-area-inset-right, 0px)); bottom: var(--fab-b); }
+/* Móvil, Clientes: en el mismo sitio que en el mapa, encima de la barra de abajo */
+.list-add { position: fixed; z-index: 7; right: calc(0.75rem + env(safe-area-inset-right, 0px)); bottom: calc(var(--tabs-h) + var(--safe-b) + var(--fab-b)); }
+/* …y la lista deja sitio debajo para que el botón no tape el último cliente */
+.view.with-add { padding-bottom: calc(var(--tap) + 2rem); }
+/* Móvil, Clientes: sin cabecera, el buscador va arriba del todo */
+.list-tools.at-top { top: 0; padding-top: calc(0.75rem + var(--safe-t)); }
+
+/* Ordenador: botones fijos sobre el mapa, aunque el panel cambie de pantalla (mapControls.js) */
+#map-controls { position: absolute; inset: 0; z-index: 1100; pointer-events: none; }
+#map-controls .mc-slot { position: absolute; display: flex; gap: 0.6rem; pointer-events: none; }
+#map-controls .mc-slot > * { pointer-events: auto; }
+#map-controls .mc-top-left { top: 0.85rem; left: 0.85rem; }
+#map-controls .mc-top-right { top: 0.85rem; right: 0.85rem; }
+#map-controls .mc-bottom-right { right: 1rem; bottom: 2rem; flex-direction: column; align-items: flex-end; }
+@media (max-width: 899px) { #map-controls { display: none; } }

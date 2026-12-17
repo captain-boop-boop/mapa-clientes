@@ -25,7 +25,7 @@ export async function goBack(fallback = '#/mapa') {
 
 export const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 // En el ordenador se carga el Excel y se cambian datos; en el móvil solo se
-// consultan, se añaden clientes con el + y se apuntan notas y visitas.
+// consultan, se añaden clientes con «Añadir» y se apuntan notas y visitas.
 export const isDesktop = () => isWide();
 
 // ---------- Ruta ----------

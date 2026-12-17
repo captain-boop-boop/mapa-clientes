@@ -6,7 +6,7 @@ import { activeClients, reviewClients, anyVisits } from '../store.js';
 import { navigate, isWide, isDesktop } from '../app.js';
 import { me, onMe } from '../map.js';
 import { norm, lastVisit, haversine } from '../model.js';
-import { header, clientRow, distanceTo, emptyClients } from './common.js';
+import { header, clientRow, distanceTo, emptyClients, settingsButton, addButton } from './common.js';
 import { groupByLetter } from '../letters.js';
 import { alphaIndex } from './alphaIndex.js';
 import { fitPlaceholder } from './fitPlaceholder.js';
@@ -125,23 +125,25 @@ export default function listView(ctx) {
 
   input.addEventListener('input', () => { lastQuery = input.value; limit = PAGE; render(); });
 
-  tools = h('div.list-tools',
+  // Sin título «Clientes» (ya lo dice la pestaña de abajo, y en el ordenador se ve que es la
+  // lista): arriba el buscador con los tres puntos de Ajustes a la derecha. En el ordenador,
+  // encima, el botón «Tabla»; en el móvil, abajo a la derecha, «Añadir».
+  const pcHead = !onlyBad && isDesktop();
+  const top = onlyBad
+    ? header('Clientes sin ubicar', { backTo: '#/clientes' })
+    : pcHead
+      ? header(null, { back: false, actions: [h('button.btn', { onclick: () => navigate('#/tabla'), title: 'Ver todos en una tabla, como el Excel' }, icon('file-spreadsheet'), 'Tabla')] })
+      : null;
+  tools = h('div.list-tools' + (top ? '' : '.at-top'),
     onlyBad ? h('p.hint', { style: { margin: 0 } }, 'Estos clientes están en el centro del pueblo o no se han encontrado. Ábrelos y colócalos en su sitio.') : null,
-    h('div.search', icon('search'), input),
+    h('div.search', icon('search'), input, onlyBad ? null : settingsButton()),
     onlyBad ? null : chips,
     h('div.hint', count));
 
-  // En el ordenador no se repite «Clientes»: ya lo dice la pestaña de arriba
-  const el = h('div.view',
-    header(onlyBad ? 'Clientes sin ubicar' : isDesktop() ? null : 'Clientes', {
-      back: onlyBad,
-      backTo: '#/clientes',
-      actions: onlyBad ? [] : isDesktop()
-        ? [h('button.btn', { onclick: () => navigate('#/tabla'), title: 'Ver todos en una tabla, como el Excel' }, icon('file-spreadsheet'), 'Tabla'),
-          h('button.btn.btn-primary', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Nuevo')]
-        : [h('button.btn.btn-icon.btn-ghost', { 'aria-label': 'Ajustes', onclick: () => navigate('#/mas') }, icon('settings'))],
-    }),
-    tools, list, more, index.el);
+  const withAdd = !onlyBad && !isDesktop();
+  const el = h('div.view' + (withAdd ? '.with-add' : ''),
+    top, tools, list, more, index.el,
+    withAdd ? h('div.list-add', addButton()) : null);
 
   ctx.subscribe((reason) => { if (['clients', 'geo', 'route'].includes(reason)) render(); });
   let renderedAt = me.pos;

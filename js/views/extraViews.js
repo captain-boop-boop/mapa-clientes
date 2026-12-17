@@ -120,21 +120,22 @@ export function helpView() {
   const item = (ic, title, text) => h('div.info-row', icon(ic), h('div', h('div.v', h('b', title)), h('div', { style: { color: 'var(--muted)' } }, text)));
   const movil = [
     item('map', 'El mapa', 'Cada marca rosa es un cliente. Tócala y sale su tarjeta para llamar, ir con Google Maps o añadirlo a la ruta. Si hay varios juntos sale «3 clientes»: toca y se acerca. La marca gris con interrogación es que no se encontró la dirección exacta; la naranja con «!» es un cliente con cambios del Excel por revisar, y la verde con ✓, que lo has visitado hoy. El botón del ojo, arriba a la derecha, esconde los clientes visitados hoy y, si lo vuelves a pulsar, los muestra.'),
-    item('locate-fixed', 'Dónde estoy y lo lejos que están', 'El botón redondo de abajo a la derecha te pone en el mapa (punto azul). Con «Distancias» salen círculos a 2, 5, 10 y 20 km. En la tarjeta de cada cliente pone a cuántos km está.'),
-    item('plus', 'Añadir un cliente', 'Con el botón + grande de abajo. Escribe el nombre y la dirección y pulsa «Guardar cliente»: se coloca solo en el mapa. Si estás en la puerta del cliente, pulsa «Estoy aquí».'),
+    item('locate-fixed', 'Dónde estoy y lo lejos que están', 'El botón redondo de abajo a la derecha, encima de «Añadir», te pone en el mapa (punto azul). Con «Distancias» salen círculos a 2, 5, 10 y 20 km. En la tarjeta de cada cliente pone a cuántos km está.'),
+    item('plus', 'Añadir un cliente', 'Con el botón «Añadir», abajo a la derecha (en el mapa y en Clientes). Escribe el nombre y la dirección y pulsa «Guardar cliente»: se coloca solo en el mapa. Si estás en la puerta del cliente, pulsa «Estoy aquí».'),
     item('pencil', 'Cambiar datos y escribir notas', 'Abre el cliente y pulsa «Editar contacto». Ahí cambias los datos, escribes una nota o apuntas la visita de hoy, y pulsas «Guardar cambios». Si sales sin guardar, la app te pregunta.'),
     item('route', 'La ruta', 'En el mapa, «Ruta del día»: elige a quién vas a ver y pulsa «Ordenar por el camino más corto». Si no te gusta el orden, cámbialo con las flechas. Con «Empezar la ruta» te dice a quién toca, y «Llévame con Google Maps» abre el navegador.'),
     item('phone', 'Llamar', 'Antes de llamar la app siempre pregunta, para no llamar sin querer. Lo mismo al borrar.'),
     item('refresh-cw', 'El ordenador', 'Lo que apuntas en el móvil pasa solo al ordenador, y lo del ordenador llega aquí. No hay que hacer nada. Todo se guarda primero en el móvil: aunque no haya cobertura, no se pierde.'),
-    item('type', 'Letra más grande', 'En Ajustes (la rueda de arriba) puedes poner la letra Grande o Muy grande.'),
+    item('type', 'Letra más grande', 'En Ajustes (los tres puntos, a la derecha del buscador) puedes poner la letra Grande o Muy grande.'),
   ];
   const pc = [
-    item('file-up', 'Cargar el Excel', 'En Más, «Cargar el Excel». Al volver a cargarlo, la app enseña qué ha cambiado. En cada cliente cambiado eliges: usar lo del Excel, quedarte con lo que tienes o decidir más tarde.'),
+    item('file-up', 'Cargar el Excel', 'En Ajustes (los tres puntos, a la derecha del buscador), «Cargar el Excel». Al volver a cargarlo, la app enseña qué ha cambiado. En cada cliente cambiado eliges: usar lo del Excel, quedarte con lo que tienes o decidir más tarde.'),
     item('list', 'Por revisar', 'Lo que dejas para más tarde va a «Por revisar» (en Clientes, arriba). Ahí ves lo de ahora y lo del Excel, y eliges con calma.'),
     item('file-spreadsheet', 'La tabla (Excel definitivo)', 'En Clientes, «Tabla»: todos los clientes con las mismas columnas de tu Excel. «Descargar Excel» lo saca con las notas y las visitas al final.'),
-    item('refresh-cw', 'Sincronizar con el móvil', 'En Más, «Sincronizar con el móvil». Se activa una vez, se enseña un código al móvil y desde entonces va solo. Los datos viajan cifrados y en GitHub no se pueden leer.'),
+    item('refresh-cw', 'Sincronizar con el móvil', 'En Ajustes, «Sincronizar con el móvil». Se activa una vez, se enseña un código al móvil y desde entonces va solo. Los datos viajan cifrados y en GitHub no se pueden leer.'),
     item('map', 'El mapa', 'A la derecha. Toca una marca para abrir la ficha del cliente. En el ordenador los teléfonos se ven, pero no se llama.'),
-    item('share-2', 'Copia de seguridad', 'En Más, «Enviar copia de seguridad» guarda un archivo con todo. Ojo: ese archivo no va cifrado.'),
+    item('plus', 'Añadir un cliente', 'Con el botón «Añadir», abajo a la derecha del mapa.'),
+    item('share-2', 'Copia de seguridad', 'En Ajustes, «Enviar copia de seguridad» guarda un archivo con todo. Ojo: ese archivo no va cifrado.'),
   ];
   const el = h('div.view',
     header('Cómo se usa', { backTo: '#/mas' }),
@@ -147,7 +148,7 @@ export function demoView() {
     header('Clientes de ejemplo', { backTo: '#/mapa' }),
     h('div.view-body',
       h('p', 'Se añaden 24 clientes inventados repartidos por la Comunidad de Madrid para que veas cómo funciona la app.'),
-      h('p.hint', 'Cuando quieras empezar de verdad, bórralos desde Más, Opciones avanzadas, Borrar todos los datos.'),
+      h('p.hint', 'Cuando quieras empezar de verdad, bórralos desde Ajustes, Opciones avanzadas, Borrar todos los datos.'),
       h('div.stack',
         h('button.btn.btn-primary.btn-block', {
           onclick: () => {
