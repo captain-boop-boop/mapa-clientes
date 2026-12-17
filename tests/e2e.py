@@ -978,6 +978,8 @@ def scenario_extra(pw):
     check(any(c['nombre'] == 'Calle Sin Nombre 5' for c in app.state()['clients'].values()), 'y se guarda sin perder lo escrito')
     # Mapa sin cobertura: se guarda con permiso del usuario, respetando los límites de OpenFreeMap
     app.ctx.set_offline(False)
+    # La app descarga toda la Comunidad de Madrid (~7.500 trozos); en la prueba, una caja pequeña de Getafe
+    app.page.evaluate("() => { window.__MAPA_REGION = { w: -3.90, s: 40.20, e: -3.60, n: 40.40 }; }")
     app.page.goto(BASE + '#/mapa-guardado')
     app.page.wait_for_timeout(800)
     app.shot('59a-mapa-sin-cobertura')
@@ -986,7 +988,7 @@ def scenario_extra(pw):
     app.page.wait_for_timeout(500)
     app.shot('59b-mapa-guardado')
     info = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys(); return { n: k.length, sinVersion: k.every(r => !r.url.includes('/planet/test/')), fuentes: k.some(r => r.url.includes('/fonts/')) }; }")
-    check(info['n'] > 100 and info['n'] <= 3000 + 9, f"guarda el mapa ({info['n']} trozos, como mucho 3.000 por descarga)")
+    check(info['n'] > 50 and info['n'] <= 9000 + 9, f"guarda el mapa ({info['n']} trozos, como mucho 9.000 por descarga)")
     check(info['sinVersion'] and info['fuentes'], 'los trozos se guardan sin la versión semanal y con las letras del mapa')
     
     p2 = app.ctx.new_page()

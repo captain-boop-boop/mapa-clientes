@@ -49,7 +49,9 @@ export function planTiles(points = []) {
   const seen = new Set();
   const list = [];
   const add = (t) => { if (!seen.has(t)) { seen.add(t); list.push(t); } };
-  for (let z = 6; z <= 14; z++) tilesInBox(REGION.w, REGION.s, REGION.e, REGION.n, z).forEach(add);
+  // Solo las pruebas automáticas ponen window.__MAPA_REGION (una caja pequeña) para no descargar toda la región.
+  const R = (typeof window !== 'undefined' && window.__MAPA_REGION) || REGION;
+  for (let z = 6; z <= 14; z++) tilesInBox(R.w, R.s, R.e, R.n, z).forEach(add);
   return list;
 }
 
