@@ -21,10 +21,10 @@ import { trashView, unlocatedView, helpView, demoView } from './views/extraViews
 import { syncView, pairView, scanView } from './views/syncView.js';
 import reviewView from './views/reviewView.js';
 import tableView from './views/tableView.js';
-import offlineView from './views/offlineView.js';
 import historyView from './views/historyView.js';
 import { initMapControls, setMapControlsEditing } from './views/mapControls.js';
 import * as sync from './sync.js';
+import { startAutoSave } from './autoSave.js';
 
 const ROUTES = [
   [/^$/, mapView],
@@ -44,7 +44,6 @@ const ROUTES = [
   [/^sincronizar$/, syncView],
   [/^revisar$/, reviewView],
   [/^tabla$/, tableView],
-  [/^mapa-guardado$/, offlineView],
   [/^historial$/, historyView],
   [/^enlazar$/, pairView],
   [/^escanear$/, scanView],
@@ -343,6 +342,7 @@ async function start() {
 
   if (pendingCount() && navigator.onLine !== false) runGeocoding();
 
+  startAutoSave();
   greetWhenReady();
   // ¿Quedó sin apuntar la ruta de ayer? Se pregunta después del saludo, y al volver a la app otro día
   whenSplashGone(() => setTimeout(askPastRoute, 2600));

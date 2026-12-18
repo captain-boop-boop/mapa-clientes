@@ -5,6 +5,7 @@ import { state, activeClients, deletedClients } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
 import { header, logo } from './common.js';
 import * as sync from '../sync.js';
+import { mapStatusText, onMapStatus } from '../autoSave.js';
 
 function item(ic, title, sub, onclick, tag = null) {
   return h('li', h('button.menu-item', { type: 'button', onclick },
@@ -49,6 +50,10 @@ export default function moreView(ctx) {
           syncRow,
           isDesktop() && linked && !m.codigoGuardado ? h('ul.menu', item('key-round', 'Guardar el código de recuperación', 'Para Samuel: sin él no se pueden recuperar los datos si se pierden los dos aparatos.', () => navigate('#/sincronizar'), 'Pendiente')) : null),
         h('section',
+          h('div.sync-line',
+            icon('map'),
+            h('span.main', h('div.t', mapStatusText())))),
+        h('section',
           h('h2.section-title', 'Ajustes'),
           h('ul.menu',
             linked ? item('history', 'Historial de cambios', 'Cada cambio queda guardado: mira qué cambió y vuelve atrás si hace falta.', () => navigate('#/historial')) : null,
@@ -67,7 +72,8 @@ export default function moreView(ctx) {
   }
 
   ctx.subscribe((reason) => { if (['clients', 'meta', 'settings'].includes(reason)) render(); });
-  const off = sync.onStatus(() => render());
+  const offSync = sync.onStatus(() => render());
+  const offMap = onMapStatus(() => render());
   render();
-  return { el, layout: 'panel', cleanup: off };
+  return { el, layout: 'panel', cleanup: () => { offSync(); offMap(); } };
 }

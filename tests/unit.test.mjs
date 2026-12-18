@@ -1947,7 +1947,7 @@ import { defaultSheet } from '../js/excel.js';
 import { restoredSheet } from '../js/history.js';
 import { MAX_RUTINA, MAX_DETALLES_RUTINA } from '../js/avisos.js';
 import { saveOnLeave } from '../js/views/tableCells.js';
-import { planTiles, LIMIT_TILES } from '../js/tilePlan.js';
+import { planTiles, LIMIT_TILES, shouldAutoSave, autoSaveDecision, planVersion } from '../js/tilePlan.js';
 
 // Su Excel con anchos de columna, como el de verdad
 const ANCHOS = [4, 34, 30, 14, 8, 14, 12, 16, 60];
@@ -2196,4 +2196,21 @@ test('su Excel tal cual viene (la hoja dice que empieza en A3): las dos filas va
   assert.equal(Math.round(cols[1].wch), 34);
   assert.equal(Math.round(cols[2].wch), 30);
   assert.ok(!(cols[3] && (cols[3].wch || cols[3].width)));
+});
+
+test('mapa sin internet: cuándo se guarda solo', () => {
+  const plan = planVersion();
+  const base = { online: true, connection: null, saved: null, planVersion: plan };
+  assert.equal(shouldAutoSave(base), true, 'con conexión y sin guardar');
+  assert.equal(shouldAutoSave({ ...base, connection: { type: 'wifi', saveData: false } }), true, 'con wifi');
+  assert.equal(shouldAutoSave({ ...base, connection: {} }), true, 'conexión sin datos (desconocida)');
+  assert.equal(autoSaveDecision({ ...base, connection: { type: 'cellular' } }), 'cellular', 'datos del móvil');
+  assert.equal(autoSaveDecision({ ...base, connection: { type: 'wifi', saveData: true } }), 'cellular', 'ahorro de datos');
+  assert.equal(autoSaveDecision({ ...base, online: false }), 'offline', 'sin conexión');
+  assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 0 } }), 'saved', 'ya guardado con este plan');
+  assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 0 }, connection: { type: 'cellular' } }), 'saved', 'guardado y con datos: sigue diciendo guardado');
+  assert.equal(shouldAutoSave({ ...base, saved: { plan: 'z6-13|otro', pendientes: 0 } }), true, 'guardado con un plan anterior');
+  assert.equal(shouldAutoSave({ ...base, saved: { pendientes: 0 } }), true, 'guardado por la versión vieja, sin plan');
+  assert.equal(shouldAutoSave({ ...base, saved: { plan, pendientes: 40 } }), true, 'a medias: sigue');
+  assert.equal(autoSaveDecision({ ...base, online: false, saved: { plan, pendientes: 0 } }), 'saved', 'sin conexión con el mapa guardado: guardado');
 });

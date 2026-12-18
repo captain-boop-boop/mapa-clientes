@@ -247,6 +247,8 @@ class App:
             viewport={'width': width, 'height': height}, device_scale_factor=dpr or (2 if mobile else 1),
             is_mobile=mobile, has_touch=mobile, locale='es-ES', timezone_id='Europe/Madrid',
             accept_downloads=True, **where)
+        # En todas las pruebas el mapa sin internet usa una caja pequeña de Getafe (la app baja toda la Comunidad de Madrid)
+        self.ctx.add_init_script("window.__MAPA_REGION = { w: -3.90, s: 40.20, e: -3.60, n: 40.40 };")
         self.page = self.ctx.new_page()
         self.calls = []
         self.errors = []
@@ -992,19 +994,16 @@ def scenario_extra(pw):
     app.page.locator('.modal .btn-primary').click()
     app.page.wait_for_timeout(600)
     check(any(c['nombre'] == 'Calle Sin Nombre 5' for c in app.state()['clients'].values()), 'y se guarda sin perder lo escrito')
-    # Mapa sin cobertura: se guarda con permiso del usuario, respetando los límites de OpenFreeMap
+    # Mapa sin internet: se guarda solo al abrir, y Ajustes lo dice
     app.ctx.set_offline(False)
-    # La app descarga toda la Comunidad de Madrid (~7.500 trozos); en la prueba, una caja pequeña de Getafe
-    app.page.evaluate("() => { window.__MAPA_REGION = { w: -3.90, s: 40.20, e: -3.60, n: 40.40 }; }")
-    app.page.goto(BASE + '#/mapa-guardado')
-    app.page.wait_for_timeout(800)
-    app.shot('59a-mapa-sin-cobertura')
-    app.page.get_by_role('button', name='Guardar el mapa').click()
-    app.page.wait_for_selector('text=Mapa guardado el', timeout=60000)
-    app.page.wait_for_timeout(500)
+    app.page.goto(BASE + '#/mas')
+    app.page.wait_for_selector(READY, state='attached')
+    app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
+    app.page.wait_for_selector('text=Mapa sin internet: guardado', timeout=90000)
     app.shot('59b-mapa-guardado')
+    check('guardándose' not in app.page.inner_text('body'), 'Ajustes dice solo «guardado» al terminar')
     info = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys(); return { n: k.length, sinVersion: k.every(r => !r.url.includes('/planet/test/')), fuentes: k.some(r => r.url.includes('/fonts/')) }; }")
-    check(info['n'] > 50 and info['n'] <= 9000 + 9, f"guarda el mapa ({info['n']} trozos, como mucho 9.000 por descarga)")
+    check(info['n'] > 50 and info['n'] <= 9000 + 9, f"guarda el mapa solo ({info['n']} trozos, como mucho 9.000 por descarga)")
     check(info['sinVersion'] and info['fuentes'], 'los trozos se guardan sin la versión semanal y con las letras del mapa')
     
     p2 = app.ctx.new_page()
@@ -2753,6 +2752,20 @@ def scenario_map_buttons(pw):
     app.close()
 
 
+def scenario_offline_map_cellular(pw):
+    print('Escenario: el mapa sin internet no se baja con datos del móvil')
+    app = App(pw)
+    app.page.add_init_script("Object.defineProperty(navigator, 'connection', { value: { type: 'cellular', saveData: false, addEventListener() {} }, configurable: true });")
+    app.open('#/mas')
+    app.page.wait_for_selector('text=Mapa sin internet: se guardará con wifi', timeout=15000)
+    app.page.wait_for_timeout(6000)  # más que la espera de arranque: sigue sin empezar
+    n = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); return (await c.keys()).length; }")
+    check(n == 0, 'con datos del móvil no baja nada')
+    check('Mapa sin internet: se guardará con wifi' in app.page.inner_text('body'), 'Ajustes dice «se guardará con wifi»')
+    app.shot('59c-mapa-con-datos-del-movil')
+    app.close()
+
+
 SCENARIOS = {
     'formatos': scenario_formats,
     'mapa-botones': scenario_map_buttons,
@@ -2761,6 +2774,7 @@ SCENARIOS = {
     'tabla': scenario_table,
     'tabla-movil': scenario_table_phone,
     'extra': scenario_extra,
+    'mapa-datos': scenario_offline_map_cellular,
     'empty': scenario_empty,
     'import': scenario_import,
     'subir-parada': scenario_upload_stop,

@@ -33,3 +33,23 @@ export function planTiles(points = []) {
   for (let z = 6; z <= 14; z++) tilesInBox(R.w, R.s, R.e, R.n, z).forEach(add);
   return list;
 }
+
+// Versión del plan: cambia si cambian la región, los zooms o los límites. Se guarda con el mapa
+// para saber si lo que hay guardado es de este plan o de uno anterior.
+export const PLAN_ZOOMS = '6-14';
+export function planVersion() {
+  const R = (typeof window !== 'undefined' && window.__MAPA_REGION) || REGION;
+  return `z${PLAN_ZOOMS}|${R.w},${R.s},${R.e},${R.n}|${LIMIT_TILES}|${LIMIT_BYTES}`;
+}
+
+// ¿Por qué se guarda o no se guarda el mapa solo? Devuelve 'ok' si toca descargar, y si no,
+// el motivo: 'offline', 'cellular' (datos del móvil o ahorro de datos) o 'saved' (ya está con este plan).
+// connection es navigator.connection (o null si el navegador no lo tiene: se toma como bueno).
+// saved es lo guardado con el mapa ({ plan, pendientes }) o null.
+export function autoSaveDecision({ online, connection, saved, planVersion: plan }) {
+  if (saved && saved.plan === plan && !saved.pendientes) return 'saved';
+  if (online === false) return 'offline';
+  if (connection && (connection.saveData === true || connection.type === 'cellular')) return 'cellular';
+  return 'ok';
+}
+export function shouldAutoSave(args) { return autoSaveDecision(args) === 'ok'; }

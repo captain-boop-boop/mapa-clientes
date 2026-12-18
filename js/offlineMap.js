@@ -1,11 +1,9 @@
 // Mapa guardado para usar sin cobertura.
-// Se baja, cuando él lo pide, el mapa de la Comunidad de Madrid con poco detalle y,
-// con detalle de calles, la zona de alrededor de cada cliente. Respeta las normas de
-// OpenFreeMap para descargas: como mucho 3.000 trozos y 50 MB por descarga, 4 a la vez
-// y siempre empezada por el usuario. Si queda más, se sigue con otra descarga.
+// Se baja el mapa de la Comunidad de Madrid con todas sus calles. Lo lanza autoSave.js solo,
+// en segundo plano. Si queda algo, se sigue la próxima vez sin repetir lo ya guardado.
 
 import { kvGet, kvSet } from './store.js';
-import { planTiles, LIMIT_TILES, LIMIT_BYTES } from './tilePlan.js';
+import { planTiles, planVersion, LIMIT_TILES, LIMIT_BYTES } from './tilePlan.js';
 
 export const SAVED_CACHE = 'mapa-guardado-v1';
 const OFM = 'https://tiles.openfreemap.org';
@@ -42,6 +40,7 @@ export async function saveMap(points, { onProgress = () => {}, signal } = {}) {
   }
   const batch = missing.slice(0, LIMIT_TILES);
   let done = 0;
+  let failed = 0;
   let bytes = 0;
   let stoppedBySize = false;
   let next = 0;
@@ -58,9 +57,10 @@ export async function saveMap(points, { onProgress = () => {}, signal } = {}) {
           bytes += blob.size;
           await cache.put(canonicalTileKey(url), new Response(blob, { headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/x-protobuf', 'X-Guardado': new Date().toISOString() } }));
           if (bytes >= LIMIT_BYTES) stoppedBySize = true;
-        }
+        } else failed++;
       } catch (e) {
         if (signal && signal.aborted) return;
+        failed++;
       }
       done++;
       onProgress({ done, total: batch.length, bytes });
@@ -72,9 +72,10 @@ export async function saveMap(points, { onProgress = () => {}, signal } = {}) {
   const left = missing.length - done;
   const info = {
     fecha: new Date().toISOString(),
-    tiles: (prev.tiles || 0) + done,
+    tiles: (prev.tiles || 0) + done - failed,
     bytes: (prev.bytes || 0) + bytes,
-    pendientes: Math.max(0, left),
+    pendientes: Math.max(0, left) + failed,
+    plan: planVersion(),
     cancelado: !!(signal && signal.aborted),
   };
   await kvSet('mapaGuardado', info);
