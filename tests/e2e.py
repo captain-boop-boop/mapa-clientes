@@ -1463,13 +1463,13 @@ def scenario_table(pw):
     page.wait_for_selector('table.grid-table tbody tr')
     page.wait_for_timeout(400)
     titles = page.eval_on_selector_all('table.grid-table thead th[data-col]', 'els => els.map((e) => e.dataset.title)')
-    check(titles == ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', NOTA_TIT],
-          'sus columnas con sus títulos y en su orden: ' + repr(titles))
+    check(titles == ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', 'Observaciones'],
+          'sus columnas con sus títulos y en su orden, y la de notas (su título era una frase) como «Observaciones»: ' + repr(titles))
     first = page.locator('table.grid-table thead th[data-col]').first
-    check(first.locator('.th-title').inner_text().strip() == '' and first.locator('.th-filter').get_attribute('aria-label') == 'Filtrar «A»', 'la columna sin título sale sin título, como en su Excel (en los menús, «A»)')
+    check(first.locator('.th-title').inner_text().strip() == '#' and first.locator('.th-filter').get_attribute('aria-label') == 'Filtrar «#»', 'la columna sin título se llama «#» en la cabecera y en los menús')
     check(rows() == 6, 'una fila por cliente')
     check(names() == ['Bar Luis', 'Ferretería Ana', 'Taller Paco', 'Papelería Sol', 'Óptica Ávila', 'Zapatería Ñandú'], 'en el orden de su Excel')
-    check(cell('Bar Luis', NOTA_TIT).inner_text().endswith('está. Quiere el catálogo'), 'la nota del móvil sale en su columna de notas, sin fecha')
+    check(cell('Bar Luis', 'Observaciones').inner_text().endswith('está. Quiere el catálogo'), 'la nota del móvil sale en su columna de notas, sin fecha')
     look = page.evaluate('''() => {
       const lum = (c) => { const m = c.match(/\\d+(\\.\\d+)?/g).map(Number); return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]; };
       const th = document.querySelector('table.grid-table thead th[data-col]');
@@ -1482,12 +1482,31 @@ def scenario_table(pw):
     check(look['v'] >= 1 and look['h'] >= 1 and look['sticky'] == 'sticky', 'líneas verticales y horizontales y títulos fijos arriba')
     app.shot('70-tabla')
 
+    # «Editar contacto» y «Añadir»: sin Persona de contacto, Correo ni Código si su Excel no los tiene
+    # y el cliente no tiene nada escrito en ellos; con un correo ya escrito, el correo sí sale
+    def campos():
+        return [page.locator('#f-' + k).count() for k in ('contacto', 'email', 'codigo')]
+    page.goto(BASE + f'#/cliente/{ids["Bar Luis"]}/editar')
+    page.wait_for_selector('#f-nombre')
+    check(campos() == [0, 0, 0] and page.locator('#f-telefono').count() == 1 and page.locator('#f-observaciones').count() == 1, 'Editar contacto sin Persona de contacto, Correo ni Código (su Excel no los tiene)')
+    page.goto(BASE + '#/nuevo')
+    page.wait_for_selector('#f-nombre')
+    check(campos() == [0, 0, 0], 'Añadir tampoco los enseña')
+    page.evaluate("(id) => window.__app.store.updateClient(id, { email: 'luis@example.com' })", ids['Bar Luis'])
+    page.goto(BASE + f'#/cliente/{ids["Bar Luis"]}/editar')
+    page.wait_for_selector('#f-nombre')
+    check(campos() == [0, 1, 0] and page.input_value('#f-email') == 'luis@example.com', 'con un correo ya escrito, el correo sí sale (no se esconde nada)')
+    page.evaluate("(id) => window.__app.store.updateClient(id, { email: '' })", ids['Bar Luis'])
+    page.goto(BASE + '#/tabla')
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(300)
+
     # Escribir en la celda de notas (la nota del móvil sigue siendo nota) y en otra columna
-    edit('Bar Luis', NOTA_TIT, 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo')
+    edit('Bar Luis', 'Observaciones', 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo')
     c = client('Bar Luis')
     check(c['observaciones'] == 'Abre tarde, llamar antes de ir. Cierra en agosto', 'la celda de notas guarda su texto: ' + c['observaciones'])
     check([n['texto'] for n in c['notas'] if not n.get('borrada')] == ['Quiere el catálogo'], 'y la nota del móvil no se duplica ni se pierde')
-    check(cell('Bar Luis', NOTA_TIT).inner_text() == 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo', 'la celda enseña lo escrito')
+    check(cell('Bar Luis', 'Observaciones').inner_text() == 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo', 'la celda enseña lo escrito')
     edit('Bar Luis', 'Reference Field 1', 'Ruta 3', key='Tab')
     check(client('Bar Luis')['extra'].get('Reference Field 1') == 'Ruta 3', 'escribe en una columna propia')
     ed_col = page.evaluate("() => { const e = document.querySelector('.cell-editor'); return e && e.closest('td').dataset.col; }")

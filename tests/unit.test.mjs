@@ -550,7 +550,8 @@ test('sheetFromImport: una columna por cabecera, en su orden', () => {
   assert.equal(h.cols[0].key, 'extra:Columna A');
   assert.deepEqual(h.cols.slice(1, 3).map((c) => [c.id, c.key]), [['Account Name', 'nombre'], ['Dirección', 'direccion']]);
   assert.equal(h.cols[7].key, 'observaciones');
-  assert.equal(notesColumn(h).title, 'Nada: pero creo que es perro de presa');
+  assert.equal(notesColumn(h).title, 'Observaciones', 'una frase de título pasa a «Observaciones»');
+  assert.equal(notesColumn(h).id, 'Nada: pero creo que es perro de presa', 'y su id sigue siendo la cabecera de su Excel');
   assert.equal(h.topRows, 1);
   assert.deepEqual(h.widths, [10, 20]);
   assert.equal(h.mod, '2026-12-12T10:00:00.000Z');
@@ -671,6 +672,7 @@ test('splitNotes con prevBase: puntos suspensivos, dos puntos y espacio+punto vu
 
 // ---------- Descargar el Excel con su forma ----------
 const LONG = 'Nada: pero creo que es perro de presa y mejor no entrar sin avisar al dueño antes';
+const OBSERV = 'Observaciones'; // como se llama en la app (y en el Excel descargado) su columna de notas
 const TERR = [
   [], [],
   ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', LONG],
@@ -701,7 +703,7 @@ test('el Excel descargado conserva la forma del suyo: filas de arriba, columnas,
   const ws = wb.Sheets.Territorio;
   const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
   assert.ok(rows[0].every((v) => v === '') && rows[1].every((v) => v === ''));
-  assert.deepEqual(rows[2].slice(0, 9), ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', LONG]);
+  assert.deepEqual(rows[2].slice(0, 9), ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', OBSERV]);
   // por el número de la primera columna: 1, 2, 3
   assert.deepEqual(rows.slice(3).map((r) => r[1]), ['Ferretería Ana', 'Bar Luis', 'Taller Paco']);
   assert.deepEqual(rows.slice(3).map((r) => r[0]), [1, 2, 3]);
@@ -819,6 +821,7 @@ test('mergeAvisos: une sin duplicar, ordena por fecha y se queda con los 50 últ
 });
 
 // ---------- Subir un Excel, aunque sea viejo (Tarea 4) ----------
+import { visibleOptionalFields } from '../js/sheet.js';
 import { planUpload, applyUpload, uploadAviso, FRASE_PARADA } from '../js/uploadPlan.js';
 import { decideReview } from '../js/review.js';
 import { applyChanges } from '../js/importer.js';
@@ -986,7 +989,7 @@ test('T4 (f): la nota del móvil que va en la celda de notas no se duplica ni ca
   assert.equal(l2.observaciones, NOTA_LUIS);
   assert.deepEqual(l2.notas.map((n) => [n.id, !!n.borrada]), [['n1', false], ['n2', false]]);
   // Su padre cambia su texto en Excel y deja la nota al final: entra su texto, las notas siguen
-  const editado = editarCelda(buf, LONG, 'Bar Luis', 'Abre tarde siempre. Pedir catálogo');
+  const editado = editarCelda(buf, OBSERV, 'Bar Luis', 'Abre tarde siempre. Pedir catálogo');
   r = subir(editado, st);
   l2 = r.st.clients[luis.id];
   assert.equal(l2.observaciones, 'Abre tarde siempre');
@@ -1131,7 +1134,7 @@ test('T4: choque en la celda de notas: las notas del móvil solo se borran al el
   luis.notas = [{ id: 'n1', fecha: '2026-12-01T10:00:00.000Z', texto: 'Pedir catálogo' }];
   let buf = descargar(st);
   cambiarEnApp(luis, { observaciones: 'Cambiado en la app' });
-  buf = editarCelda(buf, LONG, 'Bar Luis', 'Abre tarde. Pedir catálogo ya'); // la nota editada dentro de su texto
+  buf = editarCelda(buf, OBSERV, 'Bar Luis', 'Abre tarde. Pedir catálogo ya'); // la nota editada dentro de su texto
   const { plan, st: st2 } = subir(buf, st);
   assert.equal(plan.choques.length, 1);
   assert.equal(plan.choques[0].campo, 'observaciones');
@@ -1271,7 +1274,7 @@ test('T4 revisión: una nota del móvil escrita sin conexión antes de descargar
   const buf = descargar(st);
   // llega después de descargar, pero con una fecha anterior a n1
   luis.notas = [{ id: 'n0', fecha: '2026-12-01T11:00:00.000Z', texto: 'Cerrado por obras' }, ...luis.notas];
-  const { plan, st: st2 } = subir(editarCelda(buf, LONG, 'Bar Luis', 'Abre tarde siempre. Pedir catálogo'), st);
+  const { plan, st: st2 } = subir(editarCelda(buf, OBSERV, 'Bar Luis', 'Abre tarde siempre. Pedir catálogo'), st);
   assert.equal(plan.choques.length, 0);
   const l = st2.clients[luis.id];
   assert.equal(l.observaciones, 'Abre tarde siempre');
@@ -1352,7 +1355,7 @@ test('T4 revisión 2: una nota escrita después de descargar cuyo texto es el fi
   luis.notas = [{ id: 'n1', fecha: '2026-12-01T12:00:00.000Z', texto: 'No está' }];
   const buf = descargar(st, D2);
   luis.notas = [...luis.notas, { id: 'n2', fecha: D3, texto: 'está' }];
-  const { plan, st: st2 } = subir(editarCelda(buf, LONG, 'Bar Luis', 'Abre tarde siempre. No está'), st, D4);
+  const { plan, st: st2 } = subir(editarCelda(buf, OBSERV, 'Bar Luis', 'Abre tarde siempre. No está'), st, D4);
   assert.equal(plan.choques.length, 0);
   const l = st2.clients[luis.id];
   assert.equal(l.observaciones, 'Abre tarde siempre');
@@ -1366,7 +1369,7 @@ test('T4 revisión 2: con dos notas iguales se borra la que iba en el Excel desc
   luis.notas = [{ id: 'n1', fecha: '2026-12-01T12:00:00.000Z', texto: 'Pagado' }];
   const buf = descargar(st, D2);
   luis.notas = [...luis.notas, { id: 'n2', fecha: D3, texto: 'Pagado' }];
-  const { plan, st: st2 } = subir(editarCelda(buf, LONG, 'Bar Luis', luis.observaciones), st, D4); // quita «Pagado»
+  const { plan, st: st2 } = subir(editarCelda(buf, OBSERV, 'Bar Luis', luis.observaciones), st, D4); // quita «Pagado»
   assert.equal(plan.choques.length, 0);
   assert.deepEqual(st2.clients[luis.id].notas.map((n) => [n.id, !!n.borrada]), [['n1', true], ['n2', false]]);
 });
@@ -1393,7 +1396,7 @@ test('T4 revisión 2: notas con textos repetidos antes y después de descargar: 
   // sin tocar: nada cambia
   assert.equal(subir(buf, st, D4).plan.resumen.cambiados, 0);
   // quita la última nota de la celda
-  const { st: st2 } = subir(editarCelda(buf, LONG, 'Bar Luis', NOTA_LUIS + '. ok'), st, D4);
+  const { st: st2 } = subir(editarCelda(buf, OBSERV, 'Bar Luis', NOTA_LUIS + '. ok'), st, D4);
   const l = st2.clients[luis.id];
   assert.deepEqual(l.notas.map((n) => [n.id, !!n.borrada]), [['n1', true], ['n2', true], ['n3', false], ['n4', false]]);
   assert.equal(l.observaciones, NOTA_LUIS + '. ok', 'el texto de n1 sigue en su celda');
@@ -1435,7 +1438,7 @@ test('T4 revisión 3: su frase igual que una nota del móvil escrita después de
     cambiarEnApp(luis, { observaciones: 'Abre tarde. Pagado' }, '2026-12-01T12:00:00.000Z');
     const buf = descargar(st, D2); // su celda: «Abre tarde. Pagado», sin notas del móvil
     luis.notas = [{ id: 'n1', fecha: D3, texto: 'Pagado' }]; // escrita después de descargar
-    const { plan, st: st2 } = subir(editarCelda(buf, LONG, 'Bar Luis', edit('Abre tarde. Pagado')), st, D4);
+    const { plan, st: st2 } = subir(editarCelda(buf, OBSERV, 'Bar Luis', edit('Abre tarde. Pagado')), st, D4);
     const l = st2.clients[luis.id];
     assert.equal(plan.choques.length, 0, nombre);
     assert.equal(l.observaciones, obs, nombre);
@@ -1451,7 +1454,7 @@ test('T4 revisión 3: notas escritas después de descargar no se toman por la no
   luis.notas = [...luis.notas, { id: 'n2', fecha: D3, texto: 'Pedido' }, { id: 'n3', fecha: '2026-12-03T10:00:00.000Z', texto: 'Pagado' }];
   const obs = luis.observaciones;
   // edita la nota que iba en la celda: «Pedido. Pagado» -> «Pedido»
-  const { plan, st: st2 } = subir(editarCelda(buf, LONG, 'Bar Luis', obs + '. Pedido'), st, D4);
+  const { plan, st: st2 } = subir(editarCelda(buf, OBSERV, 'Bar Luis', obs + '. Pedido'), st, D4);
   const l = st2.clients[luis.id];
   assert.equal(plan.choques.length, 0);
   assert.equal(l.observaciones, obs + '. Pedido');
@@ -1900,7 +1903,7 @@ test('ficha: columnas propias con el título actual de la hoja y en su orden', (
     { id: 'y', title: 'Vacía', key: 'extra:y' },
   ] };
   const c = { extra: { z: 'Sur', 'Columna A': '12', 'Columna C': 'texto', y: '', quitada: 'x' } };
-  assert.deepEqual(fichaExtras(c, hoja), [['Nº', '12'], ['Área', 'Sur'], ['C', 'texto']]);
+  assert.deepEqual(fichaExtras(c, hoja), [['#', '12'], ['Área', 'Sur'], ['#', 'texto']]);
   assert.equal(fichaExtras(c, null), null);
 });
 
@@ -1964,7 +1967,7 @@ function filasDe(buf) {
   const ws = wb.Sheets[wb.SheetNames[0]];
   return { ws, rows: XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true }) };
 }
-const TITULOS_TERR = ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', LONG];
+const TITULOS_TERR = ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', OBSERV];
 
 test('I-1: instalación anterior (hoja de la última carga): al subir su Excel, el descargado sale con sus filas de arriba y sus anchos', () => {
   // Lo que tiene una instalación que cargó su Excel antes de que existiera la hoja
@@ -2225,4 +2228,92 @@ test('mapa sin internet: cuándo cuenta como guardado', () => {
   const base = { online: true, connection: null, planVersion: plan };
   assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 20, completo: true } }), 'saved', 'completo con algún pendiente: no se repite');
   assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 500, completo: false } }), 'ok');
+});
+
+// ---------- Su Excel, sus nombres (Tarea 6) ----------
+
+test('T6: primera carga de su Excel: la columna de notas se llama «Observaciones» y su id es la cabecera', () => {
+  const st = primeraTerr();
+  const notas = notesColumn(st.hoja);
+  assert.equal(notas.title, 'Observaciones');
+  assert.equal(notas.id, LONG);
+  assert.equal(st.hoja.cols[0].title, '', 'la columna sin título sigue sin título en la hoja');
+});
+
+test('T6: subir su Excel antiguo después: sin columna repetida ni cambios falsos', () => {
+  const st = primeraTerr();
+  const { plan, st: st2 } = subir(libro(TERR, 'A1:I6'), st, D5);
+  assert.equal(plan.hoja, null, 'la hoja no cambia');
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(plan.resumen.nuevos, 0);
+  assert.equal(plan.choques.length, 0);
+  assert.equal(st2.hoja.cols.length, st.hoja.cols.length);
+  assert.equal(st2.hoja.cols.filter((c) => c.key === 'observaciones').length, 1);
+});
+
+test('T6: hoja de una instalación anterior (meta) se rehace con «Observaciones» y su Excel antiguo se reconoce por el id', () => {
+  const { clients } = primeraTerr();
+  const a = analyzeSheet(readWorkbook(libro(TERR, 'A1:I6'), XLSX)[0]);
+  const hoja = sheetFromMeta({ importHeaders: a.headers, importMapping: a.mapping, lastImport: D1 }, D1);
+  const { plan, st } = subir(libroConAnchos(TERR, 'A1:I6'), { clients, hoja });
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(notesColumn(st.hoja).title, 'Observaciones');
+  assert.equal(notesColumn(st.hoja).id, LONG);
+  assert.equal(st.hoja.cols.filter((c) => c.key === 'observaciones').length, 1);
+  assert.equal(subir(libroConAnchos(TERR, 'A1:I6'), st, D5).plan.hoja, null);
+});
+
+test('T6: un título normal de notas o una columna que él renombró en la app no se tocan', () => {
+  for (const t of ['Notas', 'Observaciones', 'Comentarios']) {
+    const h = sheetFromImport(['Nombre', t], { nombre: 0, observaciones: 1 }, 0, [], D1);
+    assert.equal(notesColumn(h).title, t);
+  }
+  const st = primeraTerr();
+  const hoja = renameColumn(st.hoja, LONG, 'Mis cosas', D3);
+  const { plan, st: st2 } = subir(libro(TERR, 'A1:I6'), { clients: st.clients, hoja }, D5);
+  assert.equal(plan.hoja, null);
+  assert.equal(notesColumn(st2.hoja).title, 'Mis cosas');
+});
+
+test('T6: el Excel descargado tiene «Observaciones» y la columna sin título vacía; subirlo no cambia nada', () => {
+  const st = primeraTerr();
+  const buf = descargar(st);
+  const { rows } = filasDe(buf);
+  assert.equal(rows[2][8], 'Observaciones');
+  assert.equal(rows[2][0], '', 'sin título, como en el suyo');
+  const { plan } = subir(buf, st, D5);
+  assert.equal(plan.hoja, null);
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(plan.resumen.nuevos, 0);
+});
+
+test('T6: «#» es el nombre de la columna sin título en la ficha', () => {
+  const st = primeraTerr();
+  const luis = porNombre(st.clients, 'Bar Luis');
+  assert.equal(fichaExtras(luis, st.hoja).find(([, v]) => v === '2')[0], '#');
+});
+
+test('T6: las columnas escondidas del Excel descargado salen sin ancho', () => {
+  const st = primeraTerr();
+  const buf = descargar(st);
+  const n = st.hoja.cols.length;
+  assert.deepEqual(filasDe(buf).rows[2].slice(n), ['Latitud', 'Longitud', 'ID de la app']);
+  // Releído: tres columnas escondidas y sin ancho
+  const cols = XLSX.read(buf, { type: 'array', cellStyles: true }).Sheets.Territorio['!cols'];
+  assert.equal(cols.length, n + 3);
+  for (const c of cols.slice(n)) assert.ok(c.hidden && !c.wch && !c.width, JSON.stringify(c));
+  // Y el archivo dice lo mismo: hidden y width="0" en esas tres
+  const xml = new TextDecoder().decode(XLSX.read(buf, { type: 'array', bookFiles: true }).files['xl/worksheets/sheet1.xml'].content);
+  const ocultas = xml.match(/<col [^>]*>/g).filter((t) => /hidden="(1|true)"/.test(t));
+  assert.equal(ocultas.length, 3);
+  for (const t of ocultas) assert.match(t, /width="0"/);
+});
+
+test('T6: formulario de contacto: Persona de contacto, Correo y Código solo con columna o con dato', () => {
+  const st = primeraTerr();
+  assert.deepEqual(visibleOptionalFields(st.hoja, { nombre: 'x' }), [], 'su hoja no los tiene');
+  assert.deepEqual(visibleOptionalFields(st.hoja, { email: 'a@b.es', contacto: '  ' }), ['email'], 'el cliente ya tiene un correo');
+  assert.deepEqual(visibleOptionalFields(null, null), []);
+  const h2 = sheetFromImport(['Nombre', 'Correo'], { nombre: 0, email: 1 }, 0, [], D1);
+  assert.deepEqual(visibleOptionalFields(h2, { nombre: 'x' }), ['email']);
 });

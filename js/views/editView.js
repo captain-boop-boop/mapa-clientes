@@ -9,6 +9,8 @@ import { geocodeText } from '../geocode.js';
 import { runGeocoding } from '../geoqueue.js';
 import { header, notesSection, noteDraft } from './common.js';
 import { avatarSvgFor } from '../avatar.js';
+import { visibleOptionalFields } from '../sheet.js';
+import { defaultSheet } from '../excel.js';
 
 export default function editView(ctx) {
   const editing = ctx.match && ctx.match[1] ? getClient(ctx.match[1]) : null;
@@ -60,6 +62,9 @@ export default function editView(ctx) {
     return h('div.field' + (f.required ? '.required' : ''), h('label', { for: id }, f.label), input);
   });
   const byKey = Object.fromEntries(FIELDS.map((f, i) => [f.key, fieldEls[i]]));
+  // «Persona de contacto», «Correo» y «Código de cliente» solo si su Excel tiene esa columna o ya hay algo escrito
+  const optional = visibleOptionalFields(store.state.hoja || defaultSheet(store.activeClients()), editing);
+  const shown = (k) => (optional.includes(k) || !['contacto', 'email', 'codigo'].includes(k) ? byKey[k] : null);
 
   async function findOnMap() {
     const data = Object.fromEntries(ADDRESS_KEYS.map((k) => [k, inputs[k].value.trim()]));
@@ -251,7 +256,7 @@ export default function editView(ctx) {
   const el = h('div.view',
     header(isNew ? 'Nuevo cliente' : 'Editar contacto', { backTo: isNew ? '#/mapa' : '#/cliente/' + editing.id }),
     h('form.view-body', { onsubmit: (e) => { e.preventDefault(); save(); }, oninput: () => saveDraft(), novalidate: true },
-      byKey.nombre, byKey.contacto, byKey.telefono, byKey.telefono2,
+      byKey.nombre, shown('contacto'), byKey.telefono, byKey.telefono2,
       h('h2.section-title', { style: { marginTop: '1.5rem' } }, 'Dónde está'),
       byKey.direccion,
       h('div.row-2', byKey.cp, byKey.poblacion),
@@ -263,7 +268,7 @@ export default function editView(ctx) {
         ? 'No hace falta buscarlo: al guardar se coloca solo en el mapa. Si estás en la puerta del cliente, pulsa «Estoy aquí».'
         : 'Si el punto no está bien, arrástralo en el mapa o toca donde está el cliente.'),
       h('h2.section-title', { style: { marginTop: '1.5rem' } }, 'Otros datos'),
-      byKey.email, byKey.observaciones, byKey.codigo, caraField,
+      shown('email'), byKey.observaciones, shown('codigo'), caraField,
       noteInput ? h('div.field', { style: { marginTop: '0.5rem' } }, h('label', { for: 'f-nota' }, 'Nota nueva'), noteInput) : null,
       h('div.stack', { style: { marginTop: '1.5rem' } },
         h('button.btn.btn-primary.btn-block', { type: 'submit' }, icon('check'), isNew ? 'Guardar cliente' : 'Guardar cambios'),

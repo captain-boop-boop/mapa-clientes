@@ -2,7 +2,8 @@
 // con su casilla, el botón de la ficha y sus celdas. Las medidas van en «em» para que el zoom
 // agrande todo a la vez.
 import { h, icon } from '../ui.js';
-import { NOTES_APP, columnLetter } from '../excel.js';
+import { NOTES_APP } from '../excel.js';
+import { UNTITLED } from '../sheet.js';
 
 const SEL_W = 2.5;
 const OPEN_W = 2.5;
@@ -23,9 +24,9 @@ export function columnWidths(cols, hoja) {
   });
 }
 
-// El nombre de la columna en los menús: su título o, si no tiene, su letra (como en Excel).
-// En la cabecera de la tabla se ve su título tal cual, también vacío, como en su Excel.
-export const shownTitle = (col, i) => col.title || columnLetter(i);
+// El nombre de la columna en la tabla, los menús y los filtros: su título o, si no tiene, «#».
+// En el Excel descargado esa columna sigue sin título, como en el suyo.
+export const shownTitle = (col) => col.title || UNTITLED;
 
 /**
  * m: { cols, rows, texts (Map id → textos por columna), widths, sort, filters, head ('all'|'some'|'none'),
@@ -67,8 +68,8 @@ export function buildTable(m, on) {
       style: left !== undefined ? { left: left + 'em' } : null,
       'aria-sort': sorted ? (sorted > 0 ? 'ascending' : 'descending') : 'none',
     }, h('div.th-in',
-      h('button.th-title' + (col.title ? '' : '.letter'), { type: 'button', title: col.title ? `${col.title}. Pulsa para ordenar` : 'Pulsa para ordenar', onclick: () => on.sort(col) },
-        h('span.t', col.title), sorted ? h('span.arrow', { 'aria-hidden': 'true' }, sorted > 0 ? '▲' : '▼') : null),
+      h('button.th-title' + (col.title ? '' : '.letter'), { type: 'button', title: `${title}. Pulsa para ordenar`, onclick: () => on.sort(col) },
+        h('span.t', title), sorted ? h('span.arrow', { 'aria-hidden': 'true' }, sorted > 0 ? '▲' : '▼') : null),
       filterBtn, moreBtn));
   });
 

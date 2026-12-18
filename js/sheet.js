@@ -6,12 +6,24 @@
 // `key` dice a qué dato apunta: un campo del cliente ('nombre', 'observaciones'…)
 // o una columna propia ('extra:<id>').
 import { uid } from './model.js';
-import { isAppOnlyHeader } from './excel.js';
+import { isAppOnlyHeader, isSentenceHeader } from './excel.js';
 
 // Datos que no son una columna de la tabla: van dentro de la dirección o los pone la app
 export const NOT_COLUMNS = ['numero', 'lat', 'lng', 'appId'];
 // Columna sin título en su Excel: se lee como «Columna A», «Columna B»…
 export const UNNAMED = /^Columna [A-Z]+$/;
+
+// Cómo se llama en la app una columna sin título (en el Excel descargado sigue vacía)
+export const UNTITLED = '#';
+export const NOTES_TITLE = 'Observaciones';
+
+// El título de una columna al montar la hoja con su Excel: el de su cabecera, salvo la
+// columna sin título (vacía) y la de notas con una frase por título, que pasa a «Observaciones».
+// El id sigue siendo la cabecera original, para reconocer su Excel de siempre.
+export function titleFromHeader(h, key) {
+  if (UNNAMED.test(h)) return '';
+  return key === 'observaciones' && isSentenceHeader(h) ? NOTES_TITLE : h;
+}
 
 // Un id que no esté ya cogido: «Zona», y si hay otra «Zona», «Zona (2)»…
 export function uniqueId(title, taken) {
@@ -38,7 +50,7 @@ export function sheetFromImport(headers, mapping, topRows, widths, now) {
     const field = fieldOfCol[i];
     if (field && NOT_COLUMNS.includes(field)) return;
     if (isAppOnlyHeader(h)) return; // columnas que escribió la app, nunca suyas
-    cols.push({ id: ids[i], title: UNNAMED.test(h) ? '' : h, key: field || 'extra:' + ids[i] });
+    cols.push({ id: ids[i], title: titleFromHeader(h, field), key: field || 'extra:' + ids[i] });
   });
   return { cols, topRows: topRows || 0, widths: widths || [], mod: now };
 }
@@ -76,6 +88,13 @@ export function removeColumn(hoja, id, now) {
   return { ...hoja, cols: hoja.cols.filter((c) => c.id !== id), widths, mod: now };
 }
 
+// Campos del formulario de un cliente que solo salen si su Excel tiene esa columna o el cliente
+// ya tiene algo escrito en ella (para no esconder nada). Devuelve las claves que SÍ se ven.
+export const OPTIONAL_FIELDS = ['contacto', 'email', 'codigo'];
+export function visibleOptionalFields(hoja, client) {
+  return OPTIONAL_FIELDS.filter((k) => (hoja && hoja.cols.some((c) => c.key === k)) || (client && String(client[k] ?? '').trim()));
+}
+
 export function notesColumn(hoja) {
   return (hoja && hoja.cols.find((c) => c.key === 'observaciones')) || null;
 }
@@ -101,7 +120,7 @@ export function cellPatch(c, col, value) {
 }
 
 // Columnas propias de un cliente para su ficha: [título, valor] con el título actual de la
-// hoja y en su orden. Sin título: «Nº» si es un número, si no la letra de la columna.
+// hoja y en su orden. Sin título: «#».
 // Lo que no está en la hoja (columnas quitadas) no sale. Sin hoja devuelve null.
 export function fichaExtras(c, hoja) {
   if (!hoja || !Array.isArray(hoja.cols)) return null;
@@ -110,7 +129,7 @@ export function fichaExtras(c, hoja) {
     if (!col.key.startsWith('extra:')) continue;
     const v = String(cellValue(c, col) ?? '').trim();
     if (!v) continue;
-    const title = col.title || (/^-?\d+([.,]\d+)?$/.test(v) ? 'Nº' : col.id.replace(/^Columna /, ''));
+    const title = col.title || UNTITLED;
     out.push([title, v]);
   }
   return out;
