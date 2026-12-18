@@ -45,7 +45,7 @@ Elegida: **PWA** alojada en GitHub Pages.
 - **Sincronización móvil ⇄ ordenador:** cifrado AES-GCM 256 en el aparato y un archivo en un repositorio privado de GitHub (API de contenidos, con control de versiones por `sha` y reintento si dos aparatos suben a la vez). Va sola: al abrir la app, unos segundos después de cada cambio, al volver la conexión y cada 2 minutos con la app abierta. Unión **dato a dato** (cada dato guarda cuándo se cambió; gana el más reciente, con protección ante relojes desfasados), notas y visitas se suman, y los clientes vaciados de la papelera dejan una marca con fecha para no volver (salvo que alguien los cambie después).
 - **Enlazar el móvil:** el ordenador enseña un código QR con el repositorio, la llave y la clave, que se lee desde la propia app (así no queda en el historial del navegador). Un enlace no puede cambiar el sitio de un aparato ya enlazado.
 - **Seguridad:** CSP estricta (solo código propio y los servicios de la lista), nombres pintados siempre como texto, y CartoCiudad (que responde con JSONP) dentro de un iframe aislado sin acceso a los datos.
-- **Copia de seguridad en archivo:** sigue existiendo (en el móvil pasa a Opciones avanzadas cuando hay sincronización). Ojo: el archivo no va cifrado.
+- **Copia de seguridad en archivo:** ya no está en Ajustes; con la sincronización, el historial de cambios hace de copia. `tools/datos.mjs` sigue pudiendo leer y escribir los datos.
 
 ## Reimportar el Excel
 

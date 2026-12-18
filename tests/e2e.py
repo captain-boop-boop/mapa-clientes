@@ -791,59 +791,77 @@ def scenario_route(pw):
 
 
 def scenario_backup(pw):
-    print('Escenario: copia de seguridad y unir')
+    print('Escenario: descargar el Excel desde la tabla (ya no hay copias en archivo)')
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open('#/clientes')
+    load_demo(app)
+    app.page.evaluate("() => window.__app.store.addClient({nombre: 'Cliente del PC', poblacion: 'Getafe'}, {lat: 40.3, lng: -3.73})")
+    app.page.goto(BASE + '#/tabla')
+    app.page.wait_for_timeout(600)
+    with app.page.expect_download() as dl:
+        app.click_text('Descargar Excel')
+    xp = os.path.join(OUT, 'export.xlsx')
+    dl.value.save_as(xp)
+    import openpyxl
+    ws = openpyxl.load_workbook(xp).active
+    check(ws.max_row == 26, 'el Excel descargado tiene 25 filas + cabecera')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+AJUSTES_QUITADOS = ['Enviar copia de seguridad', 'Recuperar o unir una copia', 'Saludo al abrir', 'Mapa sin cobertura', 'Mi casa',
+                    'Clientes sin ubicar', 'Borrar todos los datos', 'Sacar un Excel', 'Cargar el Excel', 'Ver la tabla', 'Copia de seguridad']
+
+
+def scenario_ajustes(pw):
+    print('Escenario: Ajustes solo con lo que se usa, en los dos formatos')
+    for nombre, kw in (('móvil', {}), ('ordenador', {'width': 1366, 'height': 820, 'mobile': False})):
+        app = App(pw, **kw)
+        app.open('#/clientes' if kw else '#/mapa')
+        load_demo(app)
+        app.page.goto(BASE + '#/mas')
+        app.page.wait_for_timeout(400)
+        txt = app.page.inner_text('#panel')
+        check(not any(w in txt for w in AJUSTES_QUITADOS), f'{nombre}: Ajustes ya no tiene lo quitado')
+        titulos = app.page.locator('#panel .menu-item .t').all_inner_texts()
+        esperado = ['Sincronizar con el móvil' if kw else 'Sincronizar con el ordenador', 'Papelera', 'Cómo se usa']
+        check(titulos == esperado, f'{nombre}: Ajustes tiene solo {esperado} y salió {titulos}')
+        check('Tamaño de la letra' in txt and 'Acerca de' in txt and 'clientes' in txt, f'{nombre}: queda la letra, los créditos y el resumen')
+        check(app.page.locator('#panel .view-header h1').inner_text() == 'Ajustes', f'{nombre}: la cabecera dice Ajustes')
+        app.shot('ajustes-' + nombre)
+        check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+        app.close()
+
+
+def scenario_route_old_casa(pw):
+    print('Escenario: ruta con ajustes viejos de casa')
     app = App(pw)
     app.open()
     load_demo(app)
-    app.page.evaluate("() => window.__app.store.addSheetColumn('Zona')")  # una columna de la tabla
-    app.page.goto(BASE + '#/mas')
-    app.page.wait_for_timeout(300)
-    with app.page.expect_download() as dl:
-        app.click_text('Enviar copia de seguridad')
-    path = os.path.join(OUT, 'copia.txt')
-    dl.value.save_as(path)
-    data = json.load(open(path))
-    check(data['app'] == 'mis-clientes' and len(data['clients']) == 24, 'la copia tiene los 24 clientes')
-    check('Zona' in [c['title'] for c in (data.get('hoja') or {}).get('cols', [])], 'la copia lleva las columnas de la tabla')
-    check(app.page.get_by_text('Sacar un Excel con todo').count() == 0, 'en el móvil no aparece la parte del Excel')
+    app.page.evaluate("""() => {
+      const s = window.__app.store;
+      s.setSetting('routeStart', 'casa');  // ajuste viejo: se toma como «primer cliente»
+      s.setSetting('routeEnd', 'casa');
+      Object.keys(s.state.clients).slice(0, 3).forEach((i) => s.addToRoute(i));
+    }""")
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(1200)
+    body = app.page.inner_text('#panel')
+    check('Mi casa' not in body and 'mi casa' not in body, 'la ruta no ofrece casa')
+    check(app.page.locator('label.toggle input').is_checked(), '«Volver al punto de salida» sale marcado con el ajuste viejo')
+    check('Volver al punto de salida al terminar' in body, 'el texto habla del punto de salida')
+    app.click_text('Ordenar por el camino más corto')
+    app.page.wait_for_timeout(800)
+    check('No se ha podido' not in app.page.inner_text('#toast-root'), 'ordenar funciona con el ajuste viejo')
+    app.click_text('Empezar la ruta')
+    app.page.wait_for_timeout(500)
+    check('Visita 1 de 3' in app.page.inner_text('#panel'), 'la ruta guiada empieza')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
-    # En "otro aparato": cliente propio + unir copia
-    app2 = App(pw, width=1366, height=820, mobile=False)
-    app2.open('#/clientes')
-    app2.page.evaluate("() => window.__app.store.addClient({nombre: 'Cliente del PC', poblacion: 'Getafe'}, {lat: 40.3, lng: -3.73})")
-    app2.page.goto(BASE + '#/mas')
-    app2.page.wait_for_timeout(300)
-    with app2.page.expect_file_chooser() as fc:
-        app2.click_text('Recuperar o unir una copia')
-    fc.value.set_files(path)
-    app2.page.wait_for_timeout(300)
-    app2.shot('40-unir-copia')
-    app2.page.locator('.modal .btn-primary').click()
-    app2.page.wait_for_timeout(600)
-    st = app2.state()
-    check(len([c for c in st['clients'].values() if not c.get('borrado')]) == 25, 'tras unir hay 25 clientes')
-    check('Zona' in [c['title'] for c in (st.get('hoja') or {}).get('cols', [])], 'al unir la copia vuelven sus columnas')
-    app2.page.goto(BASE + '#/mas')
-    app2.page.wait_for_timeout(300)
-    with app2.page.expect_download() as dl2:
-        app2.click_text('Sacar un Excel con todo')
-    xp = os.path.join(OUT, 'export.xlsx')
-    dl2.value.save_as(xp)
-    import openpyxl
-    ws = openpyxl.load_workbook(xp).active
-    check(ws.max_row == 26, 'el Excel exportado tiene 25 filas + cabecera')
-    app2.page.goto(BASE + '#/clientes')
-    app2.page.wait_for_timeout(900)
-    app2.shot('41-escritorio-lista')
-    app2.page.locator('.client-row').first.click()
-    app2.page.wait_for_timeout(900)
-    app2.shot('42-escritorio-ficha')
-    check(not app2.errors, 'sin errores en consola: ' + '; '.join(app2.errors))
-    app2.close()
 
 
 def scenario_extra(pw):
-    print('Escenario: sin conexión, colocar a mano, casa, letra, papelera, pulsación larga')
+    print('Escenario: sin conexión, colocar a mano, letra, papelera, pulsación larga')
     app = App(pw, offline=True)
     app.open()
     load_demo(app)
@@ -892,26 +910,14 @@ def scenario_extra(pw):
     app.page.wait_for_timeout(600)
     c = app.state()['clients'][cid]
     check(c['geo'] == 'manual' and c['lat'], 'cliente colocado a mano')
-    # Casa
-    app.page.goto(BASE + '#/casa')
-    app.page.wait_for_timeout(400)
-    app.page.fill('#casa-dir', 'Calle Sol 3, Leganés')
-    app.click_text('Buscar')
-    app.page.wait_for_timeout(700)
-    app.shot('54-casa')
-    app.page.locator('button', has_text='Guardar').click()
-    app.page.wait_for_timeout(400)
-    check(app.state()['settings']['casa'] is not None, 'casa guardada')
+    # La ruta ya no tiene «Mi casa»
     app.page.evaluate("() => { const s = window.__app.store; Object.keys(s.state.clients).slice(0,3).forEach(i => s.addToRoute(i)); }")
     app.page.goto(BASE + '#/ruta')
     app.page.wait_for_timeout(500)
-    app.page.locator('.segmented button', has_text='Mi casa').click()
-    app.page.wait_for_timeout(300)
+    check(app.page.locator('.segmented button', has_text='Mi casa').count() == 0, 'la ruta no tiene «Mi casa»')
     app.page.locator('label.toggle input').check()
-    app.page.wait_for_timeout(1200)
-    body = app.page.inner_text('#panel')
-    check('Salida: mi casa' in body and 'Llegada: mi casa' in body, 'ruta desde y hasta casa')
-    app.shot('55-ruta-casa')
+    app.page.wait_for_timeout(600)
+    app.shot('55-ruta-sin-casa')
     # Letra grande
     app.page.goto(BASE + '#/mas')
     app.page.wait_for_timeout(300)
@@ -1203,8 +1209,7 @@ def scenario_print(pw):
       const s = window.__app.store;
       const all = Object.values(s.state.clients);
       s.setRouteOrder(names.map((n) => all.find((c) => c.nombre === n).id));
-      s.setSetting('casa', { lat: 40.3290, lng: -3.7650, label: 'Calle Getafe 8, Leganés' });
-      s.setSetting('routeStart', 'casa');
+      s.setSetting('routeStart', 'casa');  // ajuste viejo: se toma como «primer cliente»
       s.setSetting('routeEnd', 'salida');
     }""", names)
     app.page.goto(BASE + '#/ruta')
@@ -1219,8 +1224,8 @@ def scenario_print(pw):
     rows = app.page.locator('#print-sheet tbody tr:not(.p-end)')
     check(rows.count() == 6, 'la hoja tiene las 6 visitas')
     text = app.page.inner_text('#print-sheet') if False else app.page.evaluate("() => document.getElementById('print-sheet').textContent")
-    check('916 90 44 05' in text and 'Calle de Leganés 18' in text and 'Salgo de casa' in text and 'Vuelta a casa' in text,
-          'lleva teléfono, dirección, salida y vuelta')
+    check('916 90 44 05' in text and 'Calle de Leganés 18' in text and 'Salgo de casa' not in text and 'Vuelta a casa' not in text,
+          'lleva teléfono y dirección, y ya no habla de casa')
     app.page.emulate_media(media='print')
     app.page.wait_for_timeout(200)
     check(app.page.locator('#map').is_visible() is False, 'al imprimir solo sale la hoja, no la app')
@@ -2518,13 +2523,6 @@ def scenario_formats(pw):
     app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
     app.page.wait_for_timeout(500)
     check(app.page.url.endswith('#/clientes') and app.page.locator('.letter-head').count() > 0, 'volver de la ruta lleva a la lista')
-    app.page.goto(BASE + '#/casa')
-    app.page.wait_for_timeout(400)
-    app.page.fill('#casa-dir', 'Calle Sol 3, Leganés')
-    app.page.locator('#panel .btn', has_text='Buscar').click()
-    app.page.wait_for_timeout(800)
-    check(app.page.get_attribute('#map-controls', 'data-picking') == 'si' and not app.page.locator('#map-controls .fab-add').is_visible(),
-          'en «Mi casa», con el punto en el mapa, tampoco sale')
     app.page.goto(BASE + '#/clientes')
     app.page.wait_for_timeout(500)
     check(app.page.locator('#map-controls .fab-add').is_visible(), 'y al salir vuelve')
@@ -2766,6 +2764,8 @@ SCENARIOS = {
     'map': scenario_map_and_client,
     'route': scenario_route,
     'backup': scenario_backup,
+    'ajustes': scenario_ajustes,
+    'ruta-casa-vieja': scenario_route_old_casa,
     'sync': scenario_sync,
     'print': scenario_print,
     'ayer': scenario_yesterday,

@@ -17,7 +17,7 @@ import routeView from './views/routeView.js';
 import pickStopsView from './views/pickStopsView.js';
 import moreView from './views/moreView.js';
 import importView from './views/importView.js';
-import { trashView, unlocatedView, homeView, helpView, demoView } from './views/extraViews.js';
+import { trashView, unlocatedView, helpView, demoView } from './views/extraViews.js';
 import { syncView, pairView, scanView } from './views/syncView.js';
 import reviewView from './views/reviewView.js';
 import tableView from './views/tableView.js';
@@ -39,7 +39,6 @@ const ROUTES = [
   [/^importar$/, importView],
   [/^papelera$/, trashView],
   [/^sin-ubicar$/, unlocatedView],
-  [/^casa$/, homeView],
   [/^ayuda$/, helpView],
   [/^ejemplo$/, demoView],
   [/^sincronizar$/, syncView],

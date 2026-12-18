@@ -1,11 +1,9 @@
-// Pantallas pequeñas: papelera, sin ubicar, mi casa, ayuda y datos de ejemplo.
+// Pantallas pequeñas: papelera, sin ubicar, ayuda y datos de ejemplo.
 import { h, icon, clear, toast, confirmDialog } from '../ui.js';
 import * as store from '../store.js';
 import { state, deletedClients } from '../store.js';
 import { navigate, goBack, isDesktop } from '../app.js';
-import * as mapMod from '../map.js';
-import { formatRelative, newClient, byName } from '../model.js';
-import { geocodeText } from '../geocode.js';
+import { formatRelative, newClient } from '../model.js';
 import { demoClients } from '../demo.js';
 import { header } from './common.js';
 import listView from './listView.js';
@@ -45,77 +43,6 @@ export function trashView(ctx) {
   return { el, layout: 'panel' };
 }
 
-export function homeView(ctx) {
-  const el = h('div.view');
-  let pos = state.settings.casa ? { ...state.settings.casa } : null;
-  const status = h('div');
-  const input = h('input', { id: 'casa-dir', placeholder: 'Calle, número y pueblo', autocomplete: 'off' });
-  if (pos && pos.label) input.value = pos.label;
-
-  function setStatus(kind, text) {
-    status.replaceChildren(text ? h('div.loc-status' + (kind ? '.' + kind : ''), icon(kind === 'bad' ? 'triangle-alert' : 'house'), h('div', text)) : '');
-  }
-  function place(p, zoom = 17) {
-    pos = p;
-    mapMod.startPick({ lat: p.lat, lng: p.lng }, (ll) => { pos = { ...pos, lat: ll.lat, lng: ll.lng }; setStatus('', 'Punto movido a mano.'); });
-    mapMod.focusPoint(p.lat, p.lng, zoom);
-  }
-
-  el.append(header('Mi casa', { backTo: '#/mas' }),
-    h('div.view-body',
-      h('p', 'Sirve para empezar o terminar las rutas en casa.'),
-      h('div.field', h('label', { for: 'casa-dir' }, 'Dirección'), input),
-      h('div.row-2', { style: { marginBottom: '0.75rem' } },
-        h('button.btn', {
-          onclick: async () => {
-            const q = input.value.trim();
-            if (!q) { input.focus(); return; }
-            setStatus('meh', 'Buscando…');
-            try {
-              const r = await geocodeText(q);
-              if (!r) { setStatus('bad', 'No se ha encontrado. Prueba a escribir también el pueblo, o toca en el mapa.'); return; }
-              place({ lat: r.lat, lng: r.lng, label: q }, r.calidad === 'pueblo' ? 14 : 17);
-              setStatus('', 'Encontrada. Comprueba en el mapa que es tu casa.');
-            } catch (e) { setStatus('bad', 'Sin conexión. Toca en el mapa donde está tu casa.'); }
-          },
-        }, icon('search'), 'Buscar'),
-        h('button.btn', {
-          onclick: async () => {
-            const p = await mapMod.getMyPosition(15000);
-            if (!p) { setStatus('bad', 'No se ha podido saber dónde estás.'); return; }
-            place({ lat: p[0], lng: p[1], label: input.value.trim() || 'Mi casa' });
-            setStatus('', 'Puesta donde estás ahora.');
-          },
-        }, icon('locate-fixed'), 'Estoy en casa')),
-      status,
-      h('div.stack', { style: { marginTop: '1rem' } },
-        h('button.btn.btn-primary.btn-block', {
-          onclick: () => {
-            if (!pos) { setStatus('bad', 'Primero busca la dirección o toca en el mapa.'); return; }
-            store.setSetting('casa', { lat: pos.lat, lng: pos.lng, label: input.value.trim() || pos.label || 'Mi casa' });
-            toast('Casa guardada');
-            goBack('#/mas');
-          },
-        }, icon('check'), 'Guardar'),
-        state.settings.casa ? h('button.btn.btn-ghost.btn-block', {
-          onclick: () => {
-            store.setSetting('casa', null);
-            if (state.settings.routeStart === 'casa') store.setSetting('routeStart', 'ubicacion');
-            toast('Casa quitada');
-            goBack('#/mas');
-          },
-        }, 'Quitar mi casa') : null)));
-
-  return {
-    el,
-    layout: 'split',
-    afterMount: () => { if (pos) place(pos, 16); },
-    onMapClick: (ll) => { place({ lat: ll.lat, lng: ll.lng, label: input.value.trim() }, null); setStatus('', 'Puesta donde has tocado. Puedes mover el punto.'); },
-    onMarker: () => {},
-    cleanup: () => mapMod.stopPick(),
-  };
-}
-
 export function helpView() {
   const item = (ic, title, text) => h('div.info-row', icon(ic), h('div', h('div.v', h('b', title)), h('div', { style: { color: 'var(--muted)' } }, text)));
   const movil = [
@@ -131,13 +58,13 @@ export function helpView() {
     item('type', 'Letra más grande', 'En Ajustes (los tres puntos, a la derecha del buscador) puedes poner la letra Grande o Muy grande.'),
   ];
   const pc = [
-    item('file-up', 'Cargar el Excel', 'En Ajustes (los tres puntos, a la derecha del buscador), «Cargar el Excel». Al volver a cargarlo, la app enseña qué ha cambiado. En cada cliente cambiado eliges: usar lo del Excel, quedarte con lo que tienes o decidir más tarde.'),
+    item('file-up', 'Cargar el Excel', 'En la tabla (Clientes, «Tabla»), «Cargar un Excel». Al volver a cargarlo, la app enseña qué ha cambiado. En cada cliente cambiado eliges: usar lo del Excel, quedarte con lo que tienes o decidir más tarde.'),
     item('list', 'Por revisar', 'Lo que dejas para más tarde va a «Por revisar» (en Clientes, arriba). Ahí ves lo de ahora y lo del Excel, y eliges con calma.'),
-    item('table', 'La tabla (Excel definitivo)', 'En Clientes, «Tabla» (a la derecha de cuántos clientes hay): todos los clientes con las mismas columnas de tu Excel. Aquí se escribe en las celdas, como en el Excel. «Descargar Excel» lo saca con las notas y las visitas al final. En el móvil la tabla solo se mira.'),
+    item('table', 'La tabla (Excel definitivo)', 'En Clientes, «Tabla» (a la derecha de cuántos clientes hay): todos los clientes con las mismas columnas de tu Excel. Aquí se escribe en las celdas, como en el Excel. «Descargar Excel» baja un Excel con lo que hay en la tabla. En el móvil la tabla solo se mira.'),
     item('refresh-cw', 'Sincronizar con el móvil', 'En Ajustes, «Sincronizar con el móvil». Se activa una vez, se enseña un código al móvil y desde entonces va solo. Los datos viajan cifrados y en GitHub no se pueden leer.'),
     item('map', 'El mapa', 'A la derecha. Toca una marca para abrir la ficha del cliente. Arriba a la izquierda, «Ruta» abre la ruta en este lado (lleva el número de paradas). Arriba a la derecha, el ojo esconde los clientes visitados hoy y, si lo vuelves a pulsar, los muestra. En el ordenador los teléfonos se ven, pero no se llama.'),
     item('plus', 'Añadir un cliente', 'Con el botón «Añadir», abajo a la derecha del mapa.'),
-    item('share-2', 'Copia de seguridad', 'En Ajustes, «Enviar copia de seguridad» guarda un archivo con todo. Ojo: ese archivo no va cifrado.'),
+    item('history', 'Historial de cambios', 'En Ajustes, «Historial de cambios»: cada cambio queda guardado y se puede volver a como estaba.'),
   ];
   const el = h('div.view',
     header('Cómo se usa', { backTo: '#/mas' }),
@@ -150,7 +77,7 @@ export function demoView() {
     header('Clientes de ejemplo', { backTo: '#/mapa' }),
     h('div.view-body',
       h('p', 'Se añaden 24 clientes inventados repartidos por la Comunidad de Madrid para que veas cómo funciona la app.'),
-      h('p.hint', 'Cuando quieras empezar de verdad, bórralos desde Ajustes, Opciones avanzadas, Borrar todos los datos.'),
+      h('p.hint', 'Son inventados. Cuando quieras empezar de verdad, avisa a Samuel para quitarlos.'),
       h('div.stack',
         h('button.btn.btn-primary.btn-block', {
           onclick: () => {

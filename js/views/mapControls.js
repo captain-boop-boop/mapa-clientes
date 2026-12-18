@@ -12,7 +12,7 @@
 // todo). Sin «Distancias» ni «Dónde estoy»: en el ordenador no se usa la ubicación.
 //
 // Al crear o editar un cliente y mientras se coloca un punto a mano en el mapa
-// («Mover en el mapa», «Mi casa») no sale ninguno. El contenedor lo dice con
+// («Mover en el mapa») no sale ninguno. El contenedor lo dice con
 // data-editing y data-picking ('si' / 'no'). «Ruta» y el ojo tampoco salen sin
 // clientes (como en el móvil) ni en «Ver en el mapa» desde la tabla (app.css).
 import { h } from '../ui.js';

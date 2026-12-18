@@ -14,7 +14,7 @@ import { cellText, filterOptions, passesFilters, matchesSearch, searchTerms, sor
 import { selection, headState, showOnMap } from '../selection.js';
 import { runGeocoding } from '../geoqueue.js';
 import { header, addButton } from './common.js';
-import { exportExcel } from './moreView.js';
+import { exportExcel } from '../exportExcel.js';
 import { buildTable, columnWidths, fillCell, shownTitle } from './tableGrid.js';
 import { cellEditor, saveOnLeave } from './tableCells.js';
 import { tableBar } from './tableBar.js';

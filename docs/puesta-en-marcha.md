@@ -33,7 +33,7 @@ Aquí la app guardará un único archivo cifrado (`mis-clientes.datos`). Sin la 
 3. Repositorio: `captain-boop-boop/mapa-clientes-datos`. Pega la llave. **Activar la sincronización**.
 4. La app comprueba que el repositorio es privado y que la llave sirve, y sube los datos cifrados.
 5. **Copia el código de recuperación** (en esa misma pantalla, abajo) y guárdalo en tu gestor de contraseñas. Es lo único que permite recuperar los datos si se pierden el móvil y el ordenador a la vez, porque la clave de cifrado solo vive en los aparatos. No lo compartas.
-6. Para meter el Excel de tu padre: **Ajustes → Cargar el Excel de clientes** (o, en la tabla, **Cargar un Excel**). Desde ese momento la tabla del ordenador sustituye a su Excel (mira «La tabla del ordenador» más abajo).
+6. Para meter el Excel de tu padre: **Clientes → Tabla → Cargar un Excel**. Desde ese momento la tabla del ordenador sustituye a su Excel (mira «La tabla del ordenador» más abajo).
 
 ## 5. Instalar en el móvil de tu padre y enlazar
 
@@ -45,7 +45,7 @@ Aquí la app guardará un único archivo cifrado (`mis-clientes.datos`). Sin la 
 
 Si el móvil no puede escanear desde la app (móviles muy antiguos), en el ordenador pulsa «El otro aparato no puede escanearlo» y lee el código con la cámara normal. Es menos seguro porque el enlace queda en el historial del navegador.
 
-Recomendado en el móvil: **Ajustes → Mi casa** (para empezar o acabar rutas en casa) y **Tamaño de la letra**.
+Recomendado en el móvil: **Ajustes → Tamaño de la letra**. Las rutas salen de donde está el móvil; en el ordenador, del primer cliente.
 
 ## La tabla del ordenador (sustituye al Excel de tu padre)
 
@@ -66,7 +66,7 @@ En el ordenador, **Clientes → Tabla** (el botón está a la derecha de «N cli
 
 Si un mismo dato se ha cambiado en el Excel y también en la app, al terminar de subir sale una tarjeta por cada dato con **Nuevo** (lo del Excel) y **Antiguo** (lo de la app, con cuándo se cambió). Hay tres botones: **Con el nuevo**, **Con el antiguo** y **Decidir más tarde**.
 
-Lo que se deja para más tarde espera en **Clientes → Por revisar** (también está en **Ajustes**). Cuando se quiera, se entra y se elige con calma. Mientras tanto, en el mapa esos clientes salen en naranja con un «!». «Por revisar (N)» y «Sin ubicar (N)» salen siempre en Clientes, también con 0 (más apagados) y también en el móvil. En el móvil «Por revisar» enseña las mismas tarjetas sin botones, con la línea «Esto se decide en el ordenador.»
+Lo que se deja para más tarde espera en **Clientes → Por revisar**. Cuando se quiera, se entra y se elige con calma. Mientras tanto, en el mapa esos clientes salen en naranja con un «!». «Por revisar (N)» y «Sin ubicar (N)» salen siempre en Clientes, también con 0 (más apagados) y también en el móvil. En el móvil «Por revisar» enseña las mismas tarjetas sin botones, con la línea «Esto se decide en el ordenador.»
 
 ### Si una subida falla
 
@@ -87,13 +87,13 @@ node tools/datos.mjs avisos        # los últimos informes de errores
 - **Ruta** (en el móvil, debajo del buscador; en el ordenador, arriba a la izquierda del mapa): abre la ruta y lleva el número de paradas. En el ordenador la ruta se abre en el panel de la izquierda.
 - En el ordenador no salen «Distancias», «Dónde estoy» ni el buscador sobre el mapa: no se usa la ubicación y se busca en el panel.
 - Los clientes que no se han podido ubicar no salen como aviso en el mapa: están en **Clientes → Sin ubicar**. Sobre el mapa solo salen avisos pasajeros (mientras se ubican clientes nuevos y sin conexión).
-- **Mapa sin cobertura**: **Ajustes → Mapa sin cobertura → Guardar el mapa** guarda en el aparato toda la Comunidad de Madrid con todas sus calles, para verla sin internet. Ocupa entre 70 y 150 MB y tarda unos minutos, así que mejor con wifi. Si se interrumpe, se sigue con «Guardar lo que falta».
+- **Mapa sin cobertura**: ya no hay botón en Ajustes. Hasta que el guardado sea automático, la pantalla sigue en la dirección `#/mapa-guardado` y guarda en el aparato toda la Comunidad de Madrid con todas sus calles, para verla sin internet. Ocupa entre 70 y 150 MB y tarda unos minutos, así que mejor con wifi. Si se interrumpe, se sigue con «Guardar lo que falta».
 
 ## Historial y volver atrás
 
 Cada vez que un aparato guarda cambios, GitHub guarda una versión completa (cifrada) en el repositorio privado. Hay dos formas de usarla:
 
-- **Desde la app**: Ajustes (en el móvil, dentro de Opciones avanzadas) → **Historial de cambios**. Cada versión dice cuándo, desde qué aparato y qué cambió, y tiene «Volver a como estaba aquí».
+- **Desde la app**: Ajustes → **Historial de cambios**. Cada versión dice cuándo, desde qué aparato y qué cambió, y tiene «Volver a como estaba aquí».
 - **Sin la app, en una sesión con Claude**: con el código de recuperación y la herramienta `tools/datos.mjs`:
 
   ```

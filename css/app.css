@@ -1172,3 +1172,11 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 #map-controls .mc-top-left { min-height: var(--map-bar-h); align-items: center; }
 /* En «Ver en el mapa» desde la tabla no hay ruta ni visitados que esconder (igual que en el móvil) */
 body.layout-mapa-tabla #map-controls .mc-top-left, body.layout-mapa-tabla #map-controls .mc-top-right { display: none; }
+
+/* Ajustes: línea de estado de la sincronización cuando está enlazada */
+.sync-line { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 0.9rem; border-radius: var(--radius, 12px); background: var(--card, transparent); border: 1px solid var(--line, rgba(128,128,128,.25)); }
+.sync-line > .ico { color: var(--mauve); width: 1.6rem; height: 1.6rem; flex: none; }
+.sync-line .main { flex: 1; min-width: 0; }
+.sync-line .t { font-weight: 700; }
+.sync-line .s { color: var(--muted); font-size: 0.88rem; }
+.sync-line .sync-details { flex: none; }
