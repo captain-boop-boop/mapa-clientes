@@ -39,7 +39,7 @@ Aquí la app guardará un único archivo cifrado (`mis-clientes.datos`). Sin la 
 
 1. En el móvil, abre el enlace de la app en **Chrome**.
 2. Menú ⋮ → **Instalar aplicación** (o «Añadir a pantalla de inicio»). Ábrela desde el icono y acepta la ubicación.
-3. En el ordenador: **Ajustes → Sincronizar con el móvil → Mostrar código para el móvil**.
+3. En el ordenador: **Ajustes → Sincronizar con el móvil** (o «Detalles», si ya estaba enlazado) **→ Mostrar código para el móvil**.
 4. En el móvil: **Ajustes (los tres puntos del buscador) → Sincronizar con el ordenador → Escanear el código**. Acepta el permiso de la cámara y apunta al código.
 5. **Sí, enlazar**. En unos segundos aparecen los clientes.
 

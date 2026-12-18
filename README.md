@@ -23,7 +23,7 @@ Es una app web instalable (PWA). Se instala en Android desde un enlace y funcion
 - **Añadir clientes** que se colocan solos en el mapa (o «Estoy aquí»).
 - **Ruta**: elegir clientes, ordenarlos por el camino más corto, verla dibujada y cambiar el orden con flechas. Modo guiado parada a parada con «Llévame con Google Maps».
 - **Sincronización automática y cifrada** entre el ordenador y el móvil (ver abajo).
-- Papelera, letra ajustable, ayuda y copia de seguridad en archivo.
+- Papelera, historial de cambios, letra ajustable y ayuda.
 
 ## Datos y seguridad
 
