@@ -3,7 +3,7 @@
 // en segundo plano. Si queda algo, se sigue la próxima vez sin repetir lo ya guardado.
 
 import { kvGet, kvSet } from './store.js';
-import { planTiles, planVersion, LIMIT_TILES, LIMIT_BYTES } from './tilePlan.js';
+import { planTiles, planVersion, isMapComplete, LIMIT_TILES, LIMIT_BYTES } from './tilePlan.js';
 
 export const SAVED_CACHE = 'mapa-guardado-v1';
 const OFM = 'https://tiles.openfreemap.org';
@@ -52,7 +52,9 @@ export async function saveMap(points, { onProgress = () => {}, signal } = {}) {
       const url = batch[next++];
       try {
         const res = await fetch(url, { mode: 'cors', signal });
-        if (res.ok) {
+        if (res.status === 404 || res.status === 204) {
+          // No hay trozo ahí (mar de nada, sin datos): no es un fallo
+        } else if (res.ok) {
           const blob = await res.blob();
           bytes += blob.size;
           await cache.put(canonicalTileKey(url), new Response(blob, { headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/x-protobuf', 'X-Guardado': new Date().toISOString() } }));
@@ -70,13 +72,16 @@ export async function saveMap(points, { onProgress = () => {}, signal } = {}) {
 
   const prev = (await savedInfo()) || { tiles: 0, bytes: 0 };
   const left = missing.length - done;
+  const cancelado = !!(signal && signal.aborted);
+  const pendientes = Math.max(0, left) + failed;
   const info = {
     fecha: new Date().toISOString(),
     tiles: (prev.tiles || 0) + done - failed,
     bytes: (prev.bytes || 0) + bytes,
-    pendientes: Math.max(0, left) + failed,
+    pendientes,
+    completo: isMapComplete({ pendientes, total: wanted.length, stoppedBySize, cancelado }),
     plan: planVersion(),
-    cancelado: !!(signal && signal.aborted),
+    cancelado,
   };
   await kvSet('mapaGuardado', info);
   return info;

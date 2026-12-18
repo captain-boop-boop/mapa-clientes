@@ -1947,7 +1947,7 @@ import { defaultSheet } from '../js/excel.js';
 import { restoredSheet } from '../js/history.js';
 import { MAX_RUTINA, MAX_DETALLES_RUTINA } from '../js/avisos.js';
 import { saveOnLeave } from '../js/views/tableCells.js';
-import { planTiles, LIMIT_TILES, shouldAutoSave, autoSaveDecision, planVersion } from '../js/tilePlan.js';
+import { planTiles, LIMIT_TILES, shouldAutoSave, autoSaveDecision, planVersion, isMapComplete } from '../js/tilePlan.js';
 
 // Su Excel con anchos de columna, como el de verdad
 const ANCHOS = [4, 34, 30, 14, 8, 14, 12, 16, 60];
@@ -2213,4 +2213,16 @@ test('mapa sin internet: cuándo se guarda solo', () => {
   assert.equal(shouldAutoSave({ ...base, saved: { pendientes: 0 } }), true, 'guardado por la versión vieja, sin plan');
   assert.equal(shouldAutoSave({ ...base, saved: { plan, pendientes: 40 } }), true, 'a medias: sigue');
   assert.equal(autoSaveDecision({ ...base, online: false, saved: { plan, pendientes: 0 } }), 'saved', 'sin conexión con el mapa guardado: guardado');
+});
+
+test('mapa sin internet: cuándo cuenta como guardado', () => {
+  assert.equal(isMapComplete({ pendientes: 0, total: 7500 }), true);
+  assert.equal(isMapComplete({ pendientes: 50, total: 7500 }), true, 'unos pocos fallos de red');
+  assert.equal(isMapComplete({ pendientes: 76, total: 7500 }), false, 'más del 1 %');
+  assert.equal(isMapComplete({ pendientes: 3000, total: 7500, stoppedBySize: true }), true, 'límite de tamaño');
+  assert.equal(isMapComplete({ pendientes: 0, total: 7500, cancelado: true }), false, 'parado');
+  const plan = planVersion();
+  const base = { online: true, connection: null, planVersion: plan };
+  assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 20, completo: true } }), 'saved', 'completo con algún pendiente: no se repite');
+  assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 500, completo: false } }), 'ok');
 });

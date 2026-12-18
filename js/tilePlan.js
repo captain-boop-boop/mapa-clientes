@@ -47,9 +47,18 @@ export function planVersion() {
 // connection es navigator.connection (o null si el navegador no lo tiene: se toma como bueno).
 // saved es lo guardado con el mapa ({ plan, pendientes }) o null.
 export function autoSaveDecision({ online, connection, saved, planVersion: plan }) {
-  if (saved && saved.plan === plan && !saved.pendientes) return 'saved';
+  if (saved && saved.plan === plan && (saved.completo || !saved.pendientes)) return 'saved';
   if (online === false) return 'offline';
   if (connection && (connection.saveData === true || connection.type === 'cellular')) return 'cellular';
   return 'ok';
 }
 export function shouldAutoSave(args) { return autoSaveDecision(args) === 'ok'; }
+
+// ¿Cuenta como guardado lo que dejó una descarga? Sí si no falta nada, si faltan muy pocos trozos
+// (hasta el 1 % del plan, p. ej. fallos de red sueltos) o si se llegó al límite de tamaño.
+// Una descarga parada por el usuario o por falta de conexión no cuenta.
+export function isMapComplete({ pendientes, total, stoppedBySize = false, cancelado = false }) {
+  if (cancelado) return false;
+  if (stoppedBySize || pendientes <= 0) return true;
+  return pendientes <= Math.ceil(total * 0.01);
+}

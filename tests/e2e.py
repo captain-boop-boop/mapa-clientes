@@ -187,6 +187,10 @@ def install_mocks(page, calls, offline=False):
                 return route.fulfill(status=200, body=json.dumps(tj), headers={**cors, 'Content-Type': 'application/json'})
             m = re.match(r'/planet/test/(\d+)/(\d+)/(\d+)\.pbf', path)
             if m:
+                # Algún trozo del zoom máximo no existe (404): no debe impedir que el mapa cuente como guardado
+                if int(m.group(1)) == 14 and (int(m.group(2)) + int(m.group(3))) % 9 == 0:
+                    calls.append(('vtile404', path))
+                    return route.fulfill(status=404, body='', headers=cors)
                 calls.append(('vtile', path))
                 return route.fulfill(status=200, body=vector_tile(*map(int, m.groups())), headers={**cors, 'Content-Type': 'application/x-protobuf'})
             m = re.match(r'/fonts/([^/]+)/(\d+-\d+)\.pbf', path)
@@ -252,7 +256,8 @@ class App:
         self.page = self.ctx.new_page()
         self.calls = []
         self.errors = []
-        self.page.on('console', lambda m: self.errors.append(m.text) if m.type == 'error' else None)
+        # Los trozos de mapa que no existen (404 de prueba) no son un error de la app
+        self.page.on('console', lambda m: self.errors.append(m.text) if m.type == 'error' and 'tiles.openfreemap.org' not in (m.location or {}).get('url', '') else None)
         self.page.on('pageerror', lambda e: self.errors.append('PAGEERROR ' + str(e)))
         install_mocks(self.page, self.calls, offline)
 
@@ -1001,6 +1006,7 @@ def scenario_extra(pw):
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
     app.page.wait_for_selector('text=Mapa sin internet: guardado', timeout=90000)
     app.shot('59b-mapa-guardado')
+    check(any(k == 'vtile404' for k, _ in app.calls), 'hubo trozos que no existen (404) y aun así queda «guardado»')
     check('guardándose' not in app.page.inner_text('body'), 'Ajustes dice solo «guardado» al terminar')
     info = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys(); return { n: k.length, sinVersion: k.every(r => !r.url.includes('/planet/test/')), fuentes: k.some(r => r.url.includes('/fonts/')) }; }")
     check(info['n'] > 50 and info['n'] <= 9000 + 9, f"guarda el mapa solo ({info['n']} trozos, como mucho 9.000 por descarga)")

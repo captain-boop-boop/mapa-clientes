@@ -17,7 +17,7 @@ export function mapStatusText() {
   if (reason === 'saved') return 'Mapa sin internet: guardado';
   if (reason === 'cellular') return 'Mapa sin internet: se guardará con wifi';
   if (reason === 'offline') return 'Mapa sin internet: se guardará cuando haya conexión';
-  return 'Mapa sin internet: se guardará solo en un momento';
+  return ''; // aún no se sabe, o quedó a medias: la línea no sale
 }
 
 export async function maybeAutoSave() {
