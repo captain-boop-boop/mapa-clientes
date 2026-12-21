@@ -110,9 +110,9 @@ export default function routeView(ctx) {
   // Ruta en papel desde el ordenador (o guardada como PDF)
   function doPrint() {
     const stops = routeStops();
-    const { start, end } = routeEnds();
+    const { end } = routeEnds();
     store.markRouteUsed();
-    printRoute({ stops, legs: (i) => legTo(i), start, end, route: routeInfo.route });
+    printRoute({ stops, legs: (i) => legTo(i), end, route: routeInfo.route });
   }
 
   // Toda la ruta en Google Maps, respetando la vuelta al punto de salida

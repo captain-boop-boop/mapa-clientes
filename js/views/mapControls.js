@@ -56,18 +56,6 @@ export function initMapControls(mapWrap) {
   return box;
 }
 
-// El hueco donde poner un botón. En 'bottom-right' se pone encima de «Añadir».
-export function mapControlsSlot(name) {
-  return slots[name] || null;
-}
-
-export function addToMapControls(name, el) {
-  const slot = slots[name];
-  if (!slot) return;
-  if (name === 'bottom-right') slot.insertBefore(el, add);
-  else slot.appendChild(el);
-}
-
 // Al crear o editar un cliente no salen los botones
 export function setMapControlsEditing(v) {
   editing = !!v;

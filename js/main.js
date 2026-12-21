@@ -290,7 +290,7 @@ async function start() {
     }
   });
 
-  // Recalcula la ruta si me muevo bastante (solo cuando salgo de donde estoy)
+  // Recalcula la ruta cuando llega mi posición o me muevo bastante
   mapMod.onMe(() => { if (state.route.stops.length) scheduleRoute(); });
 
   if (!history.state || history.state.depth === undefined) {

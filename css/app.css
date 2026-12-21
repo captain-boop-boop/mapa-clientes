@@ -162,11 +162,6 @@ body.layout-panel #panel { display: block; }
 .tab .ico { width: 3.2rem; height: 1.9rem; padding: 0.2rem 0.85rem; border-radius: 1rem; }
 .tab[aria-current='page'] { color: #ffffff; }
 .tab[aria-current='page'] .ico { background: var(--peach); color: var(--blue); }
-.tab .badge {
-  position: absolute; top: 0.3rem; left: calc(50% + 0.6rem);
-  min-width: 1.35rem; height: 1.35rem; padding: 0 0.3rem; border-radius: 0.7rem;
-  background: var(--amber); color: var(--ink); font-size: 0.78rem; line-height: 1.35rem; text-align: center;
-}
 
 /* Ordenador: la lista (o la pantalla abierta) a la izquierda y el mapa a la derecha, sin pestañas */
 @media (min-width: 900px) {
@@ -614,7 +609,7 @@ a { color: var(--peach); }
 .tab[aria-current='page'] { color: var(--ink); }
 /* La elegida, como los botones de la cabecera («Tabla»): un poco más clara, sin tinte */
 .tab[aria-current='page'] .ico { background: rgba(255, 255, 255, 0.08); color: var(--peach); box-shadow: var(--highlight); }
-.tab .badge, .map-chip .badge { background: var(--coral); color: var(--on-accent); }
+.map-chip .badge { background: var(--coral); color: var(--on-accent); }
 
 /* Cabeceras */
 .view-header { background: var(--bar); box-shadow: 0 1px 0 var(--line); }
