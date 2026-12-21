@@ -187,8 +187,8 @@ def install_mocks(page, calls, offline=False):
                 return route.fulfill(status=200, body=json.dumps(tj), headers={**cors, 'Content-Type': 'application/json'})
             m = re.match(r'/planet/test/(\d+)/(\d+)/(\d+)\.pbf', path)
             if m:
-                # Algún trozo del zoom máximo no existe (404): no debe impedir que el mapa cuente como guardado
-                if int(m.group(1)) == 14 and (int(m.group(2)) + int(m.group(3))) % 9 == 0:
+                # Algún trozo del zoom más cercano que se guarda no existe (404): no debe impedir que el mapa cuente como guardado
+                if int(m.group(1)) == 13 and (int(m.group(2)) + int(m.group(3))) % 9 == 0:
                     calls.append(('vtile404', path))
                     return route.fulfill(status=404, body='', headers=cors)
                 calls.append(('vtile', path))
@@ -876,9 +876,10 @@ def scenario_ajustes(pw):
         txt = app.page.inner_text('#panel')
         check(not any(w in txt for w in AJUSTES_QUITADOS), f'{nombre}: Ajustes ya no tiene lo quitado')
         titulos = app.page.locator('#panel .menu-item .t').all_inner_texts()
-        esperado = ['Sincronizar con el móvil' if kw else 'Sincronizar con el ordenador', 'Papelera', 'Cómo se usa']
+        esperado = ['Sincronizar con el móvil' if kw else 'Sincronizar con el ordenador', 'Guardar el mapa sin internet', 'Papelera', 'Cómo se usa']
         check(titulos == esperado, f'{nombre}: Ajustes tiene solo {esperado} y salió {titulos}')
         check('Tamaño de la letra' in txt and 'Acerca de' in txt and 'clientes' in txt, f'{nombre}: queda la letra, los créditos y el resumen')
+        check('Mapa sin internet: sin guardar' in txt, f'{nombre}: debajo del botón del mapa, cómo está')
         check(app.page.locator('#panel .view-header h1').inner_text() == 'Ajustes', f'{nombre}: la cabecera dice Ajustes')
         app.shot('ajustes-' + nombre)
         check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
@@ -917,6 +918,47 @@ def scenario_route_old_casa(pw):
     app.close()
 
 
+# Cuenta las peticiones de la descarga del mapa sin internet (las del mapa que se ve van con otra forma)
+COUNT_MAP_FETCHES = """(() => { const f = window.fetch; let n = 0; window.__mapFetches = 0; window.__mapMax = 0; window.__map404 = 0;
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : '';
+    if (!(init && init.cache !== undefined && /\\/planet\\/test\\/|\\/fonts\\//.test(url))) return f.apply(this, arguments);
+    n++; window.__mapFetches++; window.__mapMax = Math.max(window.__mapMax, n);
+    return f.apply(this, arguments).then((r) => { if (r.status === 404) window.__map404++; return r; }).finally(() => { n--; });
+  }; })();"""
+
+
+def fake_connection(kind, save_data):
+    return ("Object.defineProperty(navigator, 'connection', { value: { type: '%s', saveData: %s, addEventListener() {}, removeEventListener() {} }, configurable: true });"
+            % (kind, 'true' if save_data else 'false'))
+
+
+def saved_tiles(app):
+    return app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); return (await c.keys()).length; }")
+
+
+def map_row(app):
+    return app.page.inner_text('#panel .map-save .menu-item .t')
+
+
+MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+
+
+def hoy_es():
+    import datetime
+    import zoneinfo
+    d = datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Madrid'))
+    return f'{d.day} de {MESES[d.month - 1]}'
+
+
+def reopen(app, hash_):
+    app.page.goto(BASE + hash_)
+    app.page.reload()
+    app.page.wait_for_selector(READY, state='attached')
+    app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
+    app.page.wait_for_timeout(500)
+
+
 def scenario_extra(pw):
     print('Escenario: sin conexión, colocar a mano, letra, papelera, pulsación larga')
     app = App(pw, offline=True)
@@ -945,6 +987,7 @@ def scenario_extra(pw):
     app.close()
 
     app = App(pw)
+    app.page.add_init_script(COUNT_MAP_FETCHES)
     app.open()
     load_demo(app)
     # Cliente sin ubicar: colocar a mano
@@ -1077,18 +1120,61 @@ def scenario_extra(pw):
     app.page.locator('.modal .btn-primary').click()
     app.page.wait_for_timeout(600)
     check(any(c['nombre'] == 'Calle Sin Nombre 5' for c in app.state()['clients'].values()), 'y se guarda sin perder lo escrito')
-    # Mapa sin internet: se guarda solo al abrir, y Ajustes lo dice
+    # Mapa sin internet: nunca se guarda solo (normas de OpenFreeMap); un toque en Ajustes lo guarda
     app.ctx.set_offline(False)
     app.page.goto(BASE + '#/mas')
     app.page.wait_for_selector(READY, state='attached')
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
-    app.page.wait_for_selector('text=Mapa sin internet: guardado', timeout=90000)
+    app.page.wait_for_selector('text=Mapa sin internet: sin guardar', timeout=5000)
+    app.page.wait_for_timeout(4000)
+    check(saved_tiles(app) == 0 and app.page.evaluate('() => window.__mapFetches') == 0, 'con la app abierta un buen rato y sin tocar nada, no se baja el mapa')
+    check(map_row(app) == 'Guardar el mapa sin internet', 'Ajustes tiene «Guardar el mapa sin internet»')
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_selector('text=Mapa sin internet: guardado el ' + hoy_es(), timeout=90000)
     app.shot('59b-mapa-guardado')
+    check(app.page.locator('.modal').count() == 0, 'con wifi no pregunta nada')
     check(any(k == 'vtile404' for k, _ in app.calls), 'hubo trozos que no existen (404) y aun así queda «guardado»')
-    check('guardándose' not in app.page.inner_text('body'), 'Ajustes dice solo «guardado» al terminar')
-    info = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys(); return { n: k.length, sinVersion: k.every(r => !r.url.includes('/planet/test/')), fuentes: k.some(r => r.url.includes('/fonts/')) }; }")
-    check(info['n'] > 50 and info['n'] <= 9000 + 9, f"guarda el mapa solo ({info['n']} trozos, como mucho 9.000 por descarga)")
+    check('guardándose' not in app.page.inner_text('body'), 'al terminar ya no dice «guardándose»')
+    check(map_row(app) == 'Guardar el mapa sin internet', 'el botón sigue siendo «Guardar el mapa sin internet»')
+    m = app.page.evaluate('() => window.__mapMax')
+    check(1 <= m <= 4, f'como mucho 4 peticiones a la vez ({m})')
+    info = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys(); return { n: k.length, sinVersion: k.every(r => !r.url.includes('/planet/test/')), fuentes: k.some(r => r.url.includes('/fonts/')), z14: k.some(r => r.url.includes('/planet/14/')) }; }")
+    check(info['n'] > 50 and info['n'] <= 3000, f"guarda el mapa ({info['n']} trozos, como mucho 3.000 por descarga)")
+    check(not info['z14'], 'hasta el zoom 13')
     check(info['sinVersion'] and info['fuentes'], 'los trozos se guardan sin la versión semanal y con las letras del mapa')
+    # A medias (p. ej. se cerró la app): se sigue solo al volver a pulsar, sin repetir lo guardado
+    app.page.evaluate("""async () => { const c = await caches.open('mapa-guardado-v1');
+      const k = (await c.keys()).filter((r) => r.url.includes('/planet/13/')).slice(0, 10);
+      for (const r of k) await c.delete(r);
+      const s = window.__app.store; const i = await s.kvGet('mapaGuardado');
+      await s.kvSet('mapaGuardado', { ...i, completo: false, cancelado: true, pendientes: 10 }); }""")
+    reopen(app, '#/mas')
+    app.page.wait_for_selector('#panel .map-save .menu-item', timeout=5000)
+    app.page.wait_for_timeout(3000)
+    check(map_row(app) == 'Seguir guardando el mapa sin internet', 'a medias, el botón dice «Seguir guardando el mapa sin internet»')
+    check(app.page.evaluate('() => window.__mapFetches') == 0, 'y no sigue solo al abrir')
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_function("() => document.querySelector('#panel .map-save .t').textContent === 'Guardar el mapa sin internet'", timeout=30000)
+    n404 = app.page.evaluate("() => window.__map404")
+    check(app.page.evaluate('() => window.__mapFetches') - n404 == 10, 'al pulsar sigue con lo que faltaba, sin repetir lo guardado')
+    check(saved_tiles(app) == info['n'], 'y queda entero otra vez')
+    # Guardado hace más de 90 días: conviene actualizarlo; al pulsar se vuelve a bajar y se cambia por el nuevo
+    app.page.evaluate("""async () => { const s = window.__app.store; const i = await s.kvGet('mapaGuardado');
+      const viejo = new Date(Date.now() - 100 * 86400000).toISOString();
+      await s.kvSet('mapaGuardado', { ...i, guardado: viejo, fecha: viejo }); }""")
+    reopen(app, '#/mas')
+    app.page.wait_for_selector('text=(conviene actualizarlo)', timeout=5000)
+    check(map_row(app) == 'Actualizar el mapa sin internet', 'con más de 90 días: «(conviene actualizarlo)» y «Actualizar el mapa sin internet»')
+    app.shot('59d-mapa-viejo')
+    desde = app.page.evaluate('() => new Date().toISOString()')
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_selector('text=Mapa sin internet: guardado el ' + hoy_es(), timeout=90000)
+    check('conviene' not in app.page.inner_text('#panel') and map_row(app) == 'Guardar el mapa sin internet', 'actualizado: guardado hoy')
+    fresh = app.page.evaluate("""async (desde) => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys();
+      let nuevos = 0; for (const r of k) { const res = await c.match(r); if ((res.headers.get('X-Guardado') || '') >= desde) nuevos++; }
+      return { n: k.length, nuevos }; }""", desde)
+    check(fresh['n'] == info['n'] and fresh['nuevos'] == fresh['n'], f"vuelve a bajar todos los trozos y cambia los viejos por los nuevos ({fresh})")
+    check(app.page.evaluate('() => window.__mapFetches') - app.page.evaluate('() => window.__map404') == info['n'], 'una sola descarga con todo')
     
     p2 = app.ctx.new_page()
     p2.goto(BASE + '#/clientes')
@@ -2897,16 +2983,37 @@ def scenario_map_buttons(pw):
 
 
 def scenario_offline_map_cellular(pw):
-    print('Escenario: el mapa sin internet no se baja con datos del móvil')
+    print('Escenario: el mapa sin internet solo se baja al pulsar, y con datos del móvil pregunta antes')
     app = App(pw)
-    app.page.add_init_script("Object.defineProperty(navigator, 'connection', { value: { type: 'cellular', saveData: false, addEventListener() {} }, configurable: true });")
+    app.page.add_init_script(COUNT_MAP_FETCHES)
+    app.page.add_init_script(fake_connection('cellular', False))
     app.open('#/mas')
-    app.page.wait_for_selector('text=Mapa sin internet: se guardará con wifi', timeout=15000)
-    app.page.wait_for_timeout(6000)  # más que la espera de arranque: sigue sin empezar
-    n = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); return (await c.keys()).length; }")
-    check(n == 0, 'con datos del móvil no baja nada')
-    check('Mapa sin internet: se guardará con wifi' in app.page.inner_text('body'), 'Ajustes dice «se guardará con wifi»')
+    app.page.wait_for_selector('text=Mapa sin internet: sin guardar', timeout=15000)
+    app.page.wait_for_timeout(6000)  # más que la espera de arranque de la versión que lo bajaba sola
+    check(saved_tiles(app) == 0 and app.page.evaluate('() => window.__mapFetches') == 0, 'sin pulsar no se baja nada')
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_selector('.modal', timeout=3000)
+    modal = app.page.inner_text('.modal')
+    check('Estás con datos del móvil' in modal and 'Guardar el mapa gasta unos 40 MB. ¿Guardar igualmente?' in modal, 'con datos del móvil pregunta antes: ' + modal.replace('\n', ' / '))
     app.shot('59c-mapa-con-datos-del-movil')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(1500)
+    check(saved_tiles(app) == 0 and app.page.evaluate('() => window.__mapFetches') == 0, 'con «No, cancelar» no se baja nada')
+    check('Mapa sin internet: sin guardar' in app.page.inner_text('#panel'), 'y sigue «sin guardar»')
+    # Pide ahorrar datos: también pregunta; con «Sí, guardar» se guarda
+    app.page.evaluate(fake_connection('wifi', True))
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_selector('.modal', timeout=3000)
+    check('Estás con datos del móvil' in app.page.inner_text('.modal'), 'con ahorro de datos también pregunta')
+    app.page.locator('.modal button', has_text='Sí, guardar').click()
+    app.page.wait_for_selector('text=Mapa sin internet: guardado el ' + hoy_es(), timeout=90000)
+    check(saved_tiles(app) > 50, 'con «Sí, guardar» se guarda')
+    # Con wifi no pregunta
+    app.page.evaluate(fake_connection('wifi', False))
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_timeout(800)
+    check(app.page.locator('.modal').count() == 0, 'con wifi no pregunta')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
 

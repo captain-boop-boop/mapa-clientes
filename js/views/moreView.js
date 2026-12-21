@@ -1,11 +1,12 @@
-// Ajustes (los tres puntos del buscador): cómo va la sincronización, historial, papelera, letra y ayuda.
+// Ajustes (los tres puntos del buscador): cómo va la sincronización, el mapa sin internet, historial,
+// papelera, letra y ayuda.
 import { h, icon, clear } from '../ui.js';
 import * as store from '../store.js';
 import { state, activeClients, deletedClients } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
 import { header, logo } from './common.js';
 import * as sync from '../sync.js';
-import { mapStatusText, onMapStatus } from '../autoSave.js';
+import { loadMapStatus, mapStatusKnown, mapStatusLine, mapRowLine, isSavingMap, saveMapTap, onMapStatus } from '../mapSave.js';
 
 function item(ic, title, sub, onclick, tag = null) {
   return h('li', h('button.menu-item', { type: 'button', onclick },
@@ -49,10 +50,14 @@ export default function moreView(ctx) {
           h('h2.section-title', isDesktop() ? 'Móvil' : 'Ordenador'),
           syncRow,
           isDesktop() && linked && !m.codigoGuardado ? h('ul.menu', item('key-round', 'Guardar el código de recuperación', 'Para Samuel: sin él no se pueden recuperar los datos si se pierden los dos aparatos.', () => navigate('#/sincronizar'), 'Pendiente')) : null),
-        mapStatusText() ? h('section',
+        // El mapa sin internet: se guarda solo al pulsar (normas de OpenFreeMap, ver tilePlan.js)
+        mapStatusKnown() ? h('section.map-save',
+          h('ul.menu', h('li', h('button.menu-item', { type: 'button', disabled: isSavingMap(), onclick: () => saveMapTap() },
+            icon('download'),
+            h('span.main', h('div.t', mapRowLine()))))),
           h('div.sync-line',
             icon('map'),
-            h('span.main', h('div.t', mapStatusText())))) : null,
+            h('span.main', h('div.t', mapStatusLine())))) : null,
         h('section',
           h('h2.section-title', 'Ajustes'),
           h('ul.menu',
@@ -74,6 +79,7 @@ export default function moreView(ctx) {
   ctx.subscribe((reason) => { if (['clients', 'meta', 'settings'].includes(reason)) render(); });
   const offSync = sync.onStatus(() => render());
   const offMap = onMapStatus(() => render());
+  loadMapStatus();
   render();
   return { el, layout: 'panel', cleanup: () => { offSync(); offMap(); } };
 }

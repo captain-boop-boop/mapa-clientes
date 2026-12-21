@@ -1180,6 +1180,9 @@ body.layout-mapa-tabla #map-controls .mc-top-left, body.layout-mapa-tabla #map-c
 .sync-line .t { font-weight: 700; }
 .sync-line .s { color: var(--muted); font-size: 0.88rem; }
 .sync-line .sync-details { flex: none; }
+/* Ajustes: «Guardar el mapa sin internet» y debajo cómo va */
+.map-save .sync-line { margin-top: 0.5rem; }
+.menu-item:disabled { opacity: 0.6; cursor: default; }
 
 /* «Añadir cliente»: en el móvil más estrecho con la letra «Muy grande» solo se lee «Añadir»
    (con el texto entero ocuparía más de dos tercios de la pantalla); su nombre sigue siendo

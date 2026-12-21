@@ -76,7 +76,9 @@ self.addEventListener('fetch', (event) => {
       return res;
     }).catch(() => caches.open(TILE_CACHE).then((c) => c.match(req)).then((r) => r || Response.error())));
   } else if (TILE_HOSTS.some((h) => url.hostname.endsWith(h))) {
-    event.respondWith(tileCacheFirst(req).catch(() => Response.error()));
+    // Al actualizar el mapa sin internet se piden de nuevo (cache 'reload'): de internet, no de lo guardado
+    if (req.cache === 'reload') event.respondWith(fetch(req));
+    else event.respondWith(tileCacheFirst(req).catch(() => Response.error()));
   }
   // El resto (direcciones, rutas) va directo a internet
 });

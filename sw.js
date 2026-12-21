@@ -1,6 +1,6 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-21-0e9a5c5f';
+const VERSION = '2026-12-21-75367eca';
 const APP_FILES = [
   "./",
   "css/app.css",
@@ -13,7 +13,6 @@ const APP_FILES = [
   "img/papa.webp",
   "index.html",
   "js/app.js",
-  "js/autoSave.js",
   "js/avatar.js",
   "js/avisos.js",
   "js/demo.js",
@@ -30,6 +29,7 @@ const APP_FILES = [
   "js/letters.js",
   "js/main.js",
   "js/map.js",
+  "js/mapSave.js",
   "js/mapstyle.js",
   "js/merge.js",
   "js/model.js",
@@ -174,7 +174,9 @@ self.addEventListener('fetch', (event) => {
       return res;
     }).catch(() => caches.open(TILE_CACHE).then((c) => c.match(req)).then((r) => r || Response.error())));
   } else if (TILE_HOSTS.some((h) => url.hostname.endsWith(h))) {
-    event.respondWith(tileCacheFirst(req).catch(() => Response.error()));
+    // Al actualizar el mapa sin internet se piden de nuevo (cache 'reload'): de internet, no de lo guardado
+    if (req.cache === 'reload') event.respondWith(fetch(req));
+    else event.respondWith(tileCacheFirst(req).catch(() => Response.error()));
   }
   // El resto (direcciones, rutas) va directo a internet
 });

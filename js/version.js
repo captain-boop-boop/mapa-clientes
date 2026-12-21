@@ -1,2 +1,2 @@
 // La escribe tools/build-sw.mjs: la misma versión que sw.js
-export const VERSION = '2026-12-21-0e9a5c5f';
+export const VERSION = '2026-12-21-75367eca';

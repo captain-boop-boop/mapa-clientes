@@ -45,7 +45,7 @@ Aquí la app guardará un único archivo cifrado (`mis-clientes.datos`). Sin la 
 
 Si el móvil no puede escanear desde la app (móviles muy antiguos), en el ordenador pulsa «El otro aparato no puede escanearlo» y lee el código con la cámara normal. Es menos seguro porque el enlace queda en el historial del navegador.
 
-Recomendado en el móvil: **Ajustes → Tamaño de la letra**. Las rutas salen de donde está el móvil; en el ordenador, del primer cliente.
+Recomendado en el móvil: **Ajustes → Tamaño de la letra** y, con wifi, **Ajustes → Guardar el mapa sin internet** (un toque; no se guarda solo). Las rutas salen de donde está el móvil; en el ordenador, del primer cliente.
 
 ## La tabla del ordenador (sustituye al Excel de tu padre)
 
@@ -92,7 +92,7 @@ node tools/datos.mjs avisos        # los últimos informes de errores
 - **WhatsApp**: la tarjeta del mapa del móvil tiene «WhatsApp» cuando el teléfono es un móvil español, igual que la ficha. En el ordenador ni la ficha ni la tarjeta tienen «Llamar» ni «WhatsApp».
 - **Ubicar**: los textos dicen siempre «ubicar» («Sin ubicar», «Ubicar en el mapa», «Ubicando clientes en el mapa», «Ubicación aproximada»), nunca «colocar».
 - Los clientes que no se han podido ubicar no salen como aviso en el mapa: están en **Clientes → Sin ubicar**. Sobre el mapa solo salen avisos pasajeros (mientras se ubican clientes nuevos y sin conexión).
-- **Mapa sin internet**: se guarda solo, sin botón. Al abrir la app y cuando vuelve la conexión, si el mapa de la Comunidad de Madrid (con todas sus calles) no está guardado en ese aparato o es de una versión anterior, se baja poco a poco en segundo plano, sin avisos. Ocupa entre 70 y 150 MB. No se baja con datos del móvil (cuando el navegador dice que la conexión es de datos o pide ahorrar datos): espera al wifi. Si se queda a medias o se corta la conexión, sigue la próxima vez sin repetir lo ya guardado. En Ajustes una línea dice cómo va: «Mapa sin internet: guardado», «guardándose, 40 %», «se guardará con wifi» o «se guardará cuando haya conexión». Ya no existe la pantalla `#/mapa-guardado`. Si el navegador no dice qué tipo de conexión es (iPhone, Firefox), se baja igual.
+- **Mapa sin internet**: se guarda con un toque en **Ajustes → Guardar el mapa sin internet**, en cada aparato, mejor con wifi. Baja el mapa de toda la Comunidad de Madrid hasta el zoom 13 (unos 1.950 trozos, unos 40 MB); más cerca se dibuja con esos mismos trozos. Nunca se baja solo (ni al abrir ni al volver la conexión): las normas de OpenFreeMap (https://openfreemap.org/tos/) solo permiten descargas empezadas por el usuario, de como mucho 3.000 trozos y 50 MB cada una y con 4 peticiones a la vez. Si se queda a medias (se corta la conexión, se cierra la app o llega a los 50 MB), el botón pasa a «Seguir guardando el mapa sin internet» y otro toque sigue sin repetir lo ya guardado. Si el navegador dice que la conexión es de datos del móvil o pide ahorrar datos, antes pregunta: «Estás con datos del móvil. Guardar el mapa gasta unos 40 MB. ¿Guardar igualmente?». Debajo del botón una línea dice cómo va: «Mapa sin internet: guardado el 21 de diciembre», «guardándose, 40 %» o «sin guardar». Pasados 90 días dice «(conviene actualizarlo)» y el botón pasa a «Actualizar el mapa sin internet», que vuelve a bajar los trozos y cambia los viejos por los nuevos (calles nuevas). Ya no existe la pantalla `#/mapa-guardado`.
 
 ## Los mismos nombres en los dos formatos
 

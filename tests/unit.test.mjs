@@ -1975,7 +1975,7 @@ import { defaultSheet } from '../js/excel.js';
 import { restoredSheet } from '../js/history.js';
 import { MAX_RUTINA, MAX_DETALLES_RUTINA } from '../js/avisos.js';
 import { saveOnLeave } from '../js/views/tableCells.js';
-import { planTiles, LIMIT_TILES, shouldAutoSave, autoSaveDecision, planVersion, isMapComplete } from '../js/tilePlan.js';
+import { planTiles, LIMIT_TILES, LIMIT_BYTES, FONTS, RANGES, PLAN_ZOOMS, planVersion, isMapComplete, isOnMobileData, mapSaveState, mapStatusText, mapRowText, savedDateText, savedAfterPass, MAX_AGE_DAYS } from '../js/tilePlan.js';
 
 // Su Excel con anchos de columna, como el de verdad
 const ANCHOS = [4, 34, 30, 14, 8, 14, 12, 16, 60];
@@ -2193,10 +2193,20 @@ test('M-8: los informes de subidas normales son pequeños y no echan a los de er
   assert.deepEqual(mergeAvisos(lista, errores).map((x) => x.id), lista.map((x) => x.id), 'unir otra vez no cambia nada');
 });
 
-test('M-10: el mapa sin conexión de toda la Comunidad cabe en una sola descarga', () => {
-  const n = planTiles().length;
-  assert.equal(LIMIT_TILES, 9000);
-  assert.ok(n > 5000 && n <= LIMIT_TILES, `${n} trozos`);
+test('M-10: el mapa sin conexión de toda la Comunidad cabe en una sola descarga dentro de las normas de OpenFreeMap', () => {
+  // https://openfreemap.org/tos/: como mucho 3.000 trozos y 50 MB por descarga
+  assert.equal(LIMIT_TILES, 3000);
+  assert.equal(LIMIT_BYTES, 50 * 1024 * 1024);
+  assert.equal(PLAN_ZOOMS, '6-13');
+  const plan = planTiles();
+  assert.equal(plan.length, 1952);
+  assert.ok(plan.length + FONTS.length * RANGES.length <= LIMIT_TILES, 'con las letras del mapa, también');
+  // De lejos a cerca: si se llega al límite de tamaño, lo que queda es lo del zoom más cercano
+  const zs = plan.map((t) => Number(t.split('/')[0]));
+  assert.ok(zs.every((z, i) => i === 0 || z >= zs[i - 1]), 'ordenados por zoom');
+  assert.equal(zs[0], 6);
+  assert.equal(zs[zs.length - 1], 13);
+  assert.equal(new Set(plan).size, plan.length, 'sin repetir');
 });
 
 test('su Excel tal cual viene (la hoja dice que empieza en A3): las dos filas vacías de arriba vuelven al descargarlo', () => {
@@ -2226,33 +2236,79 @@ test('su Excel tal cual viene (la hoja dice que empieza en A3): las dos filas va
   assert.ok(!(cols[3] && (cols[3].wch || cols[3].width)));
 });
 
-test('mapa sin internet: cuándo se guarda solo', () => {
+test('mapa sin internet: nunca se guarda solo, solo al pulsar; con datos del móvil se pregunta', () => {
+  assert.equal(isOnMobileData(null), false, 'el navegador no lo dice (iPhone, Firefox)');
+  assert.equal(isOnMobileData({}), false);
+  assert.equal(isOnMobileData({ type: 'wifi', saveData: false }), false);
+  assert.equal(isOnMobileData({ type: 'cellular' }), true, 'datos del móvil');
+  assert.equal(isOnMobileData({ type: 'wifi', saveData: true }), true, 'ahorro de datos');
+  // Ya no hay nada que decida guardar solo
+  const plan = readFileSync(new URL('../js/tilePlan.js', import.meta.url), 'utf8');
+  assert.ok(!/autoSaveDecision|shouldAutoSave/.test(plan));
+  const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.ok(!/autoSave|saveMap|mapSave/.test(main), 'main.js no lanza ninguna descarga del mapa');
+  const ms = readFileSync(new URL('../js/mapSave.js', import.meta.url), 'utf8');
+  assert.ok(!/addEventListener\('online'|requestIdleCallback|setTimeout\(/.test(ms), 'ni al volver la conexión ni al rato de abrir');
+});
+
+const HOY = new Date('2026-12-21T12:00:00Z');
+const hace = (dias) => new Date(HOY.getTime() - dias * 86400000).toISOString();
+
+test('mapa sin internet: qué dice Ajustes (la línea y el botón)', () => {
   const plan = planVersion();
-  const base = { online: true, connection: null, saved: null, planVersion: plan };
-  assert.equal(shouldAutoSave(base), true, 'con conexión y sin guardar');
-  assert.equal(shouldAutoSave({ ...base, connection: { type: 'wifi', saveData: false } }), true, 'con wifi');
-  assert.equal(shouldAutoSave({ ...base, connection: {} }), true, 'conexión sin datos (desconocida)');
-  assert.equal(autoSaveDecision({ ...base, connection: { type: 'cellular' } }), 'cellular', 'datos del móvil');
-  assert.equal(autoSaveDecision({ ...base, connection: { type: 'wifi', saveData: true } }), 'cellular', 'ahorro de datos');
-  assert.equal(autoSaveDecision({ ...base, online: false }), 'offline', 'sin conexión');
-  assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 0 } }), 'saved', 'ya guardado con este plan');
-  assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 0 }, connection: { type: 'cellular' } }), 'saved', 'guardado y con datos: sigue diciendo guardado');
-  assert.equal(shouldAutoSave({ ...base, saved: { plan: 'z6-13|otro', pendientes: 0 } }), true, 'guardado con un plan anterior');
-  assert.equal(shouldAutoSave({ ...base, saved: { pendientes: 0 } }), true, 'guardado por la versión vieja, sin plan');
-  assert.equal(shouldAutoSave({ ...base, saved: { plan, pendientes: 40 } }), true, 'a medias: sigue');
-  assert.equal(autoSaveDecision({ ...base, online: false, saved: { plan, pendientes: 0 } }), 'saved', 'sin conexión con el mapa guardado: guardado');
+  const txt = (saved, extra = {}) => [mapStatusText({ saved, plan, now: HOY, ...extra }), mapRowText({ saved, plan, now: HOY })];
+  assert.deepEqual(txt(null), ['Mapa sin internet: sin guardar', 'Guardar el mapa sin internet']);
+  assert.deepEqual(txt(null, { busy: true, pct: 40 })[0], 'Mapa sin internet: guardándose, 40 %');
+  const entero = { plan, completo: true, pendientes: 0, guardado: '2026-12-21T09:00:00Z', fecha: '2026-12-21T09:00:00Z' };
+  assert.deepEqual(txt(entero), ['Mapa sin internet: guardado el 21 de diciembre', 'Guardar el mapa sin internet']);
+  // A medias (llegó al límite, se cortó la conexión o se cerró la app): se sigue al volver a pulsar
+  assert.deepEqual(txt({ plan, completo: false, pendientes: 300 }), ['Mapa sin internet: sin guardar', 'Seguir guardando el mapa sin internet']);
+  // Con más de 90 días conviene actualizarlo
+  const viejo = { ...entero, guardado: hace(MAX_AGE_DAYS + 1), fecha: hace(MAX_AGE_DAYS + 1) };
+  assert.equal(mapSaveState({ saved: viejo, plan, now: HOY }).kind, 'old');
+  assert.deepEqual(txt(viejo), ['Mapa sin internet: guardado el 21 de septiembre (conviene actualizarlo)', 'Actualizar el mapa sin internet']);
+  assert.equal(mapSaveState({ saved: { ...entero, guardado: hace(MAX_AGE_DAYS - 1) }, plan, now: HOY }).kind, 'saved', 'con 89 días aún no');
+  // Actualizándolo, a medias: lo de antes sigue ahí
+  assert.deepEqual(txt({ ...viejo, completo: false, desde: hace(1) }), ['Mapa sin internet: guardado el 21 de septiembre (conviene actualizarlo)', 'Seguir guardando el mapa sin internet']);
+  // Lo guardado con otro plan (hasta el zoom 14, o el de la versión con botón por clientes) no cuenta
+  assert.deepEqual(txt({ plan: 'z6-14|otro|9000|1', completo: true, fecha: hace(2) }), ['Mapa sin internet: sin guardar', 'Guardar el mapa sin internet']);
+  assert.deepEqual(txt({ completo: true, fecha: hace(2) }), ['Mapa sin internet: sin guardar', 'Guardar el mapa sin internet']);
+  // Guardado por una versión anterior de este plan sin «guardado»: vale su fecha
+  assert.equal(mapStatusText({ saved: { plan, completo: true, fecha: '2026-12-01T10:00:00Z' }, plan, now: HOY }), 'Mapa sin internet: guardado el 1 de diciembre');
+  assert.equal(savedDateText('2025-11-03T12:00:00Z', HOY), '3 de noviembre de 2025', 'con el año si no es este');
 });
 
 test('mapa sin internet: cuándo cuenta como guardado', () => {
-  assert.equal(isMapComplete({ pendientes: 0, total: 7500 }), true);
-  assert.equal(isMapComplete({ pendientes: 50, total: 7500 }), true, 'unos pocos fallos de red');
-  assert.equal(isMapComplete({ pendientes: 76, total: 7500 }), false, 'más del 1 %');
-  assert.equal(isMapComplete({ pendientes: 3000, total: 7500, stoppedBySize: true }), true, 'límite de tamaño');
-  assert.equal(isMapComplete({ pendientes: 0, total: 7500, cancelado: true }), false, 'parado');
+  assert.equal(isMapComplete({ pendientes: 0, total: 1961 }), true);
+  assert.equal(isMapComplete({ pendientes: 15, total: 1961 }), true, 'unos pocos fallos de red');
+  assert.equal(isMapComplete({ pendientes: 21, total: 1961 }), false, 'más del 1 %');
+  assert.equal(isMapComplete({ pendientes: 900, total: 1961, stoppedBySize: true }), false, 'llegó a los 50 MB: a medias, se sigue con otra pulsación');
+  assert.equal(isMapComplete({ pendientes: 0, total: 1961, cancelado: true }), false, 'parado');
+});
+
+test('mapa sin internet: lo que se guarda al acabar cada descarga', () => {
   const plan = planVersion();
-  const base = { online: true, connection: null, planVersion: plan };
-  assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 20, completo: true } }), 'saved', 'completo con algún pendiente: no se repite');
-  assert.equal(autoSaveDecision({ ...base, saved: { plan, pendientes: 500, completo: false } }), 'ok');
+  const base = { plan, total: 1961, bytes: 1000 };
+  // Primera vez, entera
+  const a = savedAfterPass({ ...base, prev: null, now: '2026-12-21T10:00:00.000Z', pendientes: 0 });
+  assert.equal(a.completo, true);
+  assert.equal(a.guardado, '2026-12-21T10:00:00.000Z');
+  assert.equal(a.desde, null);
+  // Se cortó a medias y luego se siguió: guardado al acabar
+  const b = savedAfterPass({ ...base, prev: null, now: '2026-12-21T10:00:00.000Z', pendientes: 900, cancelado: true });
+  assert.equal(b.completo, false);
+  assert.equal(b.guardado, null);
+  assert.equal(savedAfterPass({ ...base, prev: b, now: '2026-12-22T10:00:00.000Z', pendientes: 0 }).guardado, '2026-12-22T10:00:00.000Z');
+  // Volver a pulsar con uno entero solo completa huecos: sigue siendo del día que se guardó
+  assert.equal(savedAfterPass({ ...base, prev: a, now: '2027-01-10T10:00:00.000Z', pendientes: 0 }).guardado, a.guardado);
+  // Actualizar uno viejo: a medias se queda la fecha de antes y de cuándo empezó; al acabar, la nueva
+  const viejo = { ...a, guardado: '2026-08-01T10:00:00.000Z' };
+  const c = savedAfterPass({ ...base, prev: viejo, now: '2026-12-21T10:00:00.000Z', desde: '2026-12-21T09:59:00.000Z', pendientes: 1200, cancelado: true });
+  assert.deepEqual([c.completo, c.guardado, c.desde], [false, '2026-08-01T10:00:00.000Z', '2026-12-21T09:59:00.000Z']);
+  const d = savedAfterPass({ ...base, prev: c, now: '2026-12-21T11:00:00.000Z', desde: c.desde, pendientes: 0 });
+  assert.deepEqual([d.completo, d.guardado, d.desde], [true, '2026-12-21T11:00:00.000Z', null]);
+  // Lo de otro plan no cuenta
+  assert.equal(savedAfterPass({ ...base, prev: { ...viejo, plan: 'z6-14|x' }, now: '2026-12-21T10:00:00.000Z', pendientes: 0 }).guardado, '2026-12-21T10:00:00.000Z');
 });
 
 // ---------- Su Excel, sus nombres (Tarea 6) ----------
