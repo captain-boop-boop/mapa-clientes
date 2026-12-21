@@ -13,7 +13,7 @@ import { googleRouteUrl, googleNavigateUrl, optimizeOrder } from '../js/routing.
 import { pendingPastRoute, dayLabel, visitDateFor, dayKey } from '../js/pastRoute.js';
 import { diffVersions, restoreClients, deviceOf } from '../js/history.js';
 import { letterOf, groupByLetter, LETRAS, groupByDay } from '../js/letters.js';
-import { sheetFromImport, sheetFromMeta, addColumn, renameColumn, removeColumn, notesColumn, mergeSheet, cellValue, cellPatch, fichaExtras } from '../js/sheet.js';
+import { sheetFromImport, sheetFromMeta, addColumn, renameColumn, removeColumn, notesColumn, mergeSheet, cellValue, cellPatch, fichaExtras, notesTitleMigrated } from '../js/sheet.js';
 
 const require = createRequire(import.meta.url);
 const XLSX = require('../vendor/xlsx.full.min.js'); // la misma versión que usa la app
@@ -2354,6 +2354,52 @@ test('T6: un título normal de notas o una columna que él renombró en la app n
   const { plan, st: st2 } = subir(libro(TERR, 'A1:I6'), { clients: st.clients, hoja }, D5);
   assert.equal(plan.hoja, null);
   assert.equal(notesColumn(st2.hoja).title, 'Mis cosas');
+});
+
+// Su instalación de ahora: la hoja se montó cuando la columna de notas aún se llamaba como la frase
+function hojaAntigua(st) {
+  return { ...st.hoja, cols: st.hoja.cols.map((c) => (c.key === 'observaciones' ? { ...c, title: c.id } : c)) };
+}
+
+test('T6: arreglo al arrancar: en una instalación de antes la columna de notas pasa a «Observaciones» y su Excel se sigue reconociendo', () => {
+  const st = primeraTerr();
+  const vieja = hojaAntigua(st);
+  assert.equal(notesColumn(vieja).title, LONG, 'como la tiene ahora');
+  const hoja = notesTitleMigrated(vieja, D3);
+  assert.equal(notesColumn(hoja).title, 'Observaciones');
+  assert.equal(notesColumn(hoja).id, LONG, 'el id sigue siendo su cabecera');
+  assert.deepEqual(hoja.cols.filter((c) => c.key !== 'observaciones'), vieja.cols.filter((c) => c.key !== 'observaciones'), 'las demás columnas, igual');
+  assert.deepEqual([hoja.topRows, hoja.widths], [vieja.topRows, vieja.widths]);
+  // Gana a la de antes al unir, pero no a un cambio de columnas posterior del otro aparato
+  assert.ok(hoja.mod > vieja.mod);
+  assert.equal(mergeSheet(vieja, hoja), hoja);
+  const otro = renameColumn(vieja, 'Account Name', 'Cliente', D2); // el ordenador, después, sin el arreglo todavía
+  assert.equal(mergeSheet(hoja, otro), otro, 'lo cambiado después en el otro aparato no se pierde');
+  assert.deepEqual(notesTitleMigrated(otro, D4).cols.map((c) => c.title), [...otro.cols.map((c) => (c.key === 'observaciones' ? 'Observaciones' : c.title))], 'y el otro aparato hace el mismo arreglo');
+  // Es igual en todos los aparatos, y otra vez no cambia nada
+  assert.deepEqual(notesTitleMigrated(vieja, D5), hoja, 'el mismo arreglo en el móvil y en el ordenador');
+  assert.equal(notesTitleMigrated(hoja, D4), hoja, 'una segunda vez no cambia nada');
+  // Su Excel de siempre se reconoce por el id: sin columna repetida ni cambios falsos
+  const { plan, st: st2 } = subir(libro(TERR, 'A1:I6'), { clients: st.clients, hoja }, D5);
+  assert.equal(plan.hoja, null, 'la hoja no cambia');
+  assert.equal(plan.resumen.cambiados, 0);
+  assert.equal(plan.resumen.nuevos, 0);
+  assert.equal(st2.hoja.cols.filter((c) => c.key === 'observaciones').length, 1);
+  assert.equal(notesColumn(st2.hoja).title, 'Observaciones');
+});
+
+test('T6: el arreglo al arrancar no toca una columna que él renombró ni un título normal', () => {
+  const st = primeraTerr();
+  const suya = renameColumn(hojaAntigua(st), LONG, 'Mis cosas', D3);
+  assert.equal(notesTitleMigrated(suya, D4), suya, 'renombrada por él (título distinto del id)');
+  for (const t of ['Notas', 'Observaciones', 'Comentarios']) {
+    const h = sheetFromImport(['Nombre', t], { nombre: 0, observaciones: 1 }, 0, [], D1);
+    assert.equal(notesTitleMigrated(h, D4), h, t);
+  }
+  // Una frase en otra columna que no es la de notas tampoco
+  const otra = sheetFromImport(['Nombre', LONG], { nombre: 0 }, 0, [], D1);
+  assert.equal(notesTitleMigrated(otra, D4), otra);
+  assert.equal(notesTitleMigrated(null, D4), null, 'sin hoja');
 });
 
 test('T6: el Excel descargado tiene «Observaciones» y la columna sin título vacía; subirlo no cambia nada', () => {

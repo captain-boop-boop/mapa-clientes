@@ -1,6 +1,6 @@
 // Datos de la app guardados en el propio dispositivo (IndexedDB).
 import { uid, newClient, FIELD_KEYS, ADDRESS_KEYS, touch, after, lastChange, extraChanges, keepCell, stampAfter } from './model.js';
-import { sheetFromMeta, cellValue, cellPatch, addColumn, renameColumn, removeColumn, mergeSheet } from './sheet.js';
+import { sheetFromMeta, cellValue, cellPatch, addColumn, renameColumn, removeColumn, mergeSheet, notesTitleMigrated } from './sheet.js';
 import { joinNotes, splitNotes } from './notesColumn.js';
 import { defaultSheet, NOTES_APP } from './excel.js';
 import { makeAviso, mergeAvisos } from './avisos.js';
@@ -526,6 +526,18 @@ export function addAviso(info, aparato = 'aparato') {
 export function setSheet(hoja) {
   state.hoja = hoja;
   save('hoja');
+}
+// Una sola vez en cada aparato, al arrancar: la columna de notas que aún se llama como la frase
+// de su Excel pasa a «Observaciones» (ver notesTitleMigrated). Se guarda como cualquier cambio de
+// la hoja, así que llega al otro aparato. Devuelve si cambió algo.
+const NOTES_MIGRATION = 'migracion-observaciones';
+export async function migrateNotesTitleOnce() {
+  if (loadFailed || (await kvGet(NOTES_MIGRATION))) return false;
+  const hoja = notesTitleMigrated(state.hoja, now());
+  const changed = hoja !== state.hoja;
+  if (changed) setSheet(hoja);
+  await kvSet(NOTES_MIGRATION, now());
+  return changed;
 }
 export function setMeta(key, value) {
   state.meta[key] = value;

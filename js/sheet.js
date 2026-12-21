@@ -5,7 +5,7 @@
 // Columna: { id, title, key }. `id` no cambia nunca (aunque se renombre la columna);
 // `key` dice a qué dato apunta: un campo del cliente ('nombre', 'observaciones'…)
 // o una columna propia ('extra:<id>').
-import { uid } from './model.js';
+import { uid, after } from './model.js';
 import { isAppOnlyHeader, isSentenceHeader } from './excel.js';
 
 // Datos que no son una columna de la tabla: van dentro de la dirección o los pone la app
@@ -23,6 +23,20 @@ export const NOTES_TITLE = 'Observaciones';
 export function titleFromHeader(h, key) {
   if (UNNAMED.test(h)) return '';
   return key === 'observaciones' && isSentenceHeader(h) ? NOTES_TITLE : h;
+}
+
+// Instalaciones de antes: la hoja se montó cuando la columna de notas aún tomaba de título la frase
+// de su Excel. Si sigue así (título igual al id, que es su cabecera, y es una frase), pasa a
+// «Observaciones»; el id no cambia, así su Excel de siempre se sigue reconociendo. Una columna que
+// él renombró (título distinto del id) no se toca. Devuelve la misma hoja si no hay nada que hacer.
+// La fecha va justo detrás de la de la hoja (no la de ahora): es el mismo cambio en todos los
+// aparatos, y en uno que aún no tenga lo último del otro no gana a un cambio de columnas posterior.
+export function notesTitleMigrated(hoja, now) {
+  if (!hoja || !Array.isArray(hoja.cols)) return hoja;
+  const i = hoja.cols.findIndex((c) => c.key === 'observaciones' && c.title === c.id && isSentenceHeader(c.title));
+  if (i < 0) return hoja;
+  const cols = hoja.cols.map((c, k) => (k === i ? { ...c, title: NOTES_TITLE } : c));
+  return { ...hoja, cols, mod: hoja.mod ? after(hoja.mod) : now };
 }
 
 // Un id que no esté ya cogido: «Zona», y si hay otra «Zona», «Zona (2)»…

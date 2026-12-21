@@ -244,6 +244,8 @@ function scheduleRoute() {
 async function start() {
   await store.load();
   await sync.init({ device: isWide() ? 'ordenador' : 'móvil' });
+  // Instalaciones de antes: la columna de notas con una frase por título pasa a «Observaciones» (una vez)
+  store.migrateNotesTitleOnce().catch(() => {});
   if (store.saveProblem.readFailed) {
     setTimeout(() => toast('No se han podido leer los datos guardados. Cierra la app del todo y vuelve a abrirla. Mientras, no se guardará nada para no estropearlos.'), 1500);
   }

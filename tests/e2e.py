@@ -1950,6 +1950,27 @@ def scenario_table(pw):
       - document.querySelector('.tbl-scroll').getBoundingClientRect().top""")
     check(abs(top) <= 1, 'la fila de títulos se queda arriba al bajar')
     app.shot('78-tabla-abajo')
+    # Una instalación de antes: la columna de notas aún se llama como la frase. Al arrancar pasa a
+    # «Observaciones» con su id de siempre, una sola vez (si luego él le pone la frase, se queda)
+    def old_install():
+        page.evaluate("""async () => { const s = window.__app.store;
+          s.setSheet({ ...s.state.hoja, cols: s.state.hoja.cols.map((c) => c.key === 'observaciones' ? { ...c, title: c.id } : c) });
+          await s.flush(); }""")
+    def notes_col():
+        return next(c for c in app.state()['hoja']['cols'] if c['key'] == 'observaciones')
+    old_install()
+    page.evaluate("() => window.__app.store.kvSet('migracion-observaciones', null)")
+    mod0 = app.state()['hoja']['mod']
+    reopen(app, '#/tabla')
+    page.wait_for_timeout(600)
+    n = notes_col()
+    check(n['title'] == 'Observaciones' and n['id'] == NOTA_TIT and app.state()['hoja']['mod'] > mod0,
+          'instalación de antes: al arrancar la columna de notas pasa a «Observaciones», con su id de siempre y guardada para el otro aparato')
+    check(page.locator(f'table.grid-table thead th[data-col="{cols["Observaciones"]}"]').get_attribute('data-title') == 'Observaciones', 'y la tabla la enseña así')
+    old_install()
+    reopen(app, '#/tabla')
+    page.wait_for_timeout(600)
+    check(notes_col()['title'] == NOTA_TIT, 'el arreglo se hace una sola vez')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
