@@ -108,7 +108,7 @@ node tools/datos.mjs avisos        # los últimos informes de errores
 
 Cada vez que un aparato guarda cambios, GitHub guarda una versión completa (cifrada) en el repositorio privado. Hay dos formas de usarla:
 
-- **Desde la app**: Ajustes → **Historial de cambios**. Cada versión dice cuándo, desde qué aparato y qué cambió, y tiene «Volver a como estaba aquí».
+- **Desde la app**: Ajustes → **Historial de cambios**. Cada versión dice cuándo, desde qué aparato y qué cambió. En el ordenador cada una tiene «Volver a como estaba aquí». En el móvil el historial solo se mira («Volver atrás se hace en el ordenador.»), porque volver atrás cambia los datos de todos los aparatos.
 - **Sin la app, en una sesión con Claude**: con el código de recuperación y la herramienta `tools/datos.mjs`:
 
   ```

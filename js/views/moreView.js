@@ -61,7 +61,7 @@ export default function moreView(ctx) {
         h('section',
           h('h2.section-title', 'Ajustes'),
           h('ul.menu',
-            linked ? item('history', 'Historial de cambios', 'Cada cambio queda guardado: mira qué cambió y vuelve atrás si hace falta.', () => navigate('#/historial')) : null,
+            linked ? item('history', 'Historial de cambios', isDesktop() ? 'Cada cambio queda guardado: mira qué cambió y vuelve atrás si hace falta.' : 'Cada cambio queda guardado: mira qué cambió.', () => navigate('#/historial')) : null,
             item('trash-2', 'Papelera', nDeleted ? `${nDeleted} ${nDeleted === 1 ? 'cliente borrado' : 'clientes borrados'}` : 'Vacía', () => navigate('#/papelera'))),
           h('div.field', { style: { marginTop: '1rem' } },
             h('label', 'Tamaño de la letra'),

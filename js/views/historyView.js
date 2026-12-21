@@ -1,10 +1,11 @@
 // Historial de cambios: las versiones que cada aparato ha ido guardando en el
-// repositorio privado de GitHub (cifradas). Se ve qué cambió en cada una y se
-// puede volver a cualquiera; volver atrás también queda guardado.
+// repositorio privado de GitHub (cifradas). Se ve qué cambió en cada una. En el
+// ordenador se puede volver a cualquiera (volver atrás también queda guardado);
+// en el móvil solo se mira, porque volver atrás cambia los datos de todos los aparatos.
 import { h, icon, clear, toast, confirmDialog } from '../ui.js';
 import * as store from '../store.js';
 import { state } from '../store.js';
-import { navigate } from '../app.js';
+import { navigate, isDesktop } from '../app.js';
 import { header } from './common.js';
 import * as sync from '../sync.js';
 import { diffVersions, restoreClients, deviceText } from '../history.js';
@@ -79,6 +80,7 @@ export default function historyView() {
   }
 
   async function restore(v) {
+    if (!isDesktop()) return; // en el móvil no se vuelve atrás
     const when = whenText(v.fecha);
     const ok = await confirmDialog({
       title: `¿Volver a como estaba ${when}?`,
@@ -130,7 +132,11 @@ export default function historyView() {
         h('button.btn.btn-primary', { onclick: () => navigate('#/sincronizar') }, icon('link'), 'Activar la sincronización')));
       return;
     }
-    body.append(h('p.hint', 'Cada vez que un aparato guarda cambios queda aquí una versión, cifrada en tu repositorio privado de GitHub. Puedes ver qué cambió y volver a cualquier versión.'));
+    body.append(isDesktop()
+      ? h('p.hint', 'Cada vez que un aparato guarda cambios queda aquí una versión, cifrada en tu repositorio privado de GitHub. Puedes ver qué cambió y volver a cualquier versión.')
+      : h('p.hint', 'Cada vez que un aparato guarda cambios queda aquí una versión, cifrada en tu repositorio privado de GitHub. Puedes ver qué cambió en cada una.'));
+    // En el móvil solo se mira, como «Por revisar»
+    if (!isDesktop()) body.append(h('p.decide-pc', icon('laptop'), h('span', 'Volver atrás se hace en el ordenador.')));
     if (!versions.length && loading) { body.append(h('p.hint', 'Cargando versiones…')); return; }
     if (error && !versions.length) {
       body.append(h('p.hint', error), h('button.btn', { onclick: () => loadPage() }, icon('refresh-cw'), 'Reintentar'));
@@ -155,7 +161,7 @@ export default function historyView() {
           h('span.hist-dev', dev),
           idx === 0 ? h('span.tag', 'Así está ahora') : null),
         changeList(v),
-        idx === 0 || !v.data ? null : h('button.btn.btn-small', { type: 'button', onclick: () => restore(v) }, icon('rotate-ccw'), 'Volver a como estaba aquí')));
+        isDesktop() && idx !== 0 && v.data ? h('button.btn.btn-small', { type: 'button', onclick: () => restore(v) }, icon('rotate-ccw'), 'Volver a como estaba aquí') : null));
     });
     if (loading) body.append(h('p.hint', 'Cargando…'));
     else if (error) body.append(h('p.hint', error));
