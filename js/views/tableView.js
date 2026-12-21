@@ -1,6 +1,9 @@
-// La tabla del ordenador: su Excel dentro de la app. Sus columnas con sus títulos y en su orden,
-// se escribe en las celdas, filtro por columna, ordenar, columnas nuevas, filas nuevas y varias
-// filas a la vez (borrarlas o verlas en el mapa). En el móvil no hay tabla.
+// La tabla: su Excel dentro de la app. Sus columnas con sus títulos y en su orden, filtro por
+// columna, ordenar, buscar y elegir varias filas para verlas en el mapa.
+// En el ordenador además se escribe en las celdas, se añaden y quitan columnas, se añaden y borran
+// filas y se carga y descarga el Excel. En el móvil (o con la ventana estrecha) solo se mira: no
+// se abre ninguna celda para escribir, no hay menú de columna, ni borrar, ni Excel; para añadir
+// está el botón «Añadir cliente» y para cambiar un dato, la ficha («Editar contacto»).
 import { h, icon, toast, confirmDialog } from '../ui.js';
 import * as store from '../store.js';
 import { state, activeClients, getClient } from '../store.js';
@@ -10,8 +13,8 @@ import { notesColumn } from '../sheet.js';
 import { cellText, filterOptions, passesFilters, matchesSearch, searchTerms, sortByText } from '../tableData.js';
 import { selection, headState, showOnMap } from '../selection.js';
 import { runGeocoding } from '../geoqueue.js';
-import { header } from './common.js';
-import { exportExcel } from './moreView.js';
+import { header, addButton, RECOVER_TEXT } from './common.js';
+import { exportExcel } from '../exportExcel.js';
 import { buildTable, columnWidths, fillCell, shownTitle } from './tableGrid.js';
 import { cellEditor, saveOnLeave } from './tableCells.js';
 import { tableBar } from './tableBar.js';
@@ -22,24 +25,20 @@ import { closePopover, popoverOpen } from './tablePopover.js';
 // Se recuerda al ir a la ficha y volver: orden, filtros, búsqueda y por dónde iba
 const memo = { sort: null, filters: {}, query: '', scroll: null };
 
-// Sin tabla: en el móvil, o en el ordenador con la ventana estrecha (con ratón, sin pantalla táctil)
-function noTable() {
-  const pc = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-  return {
-    el: h('div.view',
-      header('Tabla de clientes', { backTo: pc ? '#/clientes' : '#/mas' }),
-      h('div.view-body', h('div.empty',
-        icon('laptop'),
-        pc ? h('h2', 'Haz la ventana más ancha para ver la tabla') : h('h2', 'La tabla está en el ordenador'),
-        pc ? h('p', 'La tabla necesita sitio. Agranda la ventana o ponla a pantalla completa y aparecerá sola.')
-          : h('p', 'En el móvil cada cliente se ve en su ficha. Para escribir en la tabla, ábrela en el ordenador.'),
-        h('button.btn.btn-primary.btn-block', { type: 'button', onclick: () => navigate('#/clientes') }, icon('users'), 'Ver los clientes')))),
-    layout: 'panel',
-  };
+// Una celda que no se abre: la tabla de solo mirar no tiene con qué escribir
+const NO_EDITOR = { open() {}, close() {}, editing: () => false, editingCell: () => null };
+
+// Al tocar una celda de la tabla de solo mirar: cómo se cambia un dato
+function readOnlyHint() {
+  const mouse = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  toast(mouse
+    ? 'Para escribir en la tabla, haz la ventana más ancha.'
+    : 'Aquí solo se mira. Para cambiar un dato, toca el nombre del cliente y pulsa «Editar contacto».');
 }
 
 export default function tableView(ctx) {
-  if (!isDesktop()) return noTable();
+  // Se decide al abrirla: al pasar de estrecha a ancha (o al revés) la pantalla se vuelve a montar
+  const readOnly = !isDesktop();
 
   const search = h('input', { type: 'search', placeholder: 'Buscar en la tabla', 'aria-label': 'Buscar en la tabla', autocomplete: 'off', value: memo.query });
   const selBox = h('div.tbl-sel');
@@ -88,8 +87,11 @@ export default function tableView(ctx) {
       filters: memo.filters,
       head: headState(model.rows.map((c) => c.id)),
       isOn: (id) => selection.has(id),
+      readOnly,
+      narrow: readOnly,
     }, handlers);
-    scroller.replaceChildren(table);
+    // Con «Añadir» encima, la última fila puede subir por encima del botón
+    scroller.replaceChildren(table, ...(readOnly ? [h('div.tbl-end', { 'aria-hidden': 'true' })] : []));
     scroller.scrollTop = keep.top;
     scroller.scrollLeft = keep.left;
     bar.watch(table);
@@ -115,9 +117,9 @@ export default function tableView(ctx) {
     selBox.replaceChildren(...(!n ? [] : [
       h('span.sel-count', (n === 1 ? '1 seleccionado' : `${n} seleccionados`) + away),
       h('button.btn.btn-small', { type: 'button', onclick: seeOnMap }, icon('map'), 'Ver en el mapa'),
-      h('button.btn.btn-small.btn-danger', { type: 'button', onclick: removeSelected }, icon('trash-2'), `Borrar ${n}`),
+      readOnly ? null : h('button.btn.btn-small.btn-danger', { type: 'button', onclick: removeSelected }, icon('trash-2'), `Borrar ${n}`),
       h('button.btn.btn-small.btn-ghost', { type: 'button', onclick: () => { selection.clear(); syncChecks(); } }, icon('x'), 'Quitar la selección'),
-    ]));
+    ].filter(Boolean)));
   }
 
   // Casillas al día sin volver a dibujar la tabla
@@ -154,11 +156,12 @@ export default function tableView(ctx) {
 
   // ----- Celdas -----
   const colOf = (td) => model.cols[model.byId[td.dataset.col]];
-  const cells = cellEditor({
+  const cells = readOnly ? NO_EDITOR : cellEditor({
     root: scroller,
     textOf: (td) => td.dataset.text || '',
     multiline: (td) => colOf(td).key === 'observaciones' || (td.dataset.text || '').includes('\n'),
     save: (td, value) => {
+      if (readOnly) return;
       const id = td.closest('tr').dataset.id;
       const col = colOf(td);
       const res = quietly(() => store.setCell(id, col, value));
@@ -175,6 +178,19 @@ export default function tableView(ctx) {
     onClose: whenClosed,
   });
 
+  // Solo mirar: el nombre abre la ficha, la casilla entera elige la fila (con el dedo el cuadradito
+  // es pequeño) y cualquier otra celda dice cómo se cambia un dato
+  function readOnlyClick(e) {
+    const t = e.target;
+    if (!t.closest) return;
+    const box = t.closest('tbody td.sel');
+    if (box) { if (t.tagName !== 'INPUT') box.querySelector('input').click(); return; }
+    const td = t.closest('tbody td[data-col]');
+    if (!td) return;
+    if (td.classList.contains('name')) { navigate('#/cliente/' + td.closest('tr').dataset.id); return; }
+    readOnlyHint();
+  }
+
   function updateRowName(tr, c) {
     const name = c.nombre || 'Sin nombre';
     tr.querySelector('td.sel input').setAttribute('aria-label', `Elegir «${name}»`);
@@ -182,6 +198,7 @@ export default function tableView(ctx) {
   }
 
   scroller.addEventListener('click', (e) => {
+    if (readOnly) { readOnlyClick(e); return; }
     const td = e.target.closest && e.target.closest('tbody td[data-col]');
     if (!td || td.classList.contains('editing')) return;
     if (td.classList.contains('ro')) { toast('Son notas escritas en el móvil. Para cambiarlas, abre la ficha.'); return; }
@@ -211,6 +228,7 @@ export default function tableView(ctx) {
       });
     },
     menu(col, btn, title) {
+      if (readOnly) return;
       openColumnMenu(btn, col, title, {
         onClose: whenClosed,
         onAdded: (added) => setTimeout(() => {
@@ -231,6 +249,7 @@ export default function tableView(ctx) {
   }
 
   async function removeSelected() {
+    if (readOnly) return;
     const list = selection.ids().map(getClient).filter((c) => c && !c.borrado);
     if (!list.length) return;
     // Se nombran todos, también los que el filtro o la búsqueda esconden ahora
@@ -250,7 +269,7 @@ export default function tableView(ctx) {
     }
     const ok = await confirmDialog({
       title: list.length === 1 ? `¿Borrar a ${list[0].nombre || 'Sin nombre'}?` : `¿Borrar ${list.length} clientes?`,
-      text: `${parts.join(' ')} ${list.length === 1 ? 'Irá' : 'Irán'} a la papelera; se pueden recuperar desde los tres puntos (⋯) que hay junto a «Ruta».`.trim(),
+      text: `${parts.join(' ')} ${list.length === 1 ? `Irá a la papelera. ${RECOVER_TEXT}` : 'Irán a la papelera. Los tienes en Ajustes, Papelera.'}`.trim(),
       ok: list.length === 1 ? 'Borrar cliente' : `Borrar ${list.length} clientes`,
       danger: true,
     });
@@ -266,6 +285,7 @@ export default function tableView(ctx) {
 
   // ----- Barra de arriba -----
   function addRow() {
+    if (readOnly) return;
     const id = quietly(() => store.addEmptyClient());
     pinned.unshift(id);
     render();
@@ -281,24 +301,26 @@ export default function tableView(ctx) {
     typing = setTimeout(render, 150);
   });
 
-  const el = h('div.view.table-view',
-    header('Tabla de clientes', {
+  const el = h('div.view.table-view' + (readOnly ? '.read-only' : ''),
+    header('Tabla', {
       backTo: '#/clientes',
-      actions: [
+      actions: readOnly ? [] : [
         h('button.btn.btn-primary', { type: 'button', onclick: addRow }, icon('plus'), 'Añadir cliente'),
         h('button.btn', { type: 'button', onclick: exportExcel }, icon('file-down'), 'Descargar Excel'),
-        h('button.btn', { type: 'button', onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar un Excel'),
+        h('button.btn', { type: 'button', onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar Excel'),
       ],
     }),
     h('div.tbl-tools', h('div.search', icon('search'), search), selBox),
-    h('div.tbl-zone', scroller, bar.el));
+    h('div.tbl-zone',
+      h('div.tbl-main', scroller, readOnly ? h('div.tbl-add', addButton()) : null),
+      bar.el));
 
   ctx.subscribe((reason) => {
     if (quiet) return;
     if (reason === 'clients' || reason === 'hoja') refreshSoon();
   });
   // Cerrar la pestaña con una celda abierta no pierde lo escrito
-  const stopSaveOnLeave = saveOnLeave(cells, store.flush);
+  const stopSaveOnLeave = readOnly ? () => {} : saveOnLeave(cells, store.flush);
   render();
 
   return {

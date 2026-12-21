@@ -188,6 +188,12 @@ export function readWorkbook(data, XLSX) {
   return sheets;
 }
 
+// Un título largo, escrito como una frase (una nota que se coló en esa celda)
+export function isSentenceHeader(h) {
+  const t = String(h || '');
+  return t.length > 45 || t.split(/\s+/).length > 7;
+}
+
 // Prepara una hoja: detecta cabecera y columnas.
 // Cabeceras que pone la app en el Excel que saca (notas y última visita)
 const APP_ONLY_HEADERS = ['mis notas', 'ultima visita'];
@@ -316,7 +322,7 @@ export function analyzeSheet(sheet, opts = {}) {
     headers.push(h || 'Columna ' + columnLetter(i));
     // Un título largo, escrito como una frase (una nota que se coló en esa celda), se
     // guarda tal cual pero no sirve para adivinar qué es la columna.
-    detect.push(h && h.length <= 45 && h.split(/\s+/).length <= 7 ? h : '');
+    detect.push(h && !isSentenceHeader(h) ? h : '');
   }
   const dataRows = [];
   for (let i = headerIdx + 1; i < sheet.text.length; i++) {
@@ -572,7 +578,7 @@ export function exportWorkbook(clients, XLSX, hoja = null, now = new Date().toIS
   // (el de siempre de Excel); sin ninguno suyo, unos anchos para que se lea bien
   const hisWidths = (h.widths || []).some(Boolean);
   ws['!cols'] = headers.map((t, i) => {
-    if (i >= visible) return { wch: i === width - 1 ? 38 : 12, hidden: true };
+    if (i >= visible) return { width: 0, hidden: true }; // escondidas y sin ancho (SheetJS escribe width="0"): no se notan
     const w = (h.widths || [])[i];
     if (w && typeof w === 'object') return w;
     if (!w && hisWidths) return {};

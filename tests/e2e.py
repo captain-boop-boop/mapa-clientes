@@ -98,6 +98,8 @@ def parse_coords(path):
 
 # GitHub falso compartido por todos los "aparatos" de una prueba
 FAILS = []
+# La app ya ha pintado su primera pantalla (en el ordenador no hay pestañas)
+READY = '#panel > *, #map-overlay > *'
 GH = {'file': None, 'sha': None, 'n': 0, 'puts': 0, 'token': 'github_pat_PRUEBA123', 'private': True, 'down': False, 'history': []}
 GH_CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'ETag',
            'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match, Accept',
@@ -185,6 +187,10 @@ def install_mocks(page, calls, offline=False):
                 return route.fulfill(status=200, body=json.dumps(tj), headers={**cors, 'Content-Type': 'application/json'})
             m = re.match(r'/planet/test/(\d+)/(\d+)/(\d+)\.pbf', path)
             if m:
+                # Algún trozo del zoom más cercano que se guarda no existe (404): no debe impedir que el mapa cuente como guardado
+                if int(m.group(1)) == 13 and (int(m.group(2)) + int(m.group(3))) % 9 == 0:
+                    calls.append(('vtile404', path))
+                    return route.fulfill(status=404, body='', headers=cors)
                 calls.append(('vtile', path))
                 return route.fulfill(status=200, body=vector_tile(*map(int, m.groups())), headers={**cors, 'Content-Type': 'application/x-protobuf'})
             m = re.match(r'/fonts/([^/]+)/(\d+-\d+)\.pbf', path)
@@ -245,16 +251,19 @@ class App:
             viewport={'width': width, 'height': height}, device_scale_factor=dpr or (2 if mobile else 1),
             is_mobile=mobile, has_touch=mobile, locale='es-ES', timezone_id='Europe/Madrid',
             accept_downloads=True, **where)
+        # En todas las pruebas el mapa sin internet usa una caja pequeña de Getafe (la app baja toda la Comunidad de Madrid)
+        self.ctx.add_init_script("window.__MAPA_REGION = { w: -3.90, s: 40.20, e: -3.60, n: 40.40 };")
         self.page = self.ctx.new_page()
         self.calls = []
         self.errors = []
-        self.page.on('console', lambda m: self.errors.append(m.text) if m.type == 'error' else None)
+        # Los trozos de mapa que no existen (404 de prueba) no son un error de la app
+        self.page.on('console', lambda m: self.errors.append(m.text) if m.type == 'error' and 'tiles.openfreemap.org' not in (m.location or {}).get('url', '') else None)
         self.page.on('pageerror', lambda e: self.errors.append('PAGEERROR ' + str(e)))
         install_mocks(self.page, self.calls, offline)
 
     def open(self, hash_='#/mapa'):
         self.page.goto(BASE + hash_)
-        self.page.wait_for_selector('#tabs .tab', state='attached')
+        self.page.wait_for_selector(READY, state='attached')
         # La bienvenida tapa la pantalla 2,5 s: en las pruebas se quita
         self.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
         self.page.wait_for_timeout(400)
@@ -339,7 +348,7 @@ def scenario_empty(pw):
     app.open()
     app.shot('01-vacia-mapa')
     check(app.page.get_by_text('Todavía no hay clientes').count() > 0, 'muestra el estado vacío')
-    check(app.page.locator('.tab-add').count() == 1, 'botón + en el centro de la barra')
+    check(app.page.locator('.tab-add').count() == 0 and app.page.locator('.map-ui .fab-add').is_visible(), 'sin el + de la barra: «Añadir» flota sobre el mapa')
     check(app.page.locator('#tabs .tab').count() == 2, 'dos pestañas: Mapa y Clientes')
     app.click_text('Clientes', exact=True)
     app.shot('02-vacia-clientes')
@@ -399,7 +408,7 @@ def scenario_import(pw):
     m = App(pw)
     m.open('#/importar')
     check('se carga desde el ordenador' in m.page.inner_text('#panel'), 'en el móvil no deja cargar el Excel')
-    check(m.page.get_by_text('Cargar el Excel').count() == 0 or 'ordenador' in m.page.inner_text('#panel'), 'sin botón de cargar en el móvil')
+    check(m.page.get_by_text('Elegir el archivo Excel').count() == 0, 'sin botón de cargar en el móvil')
     m.close()
     app = App(pw, width=1366, height=820, mobile=False)
     app.open()
@@ -511,7 +520,7 @@ def scenario_upload_stop(pw):
     # Un fallo después de guardar los clientes (la pantalla de después no puede avisar): la subida
     # está hecha, así que ve la subida hecha (no la frase de parada) y el fallo va al informe
     app.page.reload()  # sin el fallo de antes
-    app.page.wait_for_selector('#tabs .tab', state='attached')
+    app.page.wait_for_selector(READY, state='attached')
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
     nuevo = os.path.join(OUT, 'parada_nuevo.xlsx')
     make_excel(nuevo, EXCEL_V1[2:] + [['C012', 'Óptica Sur', 'Rafa', '916123123', 'Calle Mayor 2', 28901, 'Getafe', '', 'Sur']])
@@ -673,6 +682,7 @@ def scenario_map_and_client(pw):
     app.page.wait_for_timeout(700)
     app.shot('22-tarjeta')
     check(app.page.locator('.sheet h2').inner_text() == 'Gestoría Ruiz', 'abre la tarjeta del cliente')
+    check(app.page.locator('.sheet .action', has_text='WhatsApp').count() == 0, 'un fijo: sin «WhatsApp» en la tarjeta (como en la ficha)')
     app.page.locator('.sheet a.action', has_text='Llamar').click()
     app.page.wait_for_timeout(300)
     check('¿Llamar a Gestoría Ruiz?' in app.page.inner_text('#modal-root'), 'pregunta antes de llamar')
@@ -733,6 +743,28 @@ def scenario_map_and_client(pw):
     st = app.state()
     nuevo = [c for c in st['clients'].values() if c['nombre'] == 'Cafetería Nueva'][0]
     check(nuevo['geo'] == 'exacta' and nuevo['lat'], 'cliente nuevo ubicado')
+    # Un móvil: «WhatsApp» en la tarjeta del mapa, igual que en la ficha
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(500)
+    app.page.fill('.map-search input', 'dental')
+    app.page.wait_for_timeout(300)
+    app.page.locator('.search-results button').first.click()
+    app.page.wait_for_timeout(700)
+    wa = app.page.locator('.sheet a.action', has_text='WhatsApp')
+    labels = app.page.eval_on_selector_all('.sheet .actions > *', 'els => els.map((e) => e.innerText.trim())')
+    check(wa.count() == 1 and wa.get_attribute('href') == 'https://wa.me/34612334556' and labels == ['Llamar', 'WhatsApp', 'Llévame', 'A la ruta', 'Ficha'],
+          'un móvil: la tarjeta del mapa tiene «WhatsApp» junto a «Llamar»: %s' % labels)
+    tops = app.page.eval_on_selector_all('.sheet .actions > *', 'els => els.map((e) => Math.round(e.getBoundingClientRect().top))')
+    check(tops[0] == tops[1] == tops[2] and tops[3] == tops[4] and tops[3] > tops[0], 'cinco botones: tres arriba y dos abajo (%s)' % tops)
+    app.shot('25b-tarjeta-whatsapp')
+    wa.click()
+    app.page.wait_for_timeout(300)
+    check('¿Abrir WhatsApp con Clínica Dental Alcorcón?' in app.page.inner_text('#modal-root'), 'pregunta antes de abrir WhatsApp')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(300)
+    app.page.locator('.sheet .action', has_text='Ficha').click()
+    app.page.wait_for_timeout(700)
+    check(app.page.locator('#panel a.action', has_text='WhatsApp').get_attribute('href') == 'https://wa.me/34612334556', 'y la ficha, el mismo «WhatsApp»')
     # Lista
     app.page.goto(BASE + '#/clientes')
     app.page.wait_for_timeout(500)
@@ -784,64 +816,151 @@ def scenario_route(pw):
     app.shot('35-siguiente')
     st = app.state()
     check(len(st['route']['visited']) == 1 and st['route']['current'] == 1, 'pasa a la siguiente parada')
+    check(app.page.inner_text('#panel .view-header h1') == 'Ruta', 'la pantalla se llama «Ruta»')
+    # Al terminar: «Volver a la lista» es el principal y «Vaciar la ruta», discreto, pregunta antes
+    for _ in range(4):
+        app.click_text('Saltar este')
+        app.page.wait_for_timeout(300)
+    check('Ruta terminada' in app.page.inner_text('#panel'), 'ruta terminada')
+    vaciar = app.page.locator('#panel .btn', has_text='Vaciar la ruta')
+    check(app.page.locator('#panel .btn.btn-primary', has_text='Volver a la lista').count() == 1
+          and 'btn-primary' not in vaciar.get_attribute('class') and vaciar.locator('.ico').count() == 0,
+          '«Volver a la lista» es el botón principal; «Vaciar la ruta», discreto y sin papelera')
+    app.shot('35b-ruta-terminada')
+    vaciar.click()
+    app.page.wait_for_timeout(300)
+    check('¿Vaciar la ruta?' in app.page.inner_text('#modal-root'), '«Vaciar la ruta» pregunta antes')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(300)
+    check(len(app.state()['route']['stops']) == 5, 'con «No, cancelar» la ruta se queda')
+    vaciar.click()
+    app.page.wait_for_timeout(300)
+    app.page.locator('.modal .btn-danger').click()
+    app.page.wait_for_timeout(400)
+    check(len(app.state()['route']['stops']) == 0, 'al aceptar, la ruta se vacía')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
 
 def scenario_backup(pw):
-    print('Escenario: copia de seguridad y unir')
+    print('Escenario: descargar el Excel desde la tabla (ya no hay copias en archivo)')
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open('#/clientes')
+    load_demo(app)
+    app.page.evaluate("() => window.__app.store.addClient({nombre: 'Cliente del PC', poblacion: 'Getafe'}, {lat: 40.3, lng: -3.73})")
+    app.page.goto(BASE + '#/tabla')
+    app.page.wait_for_timeout(600)
+    with app.page.expect_download() as dl:
+        app.click_text('Descargar Excel')
+    xp = os.path.join(OUT, 'export.xlsx')
+    dl.value.save_as(xp)
+    import openpyxl
+    ws = openpyxl.load_workbook(xp).active
+    check(ws.max_row == 26, 'el Excel descargado tiene 25 filas + cabecera')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+AJUSTES_QUITADOS = ['Enviar copia de seguridad', 'Recuperar o unir una copia', 'Saludo al abrir', 'Mapa sin cobertura', 'Mi casa',
+                    'Clientes sin ubicar', 'Borrar todos los datos', 'Sacar un Excel', 'Cargar el Excel', 'Cargar Excel', 'Ver la tabla', 'Copia de seguridad']
+
+
+def scenario_ajustes(pw):
+    print('Escenario: Ajustes solo con lo que se usa, en los dos formatos')
+    for nombre, kw in (('móvil', {}), ('ordenador', {'width': 1366, 'height': 820, 'mobile': False})):
+        app = App(pw, **kw)
+        app.open('#/clientes' if kw else '#/mapa')
+        load_demo(app)
+        app.page.goto(BASE + '#/mas')
+        app.page.wait_for_timeout(400)
+        txt = app.page.inner_text('#panel')
+        check(not any(w in txt for w in AJUSTES_QUITADOS), f'{nombre}: Ajustes ya no tiene lo quitado')
+        titulos = app.page.locator('#panel .menu-item .t').all_inner_texts()
+        esperado = ['Sincronizar con el móvil' if kw else 'Sincronizar con el ordenador', 'Guardar el mapa sin internet', 'Papelera', 'Cómo se usa']
+        check(titulos == esperado, f'{nombre}: Ajustes tiene solo {esperado} y salió {titulos}')
+        check('Tamaño de la letra' in txt and 'Acerca de' in txt and 'clientes' in txt, f'{nombre}: queda la letra, los créditos y el resumen')
+        check('Mapa sin internet: sin guardar' in txt, f'{nombre}: debajo del botón del mapa, cómo está')
+        check(app.page.locator('#panel .view-header h1').inner_text() == 'Ajustes', f'{nombre}: la cabecera dice Ajustes')
+        app.shot('ajustes-' + nombre)
+        check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+        app.close()
+
+
+def scenario_route_old_casa(pw):
+    print('Escenario: ruta con ajustes viejos de casa')
     app = App(pw)
     app.open()
     load_demo(app)
-    app.page.evaluate("() => window.__app.store.addSheetColumn('Zona')")  # una columna de la tabla
-    app.page.goto(BASE + '#/mas')
-    app.page.wait_for_timeout(300)
-    with app.page.expect_download() as dl:
-        app.click_text('Enviar copia de seguridad')
-    path = os.path.join(OUT, 'copia.txt')
-    dl.value.save_as(path)
-    data = json.load(open(path))
-    check(data['app'] == 'mis-clientes' and len(data['clients']) == 24, 'la copia tiene los 24 clientes')
-    check('Zona' in [c['title'] for c in (data.get('hoja') or {}).get('cols', [])], 'la copia lleva las columnas de la tabla')
-    check(app.page.get_by_text('Sacar un Excel con todo').count() == 0, 'en el móvil no aparece la parte del Excel')
+    app.page.evaluate("""() => {
+      const s = window.__app.store;
+      s.setSetting('routeStart', 'casa');  // ajuste viejo: se toma como «primer cliente»
+      s.setSetting('routeEnd', 'casa');
+      Object.keys(s.state.clients).slice(0, 3).forEach((i) => s.addToRoute(i));
+    }""")
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(1200)
+    body = app.page.inner_text('#panel')
+    check('Mi casa' not in body and 'mi casa' not in body, 'la ruta no ofrece casa')
+    check(app.page.locator('label.toggle input').is_checked(), '«Volver al punto de salida» sale marcado con el ajuste viejo')
+    check('Volver al punto de salida al terminar' in body, 'el texto habla del punto de salida')
+    check('Salida: donde estoy' in body, 'sale de donde estoy con el ajuste viejo')
+    antes = app.page.inner_text('.route-summary')
+    app.ctx.set_geolocation({'latitude': 40.50, 'longitude': -3.50, 'accuracy': 25})
+    app.page.wait_for_timeout(3500)
+    check(app.page.inner_text('.route-summary') != antes, 'al llegar otra posición la ruta se recalcula con el ajuste viejo: %s -> %s' % (antes, app.page.inner_text('.route-summary')))
+    app.click_text('Ordenar por el camino más corto')
+    app.page.wait_for_timeout(800)
+    check('No se ha podido' not in app.page.inner_text('#toast-root'), 'ordenar funciona con el ajuste viejo')
+    app.click_text('Empezar la ruta')
+    app.page.wait_for_timeout(500)
+    check('Visita 1 de 3' in app.page.inner_text('#panel'), 'la ruta guiada empieza')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
-    # En "otro aparato": cliente propio + unir copia
-    app2 = App(pw, width=1366, height=820, mobile=False)
-    app2.open('#/clientes')
-    app2.page.evaluate("() => window.__app.store.addClient({nombre: 'Cliente del PC', poblacion: 'Getafe'}, {lat: 40.3, lng: -3.73})")
-    app2.page.goto(BASE + '#/mas')
-    app2.page.wait_for_timeout(300)
-    with app2.page.expect_file_chooser() as fc:
-        app2.click_text('Recuperar o unir una copia')
-    fc.value.set_files(path)
-    app2.page.wait_for_timeout(300)
-    app2.shot('40-unir-copia')
-    app2.page.locator('.modal .btn-primary').click()
-    app2.page.wait_for_timeout(600)
-    st = app2.state()
-    check(len([c for c in st['clients'].values() if not c.get('borrado')]) == 25, 'tras unir hay 25 clientes')
-    check('Zona' in [c['title'] for c in (st.get('hoja') or {}).get('cols', [])], 'al unir la copia vuelven sus columnas')
-    app2.page.goto(BASE + '#/mas')
-    app2.page.wait_for_timeout(300)
-    with app2.page.expect_download() as dl2:
-        app2.click_text('Sacar un Excel con todo')
-    xp = os.path.join(OUT, 'export.xlsx')
-    dl2.value.save_as(xp)
-    import openpyxl
-    ws = openpyxl.load_workbook(xp).active
-    check(ws.max_row == 26, 'el Excel exportado tiene 25 filas + cabecera')
-    app2.page.goto(BASE + '#/clientes')
-    app2.page.wait_for_timeout(900)
-    app2.shot('41-escritorio-lista')
-    app2.page.locator('.client-row').first.click()
-    app2.page.wait_for_timeout(900)
-    app2.shot('42-escritorio-ficha')
-    check(not app2.errors, 'sin errores en consola: ' + '; '.join(app2.errors))
-    app2.close()
+
+
+# Cuenta las peticiones de la descarga del mapa sin internet (las del mapa que se ve van con otra forma)
+COUNT_MAP_FETCHES = """(() => { const f = window.fetch; let n = 0; window.__mapFetches = 0; window.__mapMax = 0; window.__map404 = 0;
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : '';
+    if (!(init && init.cache !== undefined && /\\/planet\\/test\\/|\\/fonts\\//.test(url))) return f.apply(this, arguments);
+    n++; window.__mapFetches++; window.__mapMax = Math.max(window.__mapMax, n);
+    return f.apply(this, arguments).then((r) => { if (r.status === 404) window.__map404++; return r; }).finally(() => { n--; });
+  }; })();"""
+
+
+def fake_connection(kind, save_data):
+    return ("Object.defineProperty(navigator, 'connection', { value: { type: '%s', saveData: %s, addEventListener() {}, removeEventListener() {} }, configurable: true });"
+            % (kind, 'true' if save_data else 'false'))
+
+
+def saved_tiles(app):
+    return app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); return (await c.keys()).length; }")
+
+
+def map_row(app):
+    return app.page.inner_text('#panel .map-save .menu-item .t')
+
+
+MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+
+
+def hoy_es():
+    import datetime
+    import zoneinfo
+    d = datetime.datetime.now(zoneinfo.ZoneInfo('Europe/Madrid'))
+    return f'{d.day} de {MESES[d.month - 1]}'
+
+
+def reopen(app, hash_):
+    app.page.goto(BASE + hash_)
+    app.page.reload()
+    app.page.wait_for_selector(READY, state='attached')
+    app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
+    app.page.wait_for_timeout(500)
 
 
 def scenario_extra(pw):
-    print('Escenario: sin conexión, colocar a mano, casa, letra, papelera, pulsación larga')
+    print('Escenario: sin conexión, colocar a mano, letra, papelera, pulsación larga')
     app = App(pw, offline=True)
     app.open()
     load_demo(app)
@@ -868,6 +987,7 @@ def scenario_extra(pw):
     app.close()
 
     app = App(pw)
+    app.page.add_init_script(COUNT_MAP_FETCHES)
     app.open()
     load_demo(app)
     # Cliente sin ubicar: colocar a mano
@@ -879,7 +999,8 @@ def scenario_extra(pw):
     app.page.locator('.client-row', has_text='Sin Sitio').click()
     app.page.wait_for_timeout(600)
     app.shot('52-ficha-sin-ubicar')
-    check('entra en Editar contacto' in app.page.inner_text('#panel'), 'la ficha indica dónde corregir la posición')
+    check('entra en «Editar contacto»' in app.page.inner_text('#panel'), 'la ficha indica dónde corregir la ubicación')
+    check('coloc' not in app.page.inner_text('#panel').lower(), 'dice «ubicar», nunca «colocar»')
     app.page.locator('button', has_text='Editar contacto').click()
     app.page.wait_for_timeout(600)
     box = app.page.locator('#map').bounding_box()
@@ -890,26 +1011,14 @@ def scenario_extra(pw):
     app.page.wait_for_timeout(600)
     c = app.state()['clients'][cid]
     check(c['geo'] == 'manual' and c['lat'], 'cliente colocado a mano')
-    # Casa
-    app.page.goto(BASE + '#/casa')
-    app.page.wait_for_timeout(400)
-    app.page.fill('#casa-dir', 'Calle Sol 3, Leganés')
-    app.click_text('Buscar')
-    app.page.wait_for_timeout(700)
-    app.shot('54-casa')
-    app.page.locator('button', has_text='Guardar').click()
-    app.page.wait_for_timeout(400)
-    check(app.state()['settings']['casa'] is not None, 'casa guardada')
+    # La ruta ya no tiene «Mi casa»
     app.page.evaluate("() => { const s = window.__app.store; Object.keys(s.state.clients).slice(0,3).forEach(i => s.addToRoute(i)); }")
     app.page.goto(BASE + '#/ruta')
     app.page.wait_for_timeout(500)
-    app.page.locator('.segmented button', has_text='Mi casa').click()
-    app.page.wait_for_timeout(300)
+    check(app.page.locator('.segmented button', has_text='Mi casa').count() == 0, 'la ruta no tiene «Mi casa»')
     app.page.locator('label.toggle input').check()
-    app.page.wait_for_timeout(1200)
-    body = app.page.inner_text('#panel')
-    check('Salida: mi casa' in body and 'Llegada: mi casa' in body, 'ruta desde y hasta casa')
-    app.shot('55-ruta-casa')
+    app.page.wait_for_timeout(600)
+    app.shot('55-ruta-sin-casa')
     # Letra grande
     app.page.goto(BASE + '#/mas')
     app.page.wait_for_timeout(300)
@@ -928,22 +1037,54 @@ def scenario_extra(pw):
     app.page.wait_for_timeout(500)
     check(app.page.get_by_text('Borrar cliente').count() == 0 and app.page.get_by_text('Cambiar datos').count() == 0, 'en la ficha del móvil solo se consulta')
     check(app.page.locator('button', has_text='Editar contacto').count() >= 1, 'la ficha del móvil tiene Editar contacto')
+    # Borrar en el móvil (en «Editar contacto»): la misma frase para recuperarlo y la salida «No, cancelar»
+    app.page.locator('button', has_text='Editar contacto').click()
+    app.page.wait_for_timeout(500)
+    app.page.locator('button', has_text='Borrar cliente').click()
+    app.page.wait_for_timeout(300)
+    modal = app.page.inner_text('#modal-root')
+    check('Lo tienes en Ajustes, Papelera.' in modal and 'No, cancelar' in modal, 'al borrar en el móvil: «Lo tienes en Ajustes, Papelera.» y «No, cancelar»')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(300)
+    check(not app.state()['clients'][cid].get('borrado'), 'con «No, cancelar» no se borra')
+    app.page.goto(BASE + f'#/cliente/{cid}')
+    app.page.wait_for_timeout(500)
     # Borrar y recuperar, en el ordenador
     app.page.set_viewport_size({'width': 1366, 'height': 820})
     app.page.wait_for_timeout(600)
     app.click_text('Borrar cliente')
     app.page.wait_for_timeout(300)
+    check('Irá a la papelera. Lo tienes en Ajustes, Papelera.' in app.page.inner_text('#modal-root'), 'al borrar en el ordenador, la misma frase para recuperarlo')
     app.page.locator('.modal .btn-danger').click()
     app.page.wait_for_timeout(600)
     check(app.state()['clients'][cid].get('borrado'), 'cliente en la papelera')
-    app.page.goto(BASE + '#/papelera')
-    app.page.wait_for_timeout(400)
-    app.shot('57b-papelera')
-    app.page.locator('button', has_text='Recuperar').first.click()
+    # Otros dos borrados: uno ayer y otro de una versión muy antigua (sin fecha de borrado)
+    others = app.page.evaluate('''() => { const s = window.__app.store; const ids = Object.values(s.state.clients).filter((c) => !c.borrado).slice(0, 2).map((c) => c.id);
+      ids.forEach((i) => s.deleteClient(i));
+      const ayer = new Date(); ayer.setDate(ayer.getDate() - 1); s.state.clients[ids[0]].borrado = ayer.toISOString();
+      s.state.clients[ids[1]].borrado = true; s.save('clients');
+      return ids.map((i) => s.state.clients[i].nombre); }''')
+    for w, h in ((1366, 820), (412, 880)):
+        app.page.set_viewport_size({'width': w, 'height': h})
+        app.page.goto(BASE + '#/mapa')
+        app.page.wait_for_timeout(300)
+        app.page.goto(BASE + '#/papelera')
+        app.page.wait_for_timeout(500)
+        heads = app.page.eval_on_selector_all('#panel .day-head', 'els => els.map((e) => e.textContent)')
+        names = app.page.eval_on_selector_all('#panel .trash-list .client-row .name', 'els => els.map((e) => e.textContent)')
+        fmt = 'ordenador' if w > 900 else 'móvil'
+        check(heads == ['Hoy', 'Ayer', 'Antes'] and names == ['Sin Sitio', others[0], others[1]],
+              f'{fmt}: papelera por día de borrado, lo último arriba, con «Antes» al final: {heads} {names}')
+        h0 = rect(app, '#panel .day-head')
+        check(app.page.eval_on_selector('#panel .day-head', 'e => e.classList.contains("letter-head")') and h0['b'] - h0['t'] < 40,
+              f'{fmt}: cabeceras finas, como las de las letras')
+        check(app.page.get_by_text('Vaciar').count() == 0, f'{fmt}: sin «Vaciar la papelera»')
+        app.shot('57b-papelera-' + ('pc' if w > 900 else 'movil'))
+    app.page.locator('.trash-list .client-row', has_text='Sin Sitio').locator('button', has_text='Recuperar').click()
     app.page.wait_for_timeout(300)
     check(not app.state()['clients'][cid].get('borrado'), 'cliente recuperado')
-    app.page.set_viewport_size({'width': 412, 'height': 880})
-    app.page.wait_for_timeout(600)
+    app.page.evaluate("ids => { const s = window.__app.store; Object.values(s.state.clients).filter((c) => c.borrado).forEach((c) => s.restoreClient(c.id)); }", [])
+    app.page.wait_for_timeout(300)
     # Pulsación larga en el mapa: nuevo cliente con posición
     app.page.goto(BASE + '#/mapa')
     app.page.wait_for_timeout(600)
@@ -959,7 +1100,7 @@ def scenario_extra(pw):
     app.page.wait_for_timeout(800)
     app.page.goto(BASE + '#/mapa')
     app.page.reload()
-    app.page.wait_for_selector('#tabs .tab', state='attached')
+    app.page.wait_for_selector(READY, state='attached')
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
     app.page.wait_for_selector('.toast button:has-text("Seguir")', timeout=5000)
     check('Dejaste cambios sin guardar' in app.page.inner_text('#toast-root'), 'al volver a abrir avisa de lo que quedó sin guardar')
@@ -979,24 +1120,65 @@ def scenario_extra(pw):
     app.page.locator('.modal .btn-primary').click()
     app.page.wait_for_timeout(600)
     check(any(c['nombre'] == 'Calle Sin Nombre 5' for c in app.state()['clients'].values()), 'y se guarda sin perder lo escrito')
-    # Mapa sin cobertura: se guarda con permiso del usuario, respetando los límites de OpenFreeMap
+    # Mapa sin internet: nunca se guarda solo (normas de OpenFreeMap); un toque en Ajustes lo guarda
     app.ctx.set_offline(False)
-    # La app descarga toda la Comunidad de Madrid (~7.500 trozos); en la prueba, una caja pequeña de Getafe
-    app.page.evaluate("() => { window.__MAPA_REGION = { w: -3.90, s: 40.20, e: -3.60, n: 40.40 }; }")
-    app.page.goto(BASE + '#/mapa-guardado')
-    app.page.wait_for_timeout(800)
-    app.shot('59a-mapa-sin-cobertura')
-    app.page.get_by_role('button', name='Guardar el mapa').click()
-    app.page.wait_for_selector('text=Mapa guardado el', timeout=60000)
-    app.page.wait_for_timeout(500)
+    app.page.goto(BASE + '#/mas')
+    app.page.wait_for_selector(READY, state='attached')
+    app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
+    app.page.wait_for_selector('text=Mapa sin internet: sin guardar', timeout=5000)
+    app.page.wait_for_timeout(4000)
+    check(saved_tiles(app) == 0 and app.page.evaluate('() => window.__mapFetches') == 0, 'con la app abierta un buen rato y sin tocar nada, no se baja el mapa')
+    check(map_row(app) == 'Guardar el mapa sin internet', 'Ajustes tiene «Guardar el mapa sin internet»')
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_selector('text=Mapa sin internet: guardado el ' + hoy_es(), timeout=90000)
     app.shot('59b-mapa-guardado')
-    info = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys(); return { n: k.length, sinVersion: k.every(r => !r.url.includes('/planet/test/')), fuentes: k.some(r => r.url.includes('/fonts/')) }; }")
-    check(info['n'] > 50 and info['n'] <= 9000 + 9, f"guarda el mapa ({info['n']} trozos, como mucho 9.000 por descarga)")
+    check(app.page.locator('.modal').count() == 0, 'con wifi no pregunta nada')
+    check(any(k == 'vtile404' for k, _ in app.calls), 'hubo trozos que no existen (404) y aun así queda «guardado»')
+    check('guardándose' not in app.page.inner_text('body'), 'al terminar ya no dice «guardándose»')
+    check(map_row(app) == 'Guardar el mapa sin internet', 'el botón sigue siendo «Guardar el mapa sin internet»')
+    m = app.page.evaluate('() => window.__mapMax')
+    check(1 <= m <= 4, f'como mucho 4 peticiones a la vez ({m})')
+    info = app.page.evaluate("async () => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys(); return { n: k.length, sinVersion: k.every(r => !r.url.includes('/planet/test/')), fuentes: k.some(r => r.url.includes('/fonts/')), z14: k.some(r => r.url.includes('/planet/14/')) }; }")
+    check(info['n'] > 50 and info['n'] <= 3000, f"guarda el mapa ({info['n']} trozos, como mucho 3.000 por descarga)")
+    check(not info['z14'], 'hasta el zoom 13')
     check(info['sinVersion'] and info['fuentes'], 'los trozos se guardan sin la versión semanal y con las letras del mapa')
+    # A medias (p. ej. se cerró la app): se sigue solo al volver a pulsar, sin repetir lo guardado
+    app.page.evaluate("""async () => { const c = await caches.open('mapa-guardado-v1');
+      const k = (await c.keys()).filter((r) => r.url.includes('/planet/13/')).slice(0, 10);
+      for (const r of k) await c.delete(r);
+      const s = window.__app.store; const i = await s.kvGet('mapaGuardado');
+      await s.kvSet('mapaGuardado', { ...i, completo: false, cancelado: true, pendientes: 10 }); }""")
+    reopen(app, '#/mas')
+    app.page.wait_for_selector('#panel .map-save .menu-item', timeout=5000)
+    app.page.wait_for_timeout(3000)
+    check(map_row(app) == 'Seguir guardando el mapa sin internet', 'a medias, el botón dice «Seguir guardando el mapa sin internet»')
+    check(app.page.evaluate('() => window.__mapFetches') == 0, 'y no sigue solo al abrir')
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_function("() => document.querySelector('#panel .map-save .t').textContent === 'Guardar el mapa sin internet'", timeout=30000)
+    n404 = app.page.evaluate("() => window.__map404")
+    check(app.page.evaluate('() => window.__mapFetches') - n404 == 10, 'al pulsar sigue con lo que faltaba, sin repetir lo guardado')
+    check(saved_tiles(app) == info['n'], 'y queda entero otra vez')
+    # Guardado hace más de 90 días: conviene actualizarlo; al pulsar se vuelve a bajar y se cambia por el nuevo
+    app.page.evaluate("""async () => { const s = window.__app.store; const i = await s.kvGet('mapaGuardado');
+      const viejo = new Date(Date.now() - 100 * 86400000).toISOString();
+      await s.kvSet('mapaGuardado', { ...i, guardado: viejo, fecha: viejo }); }""")
+    reopen(app, '#/mas')
+    app.page.wait_for_selector('text=(conviene actualizarlo)', timeout=5000)
+    check(map_row(app) == 'Actualizar el mapa sin internet', 'con más de 90 días: «(conviene actualizarlo)» y «Actualizar el mapa sin internet»')
+    app.shot('59d-mapa-viejo')
+    desde = app.page.evaluate('() => new Date().toISOString()')
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_selector('text=Mapa sin internet: guardado el ' + hoy_es(), timeout=90000)
+    check('conviene' not in app.page.inner_text('#panel') and map_row(app) == 'Guardar el mapa sin internet', 'actualizado: guardado hoy')
+    fresh = app.page.evaluate("""async (desde) => { const c = await caches.open('mapa-guardado-v1'); const k = await c.keys();
+      let nuevos = 0; for (const r of k) { const res = await c.match(r); if ((res.headers.get('X-Guardado') || '') >= desde) nuevos++; }
+      return { n: k.length, nuevos }; }""", desde)
+    check(fresh['n'] == info['n'] and fresh['nuevos'] == fresh['n'], f"vuelve a bajar todos los trozos y cambia los viejos por los nuevos ({fresh})")
+    check(app.page.evaluate('() => window.__mapFetches') - app.page.evaluate('() => window.__map404') == info['n'], 'una sola descarga con todo')
     
     p2 = app.ctx.new_page()
     p2.goto(BASE + '#/clientes')
-    p2.wait_for_selector('#tabs .tab', state='attached')
+    p2.wait_for_selector(READY, state='attached')
     p2.wait_for_timeout(500)
     p2.evaluate("() => window.__app.store.addClient({nombre: 'Desde la otra ventana', poblacion: 'Getafe'}, {lat: 40.3, lng: -3.73})")
     app.page.evaluate("() => window.__app.store.addClient({nombre: 'Desde esta ventana', poblacion: 'Parla'}, {lat: 40.24, lng: -3.77})")
@@ -1054,6 +1236,9 @@ def scenario_sync(pw):
     qr_text = pc.page.get_attribute('.qr', 'data-text')
     check(qr_text.startswith('MISCLIENTES1:') and 'http' not in qr_text, 'el código QR es solo texto (no un enlace que quede en el historial)')
     check(GH['token'] not in qr_text, 'el código no lleva la llave a la vista')
+    pasos = pc.page.inner_text('.qr-steps')
+    check('Ajustes (los tres puntos junto al buscador), Sincronizar con el ordenador' in pasos and 'Más' not in pasos and 'rueda' not in pasos,
+          'los pasos para el móvil dicen dónde está: Ajustes (los tres puntos), Sincronizar con el ordenador')
 
     # Plan B: código con enlace para móviles que no pueden escanear desde la app
     pc.click_text('El otro aparato no puede escanearlo')
@@ -1086,6 +1271,9 @@ def scenario_sync(pw):
     movil.page.goto(BASE + '#/sincronizar')
     movil.page.wait_for_timeout(400)
     movil.shot('62a-movil-sin-enlazar')
+    pasos = movil.page.inner_text('.qr-steps')
+    check('Ajustes (los tres puntos junto al buscador), Sincronizar con el móvil' in pasos and 'Más' not in pasos,
+          'en el móvil sin enlazar, los pasos del ordenador dicen Ajustes (los tres puntos), Sincronizar con el móvil')
     movil.page.get_by_role('button', name='Escanear el código').click()
     movil.page.wait_for_timeout(800)
     movil.shot('62b-escanear')
@@ -1168,11 +1356,19 @@ def scenario_sync(pw):
     movil.shot('65-ajustes-error')
     check(movil.page.get_by_text('Revisar').count() >= 1, 'en Ajustes se marca para revisar')
 
-    # Desenlazar
+    # «Desenlazar» no sale en el móvil (lo usa Samuel, en el ordenador)
+    movil.page.goto(BASE + '#/sincronizar')
+    movil.page.wait_for_timeout(400)
+    movil.page.get_by_text('Más opciones').click()
+    movil.page.wait_for_timeout(200)
+    check(movil.page.get_by_text('Desenlazar').count() == 0 and movil.page.get_by_text('Copiar el enlace para otro aparato').count() == 1,
+          'en el móvil no sale «Desenlazar este aparato»')
+    # Desenlazar, en el ordenador
     pc.page.goto(BASE + '#/sincronizar')
     pc.page.wait_for_timeout(300)
     pc.page.get_by_text('Más opciones').click()
     pc.click_text('Desenlazar este aparato')
+    check('No, cancelar' in pc.page.inner_text('#modal-root'), 'desenlazar pregunta antes, con «No, cancelar»')
     pc.page.locator('.modal .btn-danger').click()
     pc.page.wait_for_timeout(400)
     check(pc.page.evaluate("() => window.__app.sync.isLinked()") is False, 'se puede desenlazar (con confirmación)')
@@ -1195,8 +1391,7 @@ def scenario_print(pw):
       const s = window.__app.store;
       const all = Object.values(s.state.clients);
       s.setRouteOrder(names.map((n) => all.find((c) => c.nombre === n).id));
-      s.setSetting('casa', { lat: 40.3290, lng: -3.7650, label: 'Calle Getafe 8, Leganés' });
-      s.setSetting('routeStart', 'casa');
+      s.setSetting('routeStart', 'casa');  // ajuste viejo: se toma como «primer cliente»
       s.setSetting('routeEnd', 'salida');
     }""", names)
     app.page.goto(BASE + '#/ruta')
@@ -1211,8 +1406,8 @@ def scenario_print(pw):
     rows = app.page.locator('#print-sheet tbody tr:not(.p-end)')
     check(rows.count() == 6, 'la hoja tiene las 6 visitas')
     text = app.page.inner_text('#print-sheet') if False else app.page.evaluate("() => document.getElementById('print-sheet').textContent")
-    check('916 90 44 05' in text and 'Calle de Leganés 18' in text and 'Salgo de casa' in text and 'Vuelta a casa' in text,
-          'lleva teléfono, dirección, salida y vuelta')
+    check('916 90 44 05' in text and 'Calle de Leganés 18' in text and 'Salgo de casa' not in text and 'Vuelta a casa' not in text,
+          'lleva teléfono y dirección, y ya no habla de casa')
     app.page.emulate_media(media='print')
     app.page.wait_for_timeout(200)
     check(app.page.locator('#map').is_visible() is False, 'al imprimir solo sale la hoja, no la app')
@@ -1360,6 +1555,8 @@ def scenario_history(pw):
     check('Gestoría Ruiz' in txt and 'nota nueva' in txt and 'Cliente de prueba' in txt and 'cliente nuevo' in txt, 'dice qué cambió en cada versión')
     check('cambió teléfono' in txt, 'dice que cambió el teléfono')
     check('desde el ordenador' in txt, 'dice desde qué aparato')
+    check(pc.page.get_by_text('Volver a como estaba aquí').count() >= 2, 'en el ordenador cada versión de antes tiene «Volver a como estaba aquí»')
+    check('Volver atrás se hace en el ordenador' not in txt, 'en el ordenador no dice que se hace en el ordenador')
     # Volver a la versión de antes de la nota y el cliente nuevo
     pc.page.locator('.hist-item').nth(1).get_by_text('Volver a como estaba aquí').click()
     pc.page.wait_for_selector('.modal', timeout=3000)
@@ -1376,6 +1573,29 @@ def scenario_history(pw):
     check(len(GH['history']) > n_versions, 'la vuelta atrás también queda en el historial')
     pc.page.wait_for_timeout(600)
     pc.shot('91-historial-vuelta')
+    # En el móvil el historial solo se mira: volver atrás cambia los datos de todos los aparatos
+    url = pc.page.evaluate('() => window.__app.sync.pairingUrl()')
+    movil = App(pw)
+    movil.open('#/mapa')
+    movil.page.goto(url)
+    movil.page.get_by_role('button', name='Sí, enlazar').click()
+    movil.page.wait_for_selector('h2:has-text("Listo")', timeout=8000)
+    wait_sync(movil)
+    movil.page.goto(BASE + '#/mas')
+    movil.page.wait_for_timeout(400)
+    item = movil.page.locator('#panel .menu-item', has_text='Historial de cambios')
+    sub = item.locator('.s').inner_text()
+    check(sub == 'Cada cambio queda guardado: mira qué cambió.' and 'vuelve atrás' not in sub, 'en el móvil, Ajustes no invita a volver atrás: ' + sub)
+    item.click()
+    movil.page.wait_for_selector('.hist-item', timeout=8000)
+    movil.page.wait_for_timeout(1200)
+    mtxt = movil.page.inner_text('#panel')
+    check(movil.page.locator('.hist-item').count() >= 3 and 'Así está ahora' in mtxt, 'el móvil ve las versiones')
+    check(movil.page.get_by_text('Volver a como estaba aquí').count() == 0, 'el móvil no tiene «Volver a como estaba aquí»')
+    check('Volver atrás se hace en el ordenador.' in mtxt and 'volver a cualquier versión' not in mtxt, 'y dice «Volver atrás se hace en el ordenador.»')
+    movil.shot('92-historial-movil')
+    check(not movil.errors, 'sin errores en consola: ' + '; '.join(movil.errors))
+    movil.close()
     pc.close()
 
 
@@ -1397,16 +1617,7 @@ EXCEL_TERR = [
 
 def scenario_table(pw):
     print('Escenario: la tabla del ordenador como su Excel')
-    # En el móvil no hay tabla
-    m = App(pw)
-    m.open('#/tabla')
-    check(m.page.locator('table.grid-table').count() == 0 and 'ordenador' in m.page.inner_text('#panel'), 'en el móvil no hay tabla')
-    m.close()
-    # En el ordenador con la ventana estrecha: que la haga más ancha
-    n = App(pw, width=820, height=700, mobile=False)
-    n.open('#/tabla')
-    check(n.page.locator('table.grid-table').count() == 0 and 'Haz la ventana más ancha' in n.page.inner_text('#panel'), 'ventana estrecha en el ordenador: pide hacerla más ancha')
-    n.close()
+    # (la del móvil, de solo mirar, está en el escenario «tabla-movil»)
 
     x = os.path.join(OUT, 'territorio_tabla.xlsx')
     make_excel(x, EXCEL_TERR)
@@ -1449,13 +1660,16 @@ def scenario_table(pw):
     page.wait_for_selector('table.grid-table tbody tr')
     page.wait_for_timeout(400)
     titles = page.eval_on_selector_all('table.grid-table thead th[data-col]', 'els => els.map((e) => e.dataset.title)')
-    check(titles == ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', NOTA_TIT],
-          'sus columnas con sus títulos y en su orden: ' + repr(titles))
+    check(titles == ['', 'Account Name', 'Primary Address Line 1', 'Primary City', 'CP', 'Phone Number', 'Reference Field 1', 'TELÉFONO', 'Observaciones'],
+          'sus columnas con sus títulos y en su orden, y la de notas (su título era una frase) como «Observaciones»: ' + repr(titles))
     first = page.locator('table.grid-table thead th[data-col]').first
-    check(first.locator('.th-title').inner_text().strip() == '' and first.locator('.th-filter').get_attribute('aria-label') == 'Filtrar «A»', 'la columna sin título sale sin título, como en su Excel (en los menús, «A»)')
+    check(first.locator('.th-title').inner_text().strip() == '#' and first.locator('.th-filter').get_attribute('aria-label') == 'Filtrar «#»', 'la columna sin título se llama «#» en la cabecera y en los menús')
     check(rows() == 6, 'una fila por cliente')
+    head = page.inner_text('#panel .view-header')
+    check(page.inner_text('#panel .view-header h1') == 'Tabla' and all(w in head for w in ('Añadir cliente', 'Descargar Excel', 'Cargar Excel'))
+          and 'Cargar un Excel' not in head, 'arriba: «Tabla», «Añadir cliente», «Descargar Excel» y «Cargar Excel»')
     check(names() == ['Bar Luis', 'Ferretería Ana', 'Taller Paco', 'Papelería Sol', 'Óptica Ávila', 'Zapatería Ñandú'], 'en el orden de su Excel')
-    check(cell('Bar Luis', NOTA_TIT).inner_text().endswith('está. Quiere el catálogo'), 'la nota del móvil sale en su columna de notas, sin fecha')
+    check(cell('Bar Luis', 'Observaciones').inner_text().endswith('está. Quiere el catálogo'), 'la nota del móvil sale en su columna de notas, sin fecha')
     look = page.evaluate('''() => {
       const lum = (c) => { const m = c.match(/\\d+(\\.\\d+)?/g).map(Number); return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]; };
       const th = document.querySelector('table.grid-table thead th[data-col]');
@@ -1468,12 +1682,31 @@ def scenario_table(pw):
     check(look['v'] >= 1 and look['h'] >= 1 and look['sticky'] == 'sticky', 'líneas verticales y horizontales y títulos fijos arriba')
     app.shot('70-tabla')
 
+    # «Editar contacto» y «Añadir»: sin Persona de contacto, Correo ni Código si su Excel no los tiene
+    # y el cliente no tiene nada escrito en ellos; con un correo ya escrito, el correo sí sale
+    def campos():
+        return [page.locator('#f-' + k).count() for k in ('contacto', 'email', 'codigo')]
+    page.goto(BASE + f'#/cliente/{ids["Bar Luis"]}/editar')
+    page.wait_for_selector('#f-nombre')
+    check(campos() == [0, 0, 0] and page.locator('#f-telefono').count() == 1 and page.locator('#f-observaciones').count() == 1, 'Editar contacto sin Persona de contacto, Correo ni Código (su Excel no los tiene)')
+    page.goto(BASE + '#/nuevo')
+    page.wait_for_selector('#f-nombre')
+    check(campos() == [0, 0, 0], 'Añadir tampoco los enseña')
+    page.evaluate("(id) => window.__app.store.updateClient(id, { email: 'luis@example.com' })", ids['Bar Luis'])
+    page.goto(BASE + f'#/cliente/{ids["Bar Luis"]}/editar')
+    page.wait_for_selector('#f-nombre')
+    check(campos() == [0, 1, 0] and page.input_value('#f-email') == 'luis@example.com', 'con un correo ya escrito, el correo sí sale (no se esconde nada)')
+    page.evaluate("(id) => window.__app.store.updateClient(id, { email: '' })", ids['Bar Luis'])
+    page.goto(BASE + '#/tabla')
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(300)
+
     # Escribir en la celda de notas (la nota del móvil sigue siendo nota) y en otra columna
-    edit('Bar Luis', NOTA_TIT, 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo')
+    edit('Bar Luis', 'Observaciones', 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo')
     c = client('Bar Luis')
     check(c['observaciones'] == 'Abre tarde, llamar antes de ir. Cierra en agosto', 'la celda de notas guarda su texto: ' + c['observaciones'])
     check([n['texto'] for n in c['notas'] if not n.get('borrada')] == ['Quiere el catálogo'], 'y la nota del móvil no se duplica ni se pierde')
-    check(cell('Bar Luis', NOTA_TIT).inner_text() == 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo', 'la celda enseña lo escrito')
+    check(cell('Bar Luis', 'Observaciones').inner_text() == 'Abre tarde, llamar antes de ir. Cierra en agosto. Quiere el catálogo', 'la celda enseña lo escrito')
     edit('Bar Luis', 'Reference Field 1', 'Ruta 3', key='Tab')
     check(client('Bar Luis')['extra'].get('Reference Field 1') == 'Ruta 3', 'escribe en una columna propia')
     ed_col = page.evaluate("() => { const e = document.querySelector('.cell-editor'); return e && e.closest('td').dataset.col; }")
@@ -1613,7 +1846,7 @@ def scenario_table(pw):
     check(cols['Zona'] not in (client('Bar Luis').get('extra') or {}), 'y lo escrito en ella')
 
     # Añadir cliente: fila nueva arriba con el nombre para escribir
-    page.locator('button', has_text='Añadir cliente').click()
+    page.locator('#panel .view-header button', has_text='Añadir cliente').click()
     page.wait_for_timeout(300)
     ed = page.locator('.cell-editor')
     check(ed.count() == 1 and ed.input_value() == 'Cliente nuevo', 'fila nueva con el nombre para escribir')
@@ -1658,6 +1891,7 @@ def scenario_table(pw):
     modal = page.inner_text('#modal-root')
     check('¿Borrar 2 clientes?' in modal, 'pregunta antes de borrar')
     check('Bar Luis' in modal and 'no se ve por el filtro: Taller Paco' in modal, 'el aviso nombra también el que no se ve: ' + modal.replace('\n', ' | '))
+    check('Irán a la papelera. Los tienes en Ajustes, Papelera.' in modal and 'No, cancelar' in modal, 'y dice dónde recuperarlos, como al borrar uno')
     page.locator('.modal .btn-danger').click()
     page.wait_for_timeout(400)
     check(client('Bar Luis').get('borrado') and client('Taller Paco').get('borrado'), 'los 2 van a la papelera')
@@ -1716,8 +1950,304 @@ def scenario_table(pw):
       - document.querySelector('.tbl-scroll').getBoundingClientRect().top""")
     check(abs(top) <= 1, 'la fila de títulos se queda arriba al bajar')
     app.shot('78-tabla-abajo')
+    # Una instalación de antes: la columna de notas aún se llama como la frase. Al arrancar pasa a
+    # «Observaciones» con su id de siempre, una sola vez (si luego él le pone la frase, se queda)
+    def old_install():
+        page.evaluate("""async () => { const s = window.__app.store;
+          s.setSheet({ ...s.state.hoja, cols: s.state.hoja.cols.map((c) => c.key === 'observaciones' ? { ...c, title: c.id } : c) });
+          await s.flush(); }""")
+    def notes_col():
+        return next(c for c in app.state()['hoja']['cols'] if c['key'] == 'observaciones')
+    old_install()
+    page.evaluate("() => window.__app.store.kvSet('migracion-observaciones', null)")
+    mod0 = app.state()['hoja']['mod']
+    reopen(app, '#/tabla')
+    page.wait_for_timeout(600)
+    n = notes_col()
+    check(n['title'] == 'Observaciones' and n['id'] == NOTA_TIT and app.state()['hoja']['mod'] > mod0,
+          'instalación de antes: al arrancar la columna de notas pasa a «Observaciones», con su id de siempre y guardada para el otro aparato')
+    check(page.locator(f'table.grid-table thead th[data-col="{cols["Observaciones"]}"]').get_attribute('data-title') == 'Observaciones', 'y la tabla la enseña así')
+    old_install()
+    reopen(app, '#/tabla')
+    page.wait_for_timeout(600)
+    check(notes_col()['title'] == NOTA_TIT, 'el arreglo se hace una sola vez')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
+
+
+def pc_data(pw, rows, name):
+    """Un ordenador sube ese Excel (inventado) y devuelve sus clientes y su hoja, ya en el mapa,
+    para dárselos al móvil como si llegaran por la sincronización."""
+    x = os.path.join(OUT, name + '.xlsx')
+    make_excel(x, rows)
+    pc = App(pw, width=1366, height=820, mobile=False)
+    pc.open()
+    do_import(pc, x)
+    wait_geocoding(pc)
+    data = pc.page.evaluate('() => JSON.parse(JSON.stringify({ clients: window.__app.state.clients, hoja: window.__app.state.hoja }))')
+    pc.close()
+    return data
+
+
+def scenario_table_phone(pw):
+    print('Escenario: en el móvil, «Por revisar» y «Sin ubicar» siempre y la tabla, solo para mirar')
+    data = pc_data(pw, EXCEL_TERR, 'territorio_movil')
+    ids = {c['nombre']: c['id'] for c in data['clients'].values()}
+    cols = {c['title']: c['id'] for c in data['hoja']['cols']}
+    # Un dato que el Excel trae distinto y se dejó para más tarde
+    data['clients'][ids['Bar Luis']]['revisar'] = {'fecha': '2026-12-10T10:00:00.000Z', 'cambios': [{'field': 'telefono', 'label': 'TELÉFONO', 'despues': '699999999'}], 'coords': None}
+
+    app = App(pw)
+    page = app.page
+    app.open('#/clientes')
+    no_greeting(app)
+    rev = page.locator('.list-tools .chip.review')
+    bad = page.locator('.list-tools .chip.alert')
+    check(rev.is_visible() and rev.inner_text().strip() == 'Por revisar (0)' and 'zero' in rev.get_attribute('class'),
+          'en el móvil sale «Por revisar (0)», tranquilo')
+    check(bad.is_visible() and bad.inner_text().strip() == 'Sin ubicar (0)' and 'zero' in bad.get_attribute('class'), 'y «Sin ubicar (0)», también tranquilo')
+    tabla = page.locator('.list-tools .list-meta .table-chip')
+    check(tabla.is_visible() and tabla.inner_text().strip() == 'Tabla', '«Tabla» también en el móvil, en la línea de cuántos hay')
+    page.evaluate('(d) => window.__app.store.replaceClients(d.clients, d.hoja)', data)
+    page.wait_for_timeout(500)
+    check(rev.inner_text().strip() == 'Por revisar (1)' and 'zero' not in rev.get_attribute('class'), 'con uno pendiente: «Por revisar (1)»')
+    meta = rect(app, '.list-tools .list-meta')
+    t = rect(app, '.list-tools .list-meta .table-chip')
+    check(t['r'] <= meta['r'] + 1 and t['l'] > meta['l'] + 60 and t['b'] - t['t'] >= 36, '«Tabla» a la derecha de «6 clientes», fácil de tocar: %s' % t)
+    app.shot('120-movil-clientes-botones')
+    before = json.dumps(app.state()['clients'], sort_keys=True)
+
+    # ----- Por revisar: se mira, se decide en el ordenador -----
+    rev.click()
+    page.wait_for_timeout(500)
+    check(page.url.endswith('#/revisar'), '«Por revisar» abre su pantalla en el móvil')
+    card = page.locator('.conflict-card')
+    check(card.count() == 1 and 'Bar Luis' in card.inner_text(), 'la tarjeta del dato pendiente')
+    check(card.locator('.val.nuevo .v').inner_text() == '699999999' and card.locator('.val.antiguo .v').inner_text() == '600000002', 'con «Nuevo» y «Antiguo», como en el ordenador')
+    note = page.locator('#panel .decide-pc')
+    check(note.inner_text().strip() == 'Esto se decide en el ordenador.', 'la línea «Esto se decide en el ordenador.»')
+    check(rect(app, '#panel .decide-pc')['b'] <= rect(app, '.conflict-card')['t'], 'arriba, antes de las tarjetas')
+    buttons = page.eval_on_selector_all('#panel .view-body button', 'els => els.map((e) => e.innerText.trim())')
+    check(not [b for b in buttons if any(w in b for w in ('Con el nuevo', 'Con el antiguo', 'Decidir', 'Deshacer'))] and card.locator('.choices').count() == 0,
+          'sin botones para decidir ni deshacer: %r' % buttons)
+    check('¿Con cuál me quedo?' not in page.inner_text('#panel'), 'y sin preguntar «¿Con cuál me quedo?»')
+    app.shot('121-movil-por-revisar')
+    page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    page.wait_for_timeout(500)
+
+    # ----- La tabla, solo para mirar -----
+    tabla.click()
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(500)
+    check(page.url.endswith('#/tabla') and page.locator('table.grid-table tbody tr').count() == 6, '«Tabla» abre la tabla en el móvil, con los 6')
+    head = page.inner_text('#panel .view-header')
+    check(page.locator('#panel .view-header .btn:not([aria-label="Volver"])').count() == 0
+          and not any(w in head for w in ('Añadir cliente', 'Descargar Excel', 'Cargar')), 'arriba, sin «Añadir cliente», «Descargar Excel» ni «Cargar un Excel»')
+    check(page.locator('.th-more').count() == 0 and page.locator('.th-filter').count() == 9, 'en los títulos, el embudo del filtro y sin el menú de columna')
+    add = page.locator('.tbl-add .fab-add')
+    check(add.is_visible() and page.locator('.fab-add:visible').count() == 1, 'para añadir, el botón «Añadir» de siempre, abajo a la derecha')
+    check(page.locator('#tabs').is_visible() and page.locator('#tabs .tab[aria-current="page"]').inner_text().strip() == 'Clientes', 'con la barra de abajo en «Clientes»')
+    bar = rect(app, '.tbl-bar')
+    a = rect(app, '.tbl-add .fab-add')
+    tabs = rect(app, '#tabs')
+    check(a['b'] <= bar['t'] and bar['b'] <= tabs['t'] + 1 and bar['l'] >= 0 and bar['r'] <= 412, '«Añadir» queda encima de la barra de abajo de la tabla: %s %s' % (a, bar))
+    zb = page.eval_on_selector_all('.tbl-bar .zoom-btn', 'els => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height, r.right]; })')
+    check(all(w >= 40 and hh >= 40 and r <= 412 for w, hh, r in zb), 'el zoom con − y + que se tocan bien con el dedo y caben: %s' % zb)
+    app.shot('122-movil-tabla')
+
+    # Escribir: no se abre ninguna celda y nada cambia (ni tecleando ni pegando)
+    cell = page.locator(f'table.grid-table tr[data-id="{ids["Ferretería Ana"]}"] td[data-col="{cols["Reference Field 1"]}"]')
+    cell.click()
+    page.wait_for_timeout(300)
+    check(page.locator('.cell-editor').count() == 0, 'tocar una celda no la abre para escribir')
+    check('Editar contacto' in toast_text(app), 'y dice cómo se cambia un dato: ' + toast_text(app))
+    page.keyboard.type('Ruta 9')
+    page.keyboard.press('Enter')
+    page.keyboard.press('Tab')
+    page.keyboard.type('xyz')
+    page.evaluate("""() => { const dt = new DataTransfer(); dt.setData('text/plain', 'pegado');
+      document.querySelector('table.grid-table tbody td[data-col]').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true })); }""")
+    page.wait_for_timeout(400)
+    check(page.locator('.cell-editor').count() == 0 and json.dumps(app.state()['clients'], sort_keys=True) == before, 'tecleando o pegando no cambia nada')
+
+    # Buscar, ordenar y filtrar
+    page.fill('.tbl-tools input[type="search"]', 'getafe')
+    page.wait_for_timeout(500)
+    check(page.locator('table.grid-table tbody tr').count() == 3, 'buscar: 3 de Getafe')
+    page.fill('.tbl-tools input[type="search"]', '')
+    page.wait_for_timeout(500)
+    th = lambda title: page.locator(f'table.grid-table thead th[data-col="{cols[title]}"]')
+    th('Account Name').locator('.th-title').click()
+    page.wait_for_timeout(300)
+    names = page.eval_on_selector_all('table.grid-table tbody tr', '(trs, id) => trs.map((tr) => tr.querySelector(`td[data-col="${id}"]`).innerText)', cols['Account Name'])
+    check(names == ['Bar Luis', 'Ferretería Ana', 'Óptica Ávila', 'Papelería Sol', 'Taller Paco', 'Zapatería Ñandú'], 'ordenar de la A a la Z')
+    th('Account Name').locator('.th-title').click()
+    th('Account Name').locator('.th-title').click()
+    page.wait_for_timeout(300)
+    th('Primary City').locator('.th-filter').click()
+    pop = page.locator('.tbl-pop')
+    pop.wait_for()
+    page.wait_for_timeout(200)
+    check(pop.locator('.pop-item').count() == 0, 'el filtro solo filtra')
+    check(page.evaluate('() => document.activeElement.tagName') != 'INPUT', 'sin poner el cursor en ninguna casilla (no sale el teclado)')
+    pr = rect(app, '.tbl-pop')
+    check(pr['l'] >= 0 and pr['r'] <= 412, 'y cabe en la pantalla: %s' % pr)
+    pop.locator('label.opt.all input').uncheck()
+    pop.locator('label.opt:not(.all)', has_text='Leganés').locator('input').check()
+    pop.get_by_role('button', name='Aceptar').click()
+    page.wait_for_timeout(400)
+    check(page.locator('table.grid-table tbody tr').count() == 1 and '1 de 6 clientes' in page.inner_text('.tbl-bar'), 'filtrar por población')
+    app.shot('123-movil-tabla-filtro')
+    th('Primary City').locator('.th-filter').click()
+    pop.wait_for()
+    pop.locator('label.opt.all input').check()
+    pop.get_by_role('button', name='Aceptar').click()
+    page.wait_for_timeout(400)
+
+    # A los lados: el nombre se queda fijo y deja ver las demás columnas
+    page.evaluate("() => { document.querySelector('.tbl-scroll').scrollLeft = 0; }")
+    page.wait_for_timeout(200)
+    name_td = page.locator(f'table.grid-table tr[data-id="{ids["Bar Luis"]}"] td.name')
+    open_td = page.locator(f'table.grid-table tr[data-id="{ids["Bar Luis"]}"] td.open')
+    # En el móvil la barra de desplazamiento de verdad no se ve: la de abajo es una propia, que se arrastra
+    check('own-hbar' in page.get_attribute('.tbl-bar', 'class') and page.locator('.tbl-bar .hbar-thumb').is_visible(),
+          'abajo se ve la barra para ir a los lados (la propia, para el dedo)')
+    tr = rect(app, '.tbl-bar .hbar-track')
+    th0 = rect(app, '.tbl-bar .hbar-thumb')
+    check(tr['b'] - tr['t'] >= 36 and th0['l'] <= tr['l'] + 1 and th0['r'] - th0['l'] >= 40, 'alta para el dedo, con la barrita al principio: %s %s' % (tr, th0))
+    y = (tr['t'] + tr['b']) / 2
+    page.mouse.move(th0['l'] + 10, y)
+    page.mouse.down()
+    page.mouse.move(th0['l'] + 90, y, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    sl = page.evaluate("() => document.querySelector('.tbl-scroll').scrollLeft")
+    n1 = name_td.bounding_box()
+    o1 = open_td.bounding_box()
+    th1 = rect(app, '.tbl-bar .hbar-thumb')
+    check(sl > 100 and abs(n1['x'] - (o1['x'] + o1['width'])) < 2 and th1['l'] > th0['l'] + 60,
+          'arrastrándola, la tabla va a los lados (%d) y el nombre se queda fijo junto a la ficha' % sl)
+    check(n1['x'] + n1['width'] <= 412 * 0.6, 'lo fijo a la izquierda (casilla, ficha y nombre) deja sitio: hasta %d px' % (n1['x'] + n1['width']))
+    app.shot('124-movil-tabla-a-un-lado')
+    page.evaluate("() => { document.querySelector('.tbl-scroll').scrollLeft = 0; }")
+    page.wait_for_timeout(200)
+    check(rect(app, '.tbl-bar .hbar-thumb')['l'] <= tr['l'] + 1, 'y la barrita sigue a la tabla')
+    page.mouse.click(tr['r'] - 5, y)
+    page.wait_for_timeout(300)
+    at_end = page.evaluate("() => { const s = document.querySelector('.tbl-scroll'); return s.scrollWidth - s.clientWidth - s.scrollLeft; }")
+    check(at_end < 2 and abs(name_td.bounding_box()['x'] - n1['x']) < 2, 'tocando al final de la barra, va al final (%d), con el nombre en su sitio' % at_end)
+    page.evaluate("() => { document.querySelector('.tbl-scroll').scrollLeft = 0; }")
+    page.wait_for_timeout(200)
+    page.locator('.tbl-bar button[aria-label="Acercar"]').tap()
+    page.wait_for_timeout(300)
+    check('110 %' in page.inner_text('.tbl-bar'), 'el zoom con el dedo')
+    page.locator('.tbl-bar button[aria-label="Alejar"]').tap()
+    page.wait_for_timeout(300)
+
+    # El nombre abre la ficha
+    name_td.click()
+    page.wait_for_timeout(600)
+    check(page.url.endswith('#/cliente/' + ids['Bar Luis']), 'tocar el nombre abre su ficha')
+    page.go_back()
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(400)
+
+    # La última fila no queda debajo de «Añadir»
+    page.evaluate('() => { const s = document.querySelector(".tbl-scroll"); s.scrollTop = s.scrollHeight; }')
+    page.wait_for_timeout(300)
+    last = page.locator('table.grid-table tbody tr').last.bounding_box()
+    a = rect(app, '.tbl-add .fab-add')
+    check(last['y'] + last['height'] <= a['t'], 'la última fila sube por encima de «Añadir»')
+    page.evaluate('() => { document.querySelector(".tbl-scroll").scrollTop = 0; }')
+    page.wait_for_timeout(200)
+
+    # Elegir filas (tocando en su casilla) y verlas en el mapa
+    for n in ('Bar Luis', 'Taller Paco'):
+        box = page.locator(f'tr[data-id="{ids[n]}"] td.sel').bounding_box()
+        page.mouse.click(box['x'] + box['width'] / 2, box['y'] + 3)
+        page.wait_for_timeout(150)
+    tools = page.locator('.tbl-tools')
+    check('2 seleccionados' in tools.inner_text(), 'tocando la casilla se eligen 2 filas')
+    check(tools.locator('button', has_text='Ver en el mapa').count() == 1 and tools.locator('button', has_text='Borrar').count() == 0,
+          '«Ver en el mapa» sí, «Borrar» no')
+    app.shot('125-movil-tabla-seleccion')
+    tools.locator('button', has_text='Ver en el mapa').click()
+    page.wait_for_timeout(1200)
+    check('#/mapa?tabla=1' in page.url and 'Viendo 2 clientes de la tabla' in page.inner_text('.map-tabla-bar'), 'el mapa con los 2 elegidos y la barra arriba')
+    pins = page.locator('#map .leaflet-marker-icon.pin-face').count()
+    check(pins == 2, 'solo esos 2: %d pines' % pins)
+    back = page.locator('.map-tabla-bar button', has_text='Volver a la tabla')
+    br = rect(app, '.map-tabla-bar')
+    check(back.is_visible() and br['l'] >= 0 and br['r'] <= 412, 'con «Volver a la tabla» bien a la vista: %s' % br)
+    check(page.locator('.map-ui .fab-add').is_visible(), 'y «Añadir» abajo, como en el mapa de siempre')
+    check(page.locator('#tabs .tab[aria-current="page"]').inner_text().strip() == 'Clientes', 'abajo sigue encendido «Clientes» (se vuelve a la tabla)')
+    app.shot('126-movil-mapa-seleccion')
+    back.click()
+    page.wait_for_selector('table.grid-table tbody tr')
+    page.wait_for_timeout(400)
+    marked = page.eval_on_selector_all('tbody td.sel input:checked', 'els => els.map((e) => e.closest("tr").dataset.id)')
+    check(page.url.endswith('#/tabla') and sorted(marked) == sorted([ids['Bar Luis'], ids['Taller Paco']]), 'vuelve a la tabla con la selección')
+    check(json.dumps(app.state()['clients'], sort_keys=True) == before, 'después de todo, ningún dato ha cambiado')
+
+    # Al ensanchar la ventana, la tabla del ordenador (se escribe); al estrecharla, otra vez de mirar
+    page.set_viewport_size({'width': 1366, 'height': 820})
+    page.wait_for_timeout(700)
+    check(page.locator('.th-more').count() > 0 and page.locator('#panel .view-header .btn', has_text='Descargar Excel').count() == 1
+          and page.locator('.tbl-add').count() == 0, 'ancha: la tabla del ordenador')
+    page.set_viewport_size({'width': 412, 'height': 880})
+    page.wait_for_timeout(700)
+    check(page.locator('.th-more').count() == 0 and page.locator('.tbl-add .fab-add').is_visible(), 'estrecha otra vez: solo para mirar')
+
+    # Móvil pequeño con la letra muy grande: todo cabe a lo ancho
+    sobra = '''(sel) => [...document.querySelectorAll(sel)].filter((e) => e.getBoundingClientRect().right > innerWidth + 0.5)
+      .map((e) => (e.className && e.className.baseVal === undefined ? e.className : e.tagName) || e.tagName)'''
+    page.set_viewport_size({'width': 360, 'height': 740})
+    page.evaluate('() => window.__app.store.setSetting("font", "muy-grande")')
+    page.wait_for_timeout(600)
+    over = page.evaluate(sobra, '.tbl-bar *, .tbl-tools *, #panel .view-header *')
+    check(not over and page.locator('.tbl-bar .zoom-btn').last.is_visible(), 'a 360 px con la letra muy grande, la barra de abajo y lo de arriba caben: %r' % over)
+    app.shot('128-movil-tabla-360-muy-grande')
+    page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    page.wait_for_timeout(600)
+    over = page.evaluate(sobra, '.list-tools *')
+    check(not over and page.locator('.list-tools .table-chip').is_visible(), 'y en Clientes, el buscador con sus tres puntos, los botones y «Tabla» también: %r' % over)
+    app.shot('129-movil-clientes-360-muy-grande')
+    page.evaluate('() => window.__app.store.setSetting("font", "normal")')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # Ordenador con la ventana estrecha: también de mirar, y dice que la haga más ancha para escribir
+    n = App(pw, width=820, height=760, mobile=False)
+    n.open('#/clientes')
+    n.page.evaluate('(d) => window.__app.store.replaceClients(d.clients, d.hoja)', data)
+    n.page.goto(BASE + '#/tabla')
+    n.page.wait_for_selector('table.grid-table tbody tr')
+    n.page.wait_for_timeout(400)
+    n.page.locator(f'table.grid-table tr[data-id="{ids["Ferretería Ana"]}"] td[data-col="{cols["Reference Field 1"]}"]').click()
+    n.page.wait_for_timeout(300)
+    check(n.page.locator('.cell-editor').count() == 0 and 'haz la ventana más ancha' in toast_text(n), 'ventana estrecha: no se escribe y dice que la haga más ancha')
+    check(not n.errors, 'sin errores en consola: ' + '; '.join(n.errors))
+    n.close()
+
+    # Ordenador: los dos botones siempre, también con 0
+    pc = App(pw, width=1366, height=820, mobile=False)
+    pc.open('#/clientes')
+    no_greeting(pc)
+    r0 = pc.page.locator('.list-tools .chip.review')
+    b0 = pc.page.locator('.list-tools .chip.alert')
+    check(r0.inner_text().strip() == 'Por revisar (0)' and b0.inner_text().strip() == 'Sin ubicar (0)' and 'zero' in r0.get_attribute('class'),
+          'en el ordenador también, con 0')
+    check(pc.page.locator('.list-tools .list-meta .table-chip').is_visible() and pc.page.locator('#panel .view-header').count() == 0,
+          '«Tabla» en el mismo sitio que en el móvil, sin barra arriba')
+    pc.page.evaluate('(d) => window.__app.store.replaceClients(d.clients, d.hoja)', data)
+    pc.page.wait_for_timeout(400)
+    r0.click()
+    pc.page.wait_for_timeout(500)
+    check(pc.page.locator('.conflict-card .choices button').count() == 3 and pc.page.locator('#panel .decide-pc').count() == 0,
+          'en el ordenador «Por revisar» sigue con sus tres botones')
+    pc.shot('127-pc-clientes-botones')
+    check(not pc.errors, 'sin errores en consola: ' + '; '.join(pc.errors))
+    pc.close()
 
 
 def scenario_map_filter(pw):
@@ -1750,7 +2280,7 @@ def scenario_map_filter(pw):
     check('#2ba376' in f and '#ee6a1c' in f and '#e2546a' in f, 'se ven el verde, el naranja y el coral: %s' % f)
     check(app.page.locator('.pin-face svg text', has_text='!').count() == 1, 'el pin por revisar lleva un «!»')
     app.shot('80-mapa-colores')
-    btn = app.page.locator('button.map-eye')
+    btn = app.page.locator('.map-ui button.map-eye')
     check(btn.count() == 1 and btn.get_attribute('aria-label') == 'Ocultar visitados', 'el botón del ojo dice «Ocultar visitados»')
     check(btn.inner_text().strip() == '', 'el botón no lleva texto')
     btn.click()
@@ -1762,16 +2292,16 @@ def scenario_map_filter(pw):
     app.shot('81-mapa-sin-visitados')
     app.page.wait_for_timeout(500)
     app.page.reload()
-    app.page.wait_for_selector('#tabs .tab', state='attached')
+    app.page.wait_for_selector(READY, state='attached')
     app.page.evaluate("() => { const s = document.getElementById('splash'); if (s) s.remove(); }")
     app.page.wait_for_timeout(1500)
-    check(app.page.locator('button.map-eye').get_attribute('aria-label') == 'Mostrar visitados', 'tras recargar sigue oculto')
+    check(app.page.locator('.map-ui button.map-eye').get_attribute('aria-label') == 'Mostrar visitados', 'tras recargar sigue oculto')
     check('#2ba376' not in fills(), 'tras recargar no sale el verde')
-    app.page.locator('button.map-eye').click()
+    app.page.locator('.map-ui button.map-eye').click()
     app.page.evaluate("async (pts) => { (await import('./js/map.js')).fitPoints(pts, 120); }", pts)
     app.page.wait_for_timeout(1500)
     check('#2ba376' in fills(), 'al pulsar otra vez vuelve el verde')
-    check(app.page.locator('button.map-eye').get_attribute('aria-label') == 'Ocultar visitados', 'y vuelve a decir «Ocultar visitados»')
+    check(app.page.locator('.map-ui button.map-eye').get_attribute('aria-label') == 'Ocultar visitados', 'y vuelve a decir «Ocultar visitados»')
     app.shot('82-mapa-con-visitados')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
@@ -1783,11 +2313,15 @@ def scenario_map_filter(pw):
     app.page.wait_for_timeout(500)
     boxes = app.page.evaluate("""() => {
       const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; };
-      return { eye: r(document.querySelector('.map-eye')), chips: [...document.querySelectorAll('.map-chip')].map(r) };
+      return { eye: r(document.querySelector('.map-ui .map-eye')), chips: [...document.querySelectorAll('.map-ui .map-chip')].map(r),
+               bar: r(document.querySelector('.map-search .search')) };
     }""")
     ey = boxes['eye']
     solape = [c for c in boxes['chips'] if not (c[2] <= ey[0] or c[0] >= ey[2] or c[3] <= ey[1] or c[1] >= ey[3])]
     check(not solape, 'a 360 px el ojo no tapa los chips: %s %s' % (ey, boxes['chips']))
+    bar = boxes['bar']
+    check(abs(ey[1] - bar[1]) < 1.5 and abs(ey[3] - bar[3]) < 1.5 and bar[2] <= ey[0], 'el ojo va a la derecha del buscador, igual de alto: %s %s' % (ey, bar))
+    check(all(c[1] >= bar[3] + 2 for c in boxes['chips']), 'los chips van debajo del buscador: %s' % boxes['chips'])
     app.shot('83-mapa-360')
     app.close()
 
@@ -2007,14 +2541,14 @@ def scenario_list_letters(pw):
     app.page.wait_for_selector('.letter-head')
     app.page.wait_for_timeout(600)
     no_greeting(app)
-    check(app.page.locator('#panel .view-header h1').count() == 0, 'en el ordenador no se repite el título «Clientes»')
-    check(app.page.locator('#panel .view-header .btn', has_text='Nuevo').count() == 1, 'siguen los botones Tabla y Nuevo')
-    mas = app.page.locator('#tabs .tab[data-tab="mas"]')
-    check(mas.inner_text().strip() == '' and mas.get_attribute('aria-label') == 'Más', '«Más» va solo con los tres puntos y aria-label «Más»')
+    check(app.page.locator('#panel .view-header').count() == 0, 'en el ordenador no se repite el título «Clientes» (ni hay barra arriba)')
+    check(app.page.locator('.list-tools .list-meta .table-chip', has_text='Tabla').count() == 1 and app.page.locator('#panel .btn', has_text='Nuevo').count() == 0,
+          'sigue «Tabla» (en la línea de cuántos hay) y ya no está «Nuevo» (ahora es «Añadir», sobre el mapa)')
+    mas = app.page.locator('.list-tools .search button[aria-label="Ajustes"]')
+    check(mas.inner_text().strip() == '' and mas.get_attribute('title') == 'Ajustes', '«Ajustes» va solo con los tres puntos, a la derecha del buscador')
     svg = mas.locator('svg').bounding_box()
     check(svg and svg['width'] > 18, 'y los tres puntos se ven (%s)' % svg)
-    sh = app.page.evaluate("""() => [...document.querySelectorAll('#tabs .tab')].map((t) => [t.dataset.tab, getComputedStyle(t).boxShadow])""")
-    check(dict(sh)['clientes'] != 'none' and dict(sh)['ruta'] == 'none' and dict(sh)['mas'] == 'none', 'la pestaña elegida lleva sombra, las otras no: %s' % sh)
+    check(not app.page.locator('#tabs').is_visible(), 'en el ordenador no hay pestañas')
     check(letter_heads(app)[:2] == ['Otros', 'A'] and app.page.locator('.chip', has_text='Más cerca').count() == 0, 'cabeceras también en el ordenador (sin «Más cerca»)')
     app.shot('95-lista-letras-pc')
     app.page.mouse.move(200, 600)
@@ -2070,13 +2604,14 @@ def scenario_list_letters(pw):
     app.page.locator('.chip.alert').click()
     app.page.wait_for_selector('text=Clientes sin ubicar')
     app.page.wait_for_timeout(500)
-    check(not app.page.locator('#tabs').is_visible(), '«Clientes sin ubicar»: sin las pestañas de arriba')
+    check(not app.page.locator('#tabs').is_visible(), '«Clientes sin ubicar»: sin pestañas')
     top = app.page.eval_on_selector('#panel .view-header', 'e => e.getBoundingClientRect().top')
     check(top < 2 and app.page.inner_text('#panel .view-header h1') == 'Clientes sin ubicar', 'el título sube arriba del todo (%s)' % top)
     app.shot('97-sin-ubicar-pc')
     app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
     app.page.wait_for_timeout(500)
-    check(app.page.locator('#tabs').is_visible(), 'al volver, otra vez las pestañas')
+    check(app.page.url.endswith('#/clientes') and app.page.locator('.list-tools .search button[aria-label="Ajustes"]').count() == 1,
+          'al volver, otra vez la lista con su buscador')
     app.page.locator('.client-row', has_text='Bar Pepe').click()
     app.page.wait_for_timeout(600)
     check(not app.page.locator('#tabs').is_visible() and app.page.inner_text('#panel .view-header h1') == 'Bar Pepe', 'la ficha en el panel: sin pestañas y con su nombre arriba')
@@ -2089,12 +2624,454 @@ def scenario_list_letters(pw):
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
+def rect(app, sel):
+    return app.page.eval_on_selector(sel, 'e => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; }')
+
+
+def dots_ok(app, sel):
+    """El botón de Ajustes: sin texto y con los tres puntos (tres círculos), no la rueda."""
+    b = app.page.locator(sel)
+    return b.count() == 1 and b.inner_text().strip() == '' and b.locator('svg circle').count() == 3
+
+
+def scenario_formats(pw):
+    print('Escenario: los dos formatos («Añadir» abajo a la derecha y los tres puntos de Ajustes)')
+    # ----- Móvil -----
+    W = 412
+    app = App(pw)
+    app.open()
+    add_named_clients(app, NOMBRES_LETRAS)
+    app.page.wait_for_timeout(600)
+    no_greeting(app)
+    tabs = app.page.eval_on_selector_all('#tabs .tab', 'els => els.map((e) => e.dataset.tab)')
+    check(tabs == ['mapa', 'clientes'] and app.page.locator('.tab-add').count() == 0, 'abajo solo Mapa y Clientes, sin el +: %s' % tabs)
+    bar = rect(app, '#tabs')
+    add = rect(app, '.map-ui .fab-add')
+    check(app.page.inner_text('.map-ui .fab-add').strip() == 'Añadir cliente' and app.page.get_attribute('.map-ui .fab-add', 'aria-label') == 'Añadir cliente',
+          'en el mapa, el botón dice «Añadir cliente»')
+    check(W - 24 <= add['r'] <= W and bar['t'] - 70 <= add['b'] <= bar['t'] - 8, 'en el mapa, «Añadir» abajo a la derecha, encima de la barra: %s' % add)
+    loc = rect(app, '.map-ui button[aria-label="Dónde estoy"]')
+    check(loc['b'] <= add['t'] and abs(loc['r'] - add['r']) < 2, '«Dónde estoy» va justo encima de «Añadir»: %s' % loc)
+    attr = rect(app, '.leaflet-control-attribution')
+    check(add['b'] <= attr['t'] + 1, '«Añadir» no tapa los créditos del mapa: %s %s' % (add, attr))
+    bg = app.page.eval_on_selector('.map-ui .fab-add', 'e => getComputedStyle(e).backgroundColor')
+    check(bg == 'rgb(248, 177, 149)' and add['b'] - add['t'] >= 44, 'melocotón y de al menos 44 px de alto (%s, %.0f px)' % (bg, add['b'] - add['t']))
+    check(dots_ok(app, '.map-search .search button[aria-label="Ajustes"]'), 'en la barra del mapa, los tres puntos de Ajustes (no la rueda)')
+    app.shot('100-movil-mapa-anadir')
+    app.page.locator('.map-search button[aria-label="Ajustes"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/mas') and app.page.inner_text('#panel .view-header h1') == 'Ajustes'
+          and app.page.locator('#panel .view-header button[aria-label="Volver"]').count() == 1, 'los tres puntos abren «Ajustes», con flecha de volver')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/mapa') and app.page.locator('.map-ui .fab-add').is_visible(), 'volver lleva al mapa')
+    # Tarjeta de un cliente abierta: el botón no la tapa
+    cid = app.page.evaluate("() => Object.values(window.__app.state.clients).find((c) => c.nombre === 'Bar Pepe').id")
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(300)
+    app.page.goto(BASE + '#/mapa?sel=' + cid)
+    app.page.wait_for_selector('.sheet')
+    app.page.wait_for_timeout(400)
+    check(not app.page.locator('.map-ui .fab-add').is_visible(), 'con la tarjeta de un cliente abierta no sale «Añadir»')
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(400)
+    # Clientes
+    app.page.locator('#tabs .tab[data-tab="clientes"]').click()
+    app.page.wait_for_selector('.letter-head')
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('#panel .view-header').count() == 0, 'en Clientes, sin el título «Clientes» arriba')
+    check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'en Clientes, los tres puntos a la derecha del buscador')
+    top = rect(app, '.list-tools .search')
+    check(top['t'] < 30, 'el buscador va arriba del todo (%s)' % top)
+    add2 = rect(app, '.list-add .fab-add')
+    check(abs(add2['r'] - add['r']) < 2 and abs(add2['b'] - add['b']) < 2, '«Añadir» en el mismo sitio que en el mapa: %s %s' % (add2, add))
+    app.page.evaluate('() => document.getElementById("panel").scrollTo(0, 1e6)')
+    app.page.wait_for_timeout(400)
+    last = app.page.eval_on_selector_all('.client-row', 'els => { const r = els[els.length - 1].getBoundingClientRect(); return r.bottom; }')
+    check(last <= add2['t'], 'al final de la lista, «Añadir» no tapa el último cliente (%.0f ≤ %.0f)' % (last, add2['t']))
+    app.shot('101-movil-clientes-anadir')
+    app.page.locator('.list-tools button[aria-label="Ajustes"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.inner_text('#panel .view-header h1') == 'Ajustes', 'desde Clientes, los tres puntos también abren Ajustes')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes'), 'y volver lleva a Clientes')
+    app.page.locator('.list-add .fab-add').click()
+    app.page.wait_for_timeout(600)
+    check(app.page.url.endswith('#/nuevo') and app.page.inner_text('#panel .view-header h1') == 'Añadir cliente', '«Añadir cliente» abre la pantalla «Añadir cliente»')
+    check(app.page.locator('#panel button', has_text='Estoy aquí').count() == 1, 'en el móvil, al añadir sí está «Estoy aquí»')
+    check(app.page.locator('.fab-add:visible').count() == 0 and not app.page.locator('#tabs').is_visible(), 'al crear un cliente no salen «Añadir» ni la barra de abajo')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    app.page.goto(BASE + f'#/cliente/{cid}/editar')
+    app.page.wait_for_timeout(600)
+    check(app.page.locator('.fab-add:visible').count() == 0, 'al editar un cliente tampoco')
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(400)
+    # Ruta guiada: sin «Añadir»
+    app.page.evaluate("""() => { const s = window.__app.store; const ids = Object.values(s.state.clients).filter((c) => !c.borrado).slice(0, 2).map((c) => c.id);
+      ids.forEach((i) => s.addToRoute(i)); s.startRoute(); }""")
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(700)
+    check(app.page.locator('.fab-add:visible').count() == 0 and not app.page.locator('#tabs').is_visible(), 'en la ruta guiada no salen «Añadir» ni la barra')
+    app.page.evaluate('() => { const s = window.__app.store; s.stopRoute(); s.clearRoute(); }')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # ----- Ordenador -----
+    app = App(pw, width=1366, height=820, mobile=False)
+    # Se cuenta cada vez que la app pide la ubicación (en el ordenador, nunca)
+    app.ctx.add_init_script('''(() => { window.__geoCalls = 0; const g = navigator.geolocation; if (!g) return;
+      for (const k of ['getCurrentPosition', 'watchPosition']) { const f = g[k].bind(g); g[k] = (...a) => { window.__geoCalls++; return f(...a); }; } })();''')
+    app.open('#/clientes')
+    add_named_clients(app, NOMBRES_LETRAS)
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_selector('.letter-head')
+    app.page.wait_for_timeout(600)
+    no_greeting(app)
+    check(not app.page.locator('#tabs').is_visible(), 'sin pestañas: el panel empieza en la lista')
+    check(app.page.locator('#panel .btn', has_text='Nuevo').count() == 0, 'sin «Nuevo» en el panel')
+    check(app.page.locator('.fab-add:visible').count() == 1, 'un solo «Añadir»')
+    a = rect(app, '#map-controls .fab-add')
+    m = rect(app, '#map-wrap')
+    p = rect(app, '#panel')
+    check(a['l'] > p['r'] and m['r'] - 40 <= a['r'] <= m['r'] and m['b'] - 90 <= a['b'] <= m['b'] - 10, 'sobre el mapa, abajo a la derecha: %s' % a)
+    attr = rect(app, '.leaflet-control-attribution')
+    check(a['b'] <= attr['t'] + 1, 'sin tapar los créditos del mapa')
+    bg = app.page.eval_on_selector('#map-controls .fab-add', 'e => getComputedStyle(e).backgroundColor')
+    check(bg == 'rgb(248, 177, 149)' and app.page.inner_text('#map-controls .fab-add').strip() == 'Añadir cliente', 'el mismo botón melocotón «Añadir cliente»')
+    check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'los tres puntos a la derecha del buscador del panel')
+    app.shot('102-pc-anadir')
+    # Con el teclado: se llega y se ve el foco
+    app.page.focus('#map-controls .fab-add')
+    app.page.keyboard.press('Shift+Tab')
+    app.page.keyboard.press('Tab')
+    ring = app.page.eval_on_selector('#map-controls .fab-add', 'e => [e.matches(":focus-visible"), getComputedStyle(e).outlineStyle]')
+    check(ring[0] and ring[1] == 'solid', 'con el teclado se ve el foco en «Añadir» (%s)' % ring)
+    app.page.locator('.list-tools button[aria-label="Ajustes"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.inner_text('#panel .view-header h1') == 'Ajustes' and app.page.locator('#panel .view-header button[aria-label="Volver"]').count() == 1,
+          'los tres puntos abren «Ajustes» (nunca «Más») con flecha de volver')
+    check(app.page.locator('#map-controls .fab-add').is_visible(), 'con Ajustes abierto, «Añadir» sigue sobre el mapa')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes') and app.page.locator('.letter-head').count() > 0, 'volver lleva a la lista')
+    app.page.locator('.client-row', has_text='Bar Pepe').click()
+    app.page.wait_for_timeout(600)
+    check(app.page.inner_text('#panel .view-header h1') == 'Bar Pepe' and app.page.locator('#map-controls .fab-add').is_visible(), 'con la ficha abierta, «Añadir» sigue sobre el mapa')
+    # Ficha del ordenador: un solo botón «Editar contacto»; sin llamar, sin WhatsApp y sin «Estoy aquí»
+    pepe = app.page.evaluate("() => { const s = window.__app.store; const c = Object.values(s.state.clients).find((x) => x.nombre === 'Bar Pepe'); s.updateClient(c.id, { telefono: '612 345 678' }); return c.id; }")
+    app.page.wait_for_timeout(400)
+    edits = app.page.locator('#panel button', has_text='Editar')
+    check(edits.count() == 1 and edits.inner_text().strip() == 'Editar contacto' and app.page.get_by_text('Cambiar datos').count() == 0,
+          'en la ficha del ordenador, un solo botón «Editar contacto»')
+    check(app.page.locator('#panel .action', has_text='Llamar').count() == 0 and app.page.locator('#panel .action', has_text='WhatsApp').count() == 0
+          and app.page.locator('#panel button', has_text='Estoy aquí').count() == 0, 'ni «Llamar», ni «WhatsApp», ni «Estoy aquí»')
+    edits.click()
+    app.page.wait_for_timeout(600)
+    check(app.page.inner_text('#panel .view-header h1') == 'Editar contacto' and app.page.locator('#panel button', has_text='Estoy aquí').count() == 0,
+          'al editar en el ordenador no está «Estoy aquí» (no se usa la ubicación)')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    # Colocando un punto a mano en el mapa, «Añadir» se aparta
+    app.page.locator('#panel .btn', has_text='Mover en el mapa').click()
+    app.page.wait_for_timeout(400)
+    check(not app.page.locator('#map-controls .fab-add').is_visible() and app.page.get_attribute('#map-controls', 'data-picking') == 'si',
+          'mientras se mueve un cliente en el mapa no sale «Añadir»')
+    app.page.locator('#panel .btn', has_text='Cancelar').click()
+    app.page.wait_for_timeout(400)
+    check(app.page.locator('#map-controls .fab-add').is_visible(), 'al cancelar vuelve')
+    z = app.page.evaluate("() => ['map-controls', 'map-overlay'].map((i) => Number(getComputedStyle(document.getElementById(i)).zIndex))")
+    check(z[0] < z[1], 'los botones del mapa del ordenador quedan por debajo de lo que pone cada pantalla sobre el mapa (%s)' % z)
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes'), 'y volver de la ficha lleva a la lista')
+    app.page.goto(BASE + '#/ruta')
+    app.page.wait_for_timeout(600)
+    check(app.page.locator('#panel .view-header button[aria-label="Volver"]').count() == 1 and app.page.locator('#map-controls .fab-add').is_visible(),
+          'la ruta se abre en el panel con flecha de volver, y «Añadir» sigue')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes') and app.page.locator('.letter-head').count() > 0, 'volver de la ruta lleva a la lista')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('#map-controls .fab-add').is_visible(), 'y al salir vuelve')
+    app.page.locator('#map-controls .fab-add').click()
+    app.page.wait_for_timeout(600)
+    check(app.page.url.endswith('#/nuevo') and not app.page.locator('#map-controls .fab-add').is_visible(), '«Añadir cliente» abre su pantalla y se esconde mientras se crea')
+    check(app.page.inner_text('#panel .view-header h1') == 'Añadir cliente' and app.page.locator('#panel button', has_text='Estoy aquí').count() == 0
+          and 'Estoy aquí' not in app.page.inner_text('#panel'), 'al añadir en el ordenador, sin «Estoy aquí» ni su frase')
+    check(app.page.evaluate('() => window.__geoCalls') == 0, 'en todo esto el ordenador no ha pedido la ubicación ni una vez')
+    # Estrechar y ensanchar la ventana mientras se crea: sigue sin salir
+    app.page.set_viewport_size({'width': 412, 'height': 820})
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('.fab-add:visible').count() == 0 and not app.page.locator('#tabs').is_visible(), 'al estrecharla creando un cliente, ni «Añadir» ni barra')
+    app.page.set_viewport_size({'width': 1366, 'height': 820})
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('.fab-add:visible').count() == 0, 'y al ensancharla otra vez, tampoco')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('#map-controls .fab-add').is_visible(), 'al salir de crear, vuelve «Añadir»')
+    app.page.goto(BASE + '#/tabla')
+    app.page.wait_for_timeout(800)
+    check(app.page.locator('.fab-add:visible').count() == 0, 'con la tabla a lo ancho (sin mapa) no sale')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(600)
+    # De ancha a estrecha y al revés con la lista abierta
+    app.page.set_viewport_size({'width': 412, 'height': 820})
+    app.page.wait_for_timeout(700)
+    check(app.page.locator('#tabs').is_visible() and app.page.locator('.list-add .fab-add').is_visible() and not app.page.locator('#map-controls').is_visible(),
+          'al estrecharla: barra de abajo y «Añadir» de la lista, sin los botones del mapa del ordenador')
+    check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'y los tres puntos en su sitio')
+    app.page.set_viewport_size({'width': 1366, 'height': 820})
+    app.page.wait_for_timeout(700)
+    check(not app.page.locator('#tabs').is_visible() and app.page.locator('#map-controls .fab-add').is_visible() and app.page.locator('.list-add').count() == 0,
+          'al ensancharla: sin pestañas y «Añadir» otra vez sobre el mapa')
+    app.shot('103-pc-tras-estrechar')
+    # La tarjeta del mapa del ordenador («Ver en el mapa» desde la tabla): sin «Llamar» ni «WhatsApp», como su ficha
+    app.page.evaluate("async (id) => { (await import('./js/selection.js')).showOnMap([id]); }", pepe)
+    app.page.goto(BASE + '#/mapa?tabla=1&sel=' + pepe)
+    app.page.wait_for_selector('.sheet')
+    app.page.wait_for_timeout(500)
+    labels = app.page.eval_on_selector_all('.sheet .actions > *', 'els => els.map((e) => e.innerText.trim())')
+    check('Llamar' not in labels and 'WhatsApp' not in labels and 'Ficha' in labels, 'en el ordenador la tarjeta del mapa no llama ni manda WhatsApp: %s' % labels)
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+
+def overlap(a, b):
+    return not (a['r'] <= b['l'] or a['l'] >= b['r'] or a['b'] <= b['t'] or a['t'] >= b['b'])
+
+
+def scenario_map_buttons(pw):
+    print('Escenario: el mapa igual en los dos formatos («Ruta», el ojo, sin el aviso de «por colocar bien»)')
+    # ----- Móvil -----
+    app = App(pw)
+    app.open()
+    add_named_clients(app, NOMBRES_LETRAS[:12], bad=3)
+    app.page.wait_for_timeout(800)
+    no_greeting(app)
+    st = app.state()
+    sin = [c for c in st['clients'].values() if c.get('geo') == 'fallo']
+    check(len(sin) == 3, 'hay 3 clientes sin ubicar')
+    over = app.page.inner_text('#map-overlay')
+    check(app.page.locator('.map-ui .map-banner').count() == 0 and 'colocar bien' not in over and 'Revisar' not in over,
+          'con clientes sin ubicar, el mapa del móvil ya no saca el aviso de «por colocar bien»')
+    chips = app.page.eval_on_selector_all('.map-ui .map-chip', 'els => els.map((e) => e.innerText.trim())')
+    check(chips == ['Distancias', 'Ruta'] and 'Ruta del día' not in app.page.inner_text('body'), '«Ruta del día» ahora es «Ruta»: %s' % chips)
+    check(not app.page.locator('.map-ui .route-chip .badge').is_visible(), 'sin paradas, «Ruta» no lleva número')
+    app.page.evaluate("""() => { const s = window.__app.store; Object.values(s.state.clients).filter((c) => c.lat).slice(0, 2).forEach((c) => s.addToRoute(c.id)); }""")
+    app.page.wait_for_timeout(300)
+    check(app.page.inner_text('.map-ui .route-chip .badge') == '2', 'con 2 paradas, «Ruta» lleva un 2')
+    # Buscador más fino, con los botones fáciles de tocar y la letra de 16 px o más
+    app.page.fill('.map-search input', 'zzz')
+    app.page.wait_for_timeout(200)
+    bar = rect(app, '.map-search .search')
+    dots = rect(app, '.map-search button[aria-label="Ajustes"]')
+    clr = rect(app, '.map-search button[aria-label="Borrar búsqueda"]')
+    fs = app.page.eval_on_selector('.map-search input', 'e => parseFloat(getComputedStyle(e).fontSize)')
+    alto = bar['b'] - bar['t']
+    check(alto <= 58, 'el buscador del mapa es más fino (%.0f px; antes 65)' % alto)
+    check(min(dots['b'] - dots['t'], dots['r'] - dots['l'], clr['b'] - clr['t'], clr['r'] - clr['l']) >= 44 and fs >= 16,
+          'sus botones miden 44 px o más y la letra %s px' % fs)
+    check(dots['t'] >= bar['t'] and dots['b'] <= bar['b'] and clr['t'] >= bar['t'] and clr['b'] <= bar['b'], 'y caben dentro de la barra')
+    app.page.fill('.map-search input', '')
+    eye = rect(app, '.map-ui .map-eye')
+    check(abs(eye['t'] - bar['t']) < 1.5 and abs(eye['b'] - bar['b']) < 1.5, 'el ojo, igual de alto que el buscador: %s %s' % (eye, bar))
+    app.shot('110-movil-mapa-fino')
+    # Los avisos pasajeros se quedan: colocando clientes y sin conexión
+    app.page.evaluate("""async () => { const g = (await import('./js/geoqueue.js')).geo; g.running = true; g.total = 10; g.done = 4; window.__app.store.emit('geo-progress'); }""")
+    app.page.wait_for_timeout(200)
+    check('Ubicando clientes en el mapa: 4 de 10' in app.page.inner_text('.map-ui .map-banner'), 'el aviso de «Ubicando clientes» se queda')
+    ch = app.page.eval_on_selector_all('.map-ui .map-chip', 'els => els.map((e) => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; })')
+    bn = rect(app, '.map-ui .map-banner')
+    check(all(c['b'] <= bn['t'] for c in ch), 'y va debajo de los chips')
+    app.page.evaluate("""async () => { const g = (await import('./js/geoqueue.js')).geo; g.running = false; g.offline = true; window.__app.store.emit('geo'); }""")
+    app.page.wait_for_timeout(200)
+    check('Sin conexión' in app.page.inner_text('.map-ui .map-banner'), 'y el de «Sin conexión», también')
+    app.page.evaluate("""async () => { const g = (await import('./js/geoqueue.js')).geo; g.offline = false; window.__app.store.emit('geo'); }""")
+    app.page.wait_for_timeout(200)
+    check(app.page.locator('.map-ui .map-banner').count() == 0, 'al acabar se quitan')
+    app.page.locator('.map-ui .route-chip').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/ruta') and app.page.inner_text('#panel .view-header h1') == 'Ruta', 'en el móvil, «Ruta» abre la ruta')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # ----- Ordenador -----
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open('#/clientes')
+    add_named_clients(app, NOMBRES_LETRAS[:12], bad=3)
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_selector('.letter-head')
+    app.page.wait_for_timeout(700)
+    # El saludo al abrir va sobre el mapa, debajo de «Ruta» y el ojo, sin taparlos
+    app.page.wait_for_selector('.greeting')
+    g = rect(app, '.greeting')
+    tapa = [s_ for s_ in ('#map-controls .route-chip', '#map-controls .map-eye', '.list-tools .search') if overlap(g, rect(app, s_))]
+    check(not tapa and g['l'] >= rect(app, '#map-wrap')['l'], 'el saludo sale sobre el mapa sin tapar «Ruta», el ojo ni el buscador: %s %s' % (g, tapa))
+    no_greeting(app)
+    ruta = app.page.locator('#map-controls .route-chip')
+    ojo = app.page.locator('#map-controls .map-eye')
+    add = app.page.locator('#map-controls .fab-add')
+    check(ruta.is_visible() and ruta.inner_text().strip() == 'Ruta' and ojo.is_visible() and add.is_visible(),
+          'sobre el mapa del ordenador: «Ruta», el ojo y «Añadir»')
+    check(ojo.get_attribute('aria-label') == 'Ocultar visitados' and ojo.inner_text().strip() == '', 'el ojo, sin texto, dice «Ocultar visitados»')
+    check(app.page.locator('#map-overlay .map-search').count() == 0 and app.page.locator('.map-chip:visible', has_text='Distancias').count() == 0
+          and app.page.locator('button[aria-label="Dónde estoy"]:visible').count() == 0,
+          'sin buscador sobre el mapa, sin «Distancias» y sin «Dónde estoy»')
+    m = rect(app, '#map-wrap')
+    r = rect(app, '#map-controls .route-chip')
+    e = rect(app, '#map-controls .map-eye')
+    a = rect(app, '#map-controls .fab-add')
+    check(r['l'] - m['l'] < 30 and r['t'] - m['t'] < 30, '«Ruta» arriba a la izquierda del mapa: %s' % r)
+    check(m['r'] - e['r'] < 30 and e['t'] - m['t'] < 30, 'el ojo arriba a la derecha: %s' % e)
+    check(abs((r['t'] + r['b']) / 2 - (e['t'] + e['b']) / 2) < 2, 'los dos a la misma altura')
+    otros = {'zoom': rect(app, '.leaflet-control-zoom'), 'créditos': rect(app, '.leaflet-control-attribution'), 'Añadir': a}
+    choques = [(n, k) for n, b in (('Ruta', r), ('ojo', e)) for k, o in otros.items() if overlap(b, o)]
+    check(not choques, 'no se montan con los botones de acercar, los créditos ni «Añadir»: %s' % choques)
+    check(not app.page.locator('#map-controls .route-chip .badge').is_visible(), 'sin paradas, sin número')
+    app.shot('111-pc-mapa-botones')
+    # El ojo esconde los visitados, como en el móvil
+    pts = app.page.evaluate("""() => {
+      const s = window.__app.store;
+      const all = Object.values(s.state.clients).filter((c) => c.lat).sort((a, b) => a.lat - b.lat).slice(3, 6);
+      s.addVisit(all[1].id);
+      return all.map((c) => [c.lat, c.lng]);
+    }""")
+    app.page.wait_for_timeout(400)
+    app.page.evaluate("async (pts) => { (await import('./js/map.js')).fitPoints(pts, 120); }", pts)
+    app.page.wait_for_timeout(1500)
+    fills = lambda: app.page.evaluate("() => [...document.querySelectorAll('.pin-face svg > path:first-child')].map((p) => p.getAttribute('fill'))")
+    check('#2ba376' in fills(), 'se ve el visitado en verde: %s' % fills())
+    ojo.click()
+    app.page.wait_for_timeout(900)
+    check('#2ba376' not in fills() and ojo.get_attribute('aria-label') == 'Mostrar visitados' and app.state()['settings'].get('ocultarVisitados') is True,
+          'el ojo del ordenador esconde el visitado y se guarda: %s' % fills())
+    app.shot('112-pc-ojo')
+    # Con «Ruta» se abre la ruta en el panel y los botones se quedan
+    app.page.evaluate("""() => { const s = window.__app.store; Object.values(s.state.clients).filter((c) => c.lat).slice(0, 2).forEach((c) => s.addToRoute(c.id)); }""")
+    app.page.wait_for_timeout(300)
+    check(app.page.inner_text('#map-controls .route-chip .badge') == '2', 'con 2 paradas, «Ruta» lleva un 2')
+    ruta.click()
+    app.page.wait_for_timeout(600)
+    check(app.page.url.endswith('#/ruta') and app.page.inner_text('#panel .view-header h1') == 'Ruta'
+          and app.page.locator('#panel .view-header button[aria-label="Volver"]').count() == 1, '«Ruta» abre la ruta en el panel, con flecha de volver')
+    check(ruta.is_visible() and ojo.is_visible() and add.is_visible(), 'con la ruta abierta siguen «Ruta», el ojo y «Añadir»')
+    app.shot('113-pc-ruta')
+    ruta.click()
+    app.page.wait_for_timeout(400)
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.url.endswith('#/clientes') and app.page.locator('.letter-head').count() > 0, 'pulsar «Ruta» otra vez no hace nada: un «Volver» lleva a la lista')
+    app.page.locator('.list-tools button[aria-label="Ajustes"]').click()
+    app.page.wait_for_timeout(500)
+    check(app.page.inner_text('#panel .view-header h1') == 'Ajustes' and ruta.is_visible() and ojo.is_visible(), 'con Ajustes abierto, también')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    app.page.locator('.client-row', has_text='Bar Pepe').click()
+    app.page.wait_for_timeout(600)
+    check(app.page.inner_text('#panel .view-header h1') == 'Bar Pepe' and ruta.is_visible() and ojo.is_visible(), 'y con la ficha')
+    # Colocando un punto a mano, creando o editando: se apartan
+    app.page.locator('#panel .btn', has_text='Mover en el mapa').click()
+    app.page.wait_for_timeout(400)
+    check(not ruta.is_visible() and not ojo.is_visible(), 'mientras se mueve un cliente en el mapa no salen «Ruta» ni el ojo')
+    app.page.locator('#panel .btn', has_text='Cancelar').click()
+    app.page.wait_for_timeout(400)
+    check(ruta.is_visible() and ojo.is_visible(), 'al cancelar vuelven')
+    app.page.goto(BASE + '#/nuevo')
+    app.page.wait_for_timeout(500)
+    check(not ruta.is_visible() and not ojo.is_visible() and not add.is_visible(), 'creando un cliente no sale ninguno')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
+    check(ruta.is_visible() and ojo.is_visible() and add.is_visible(), 'al salir vuelven')
+    # «Ver en el mapa» desde la tabla: ni ruta ni visitados que esconder
+    app.page.goto(BASE + '#/tabla')
+    app.page.wait_for_timeout(600)
+    app.page.evaluate("""async () => { const ids = Object.values(window.__app.state.clients).filter((c) => c.lat).slice(0, 2).map((c) => c.id);
+      (await import('./js/selection.js')).showOnMap(ids); window.__app.navigate('#/mapa?tabla=1'); }""")
+    app.page.wait_for_selector('.map-tabla-bar')
+    app.page.wait_for_timeout(500)
+    check(not ruta.is_visible() and not ojo.is_visible(), 'en «Ver en el mapa» desde la tabla no salen «Ruta» ni el ojo')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(500)
+    check(ruta.is_visible() and ojo.is_visible(), 'y de vuelta en la lista, sí')
+    # Al estrechar la ventana, el ojo del móvil sigue igual (el mismo ajuste)
+    app.page.set_viewport_size({'width': 412, 'height': 820})
+    app.page.wait_for_timeout(500)
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(600)
+    check(not app.page.locator('#map-controls').is_visible() and app.page.locator('.map-ui .map-eye').get_attribute('aria-label') == 'Mostrar visitados'
+          and app.page.inner_text('.map-ui .route-chip .badge') == '2', 'al estrecharla salen los del móvil, con el mismo ojo y el mismo número')
+    app.page.locator('.map-ui .map-eye').click()
+    app.page.wait_for_timeout(300)
+    app.page.set_viewport_size({'width': 1366, 'height': 820})
+    app.page.wait_for_timeout(700)
+    check(ojo.is_visible() and ojo.get_attribute('aria-label') == 'Ocultar visitados', 'y al ensancharla, el ojo del ordenador sabe lo que se cambió en el estrecho')
+    app.page.evaluate('() => window.__app.store.clearRoute()')
+    app.page.wait_for_timeout(300)
+    check(not app.page.locator('#map-controls .route-chip .badge').is_visible(), 'al vaciar la ruta se quita el número')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # ----- Ordenador sin clientes: solo «Añadir» (como el móvil, que sin clientes no enseña «Ruta» ni el ojo) -----
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open('#/clientes')
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('#map-controls .fab-add').is_visible() and not app.page.locator('#map-controls .route-chip').is_visible()
+          and not app.page.locator('#map-controls .map-eye').is_visible(), 'sin clientes: «Añadir», sin «Ruta» ni el ojo')
+    add_named_clients(app, NOMBRES_LETRAS[:2])
+    app.page.wait_for_timeout(400)
+    check(app.page.locator('#map-controls .route-chip').is_visible() and app.page.locator('#map-controls .map-eye').is_visible(), 'al llegar clientes, salen')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
+def scenario_offline_map_cellular(pw):
+    print('Escenario: el mapa sin internet solo se baja al pulsar, y con datos del móvil pregunta antes')
+    app = App(pw)
+    app.page.add_init_script(COUNT_MAP_FETCHES)
+    app.page.add_init_script(fake_connection('cellular', False))
+    app.open('#/mas')
+    app.page.wait_for_selector('text=Mapa sin internet: sin guardar', timeout=15000)
+    app.page.wait_for_timeout(6000)  # más que la espera de arranque de la versión que lo bajaba sola
+    check(saved_tiles(app) == 0 and app.page.evaluate('() => window.__mapFetches') == 0, 'sin pulsar no se baja nada')
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_selector('.modal', timeout=3000)
+    modal = app.page.inner_text('.modal')
+    check('Estás con datos del móvil' in modal and 'Guardar el mapa gasta unos 40 MB. ¿Guardar igualmente?' in modal, 'con datos del móvil pregunta antes: ' + modal.replace('\n', ' / '))
+    app.shot('59c-mapa-con-datos-del-movil')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(1500)
+    check(saved_tiles(app) == 0 and app.page.evaluate('() => window.__mapFetches') == 0, 'con «No, cancelar» no se baja nada')
+    check('Mapa sin internet: sin guardar' in app.page.inner_text('#panel'), 'y sigue «sin guardar»')
+    # Pide ahorrar datos: también pregunta; con «Sí, guardar» se guarda
+    app.page.evaluate(fake_connection('wifi', True))
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_selector('.modal', timeout=3000)
+    check('Estás con datos del móvil' in app.page.inner_text('.modal'), 'con ahorro de datos también pregunta')
+    app.page.locator('.modal button', has_text='Sí, guardar').click()
+    app.page.wait_for_selector('text=Mapa sin internet: guardado el ' + hoy_es(), timeout=90000)
+    check(saved_tiles(app) > 50, 'con «Sí, guardar» se guarda')
+    # Con wifi no pregunta
+    app.page.evaluate(fake_connection('wifi', False))
+    app.page.locator('#panel .map-save .menu-item').click()
+    app.page.wait_for_timeout(800)
+    check(app.page.locator('.modal').count() == 0, 'con wifi no pregunta')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
 
 SCENARIOS = {
+    'formatos': scenario_formats,
+    'mapa-botones': scenario_map_buttons,
     'lista-letras': scenario_list_letters,
     'mapa-filtro': scenario_map_filter,
     'tabla': scenario_table,
+    'tabla-movil': scenario_table_phone,
     'extra': scenario_extra,
+    'mapa-datos': scenario_offline_map_cellular,
     'empty': scenario_empty,
     'import': scenario_import,
     'subir-parada': scenario_upload_stop,
@@ -2103,6 +3080,8 @@ SCENARIOS = {
     'map': scenario_map_and_client,
     'route': scenario_route,
     'backup': scenario_backup,
+    'ajustes': scenario_ajustes,
+    'ruta-casa-vieja': scenario_route_old_casa,
     'sync': scenario_sync,
     'print': scenario_print,
     'ayer': scenario_yesterday,

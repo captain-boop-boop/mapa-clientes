@@ -6,7 +6,7 @@
   "start_url": "./#/mapa",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
+  "orientation": "portrait",
   "background_color": "#0F1A24",
   "theme_color": "#0F1A24",
   "icons": [

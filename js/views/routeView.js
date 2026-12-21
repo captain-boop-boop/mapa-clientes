@@ -2,7 +2,7 @@
 import { h, icon, clear, toast, confirmDialog, textDialog } from '../ui.js';
 import * as store from '../store.js';
 import { state } from '../store.js';
-import { navigate, routeInfo, routeStops, routeEnds, recomputeRoute, legTo, bestOrder, isDesktop } from '../app.js';
+import { navigate, routeInfo, routeStops, routeEnds, returnsToStart, recomputeRoute, legTo, bestOrder, isDesktop } from '../app.js';
 import * as mapMod from '../map.js';
 import { hasLocation, formatDistance, formatDuration, formatDriveTime, addressLine, telHref, primaryPhone, activeNotes, haversine } from '../model.js';
 import { googleNavigateUrl, googleRouteUrl, GOOGLE_MAX_WAYPOINTS } from '../routing.js';
@@ -12,11 +12,6 @@ import { printRoute } from '../printRoute.js';
 export default function routeView(ctx) {
   const el = h('div.view');
   let lastFitKey = null;
-
-  function seg(options, value, onPick) {
-    return h('div.segmented', options.map(([v, label]) =>
-      h('button', { type: 'button', 'aria-pressed': String(v === value), onclick: () => onPick(v) }, label)));
-  }
 
   function fitMap(force = false) {
     const stops = routeStops().filter(hasLocation);
@@ -42,9 +37,9 @@ export default function routeView(ctx) {
     return box;
   }
 
-  function endRow(label, kind) {
+  function endRow(label) {
     return h('li.stop.endpoint',
-      h('span.num', icon(kind === 'casa' ? 'house' : 'locate-fixed')),
+      h('span.num', icon('locate-fixed')),
       h('div.main', h('div.name', label)));
   }
 
@@ -57,35 +52,28 @@ export default function routeView(ctx) {
   function renderPlanning(body) {
     const stops = routeStops();
     const s = state.settings;
-    const hasCasa = !!(s.casa && Number.isFinite(s.casa.lat));
 
     body.append(h('section',
-      h('div.field',
-        h('label', 'Salgo de'),
-        seg([['ubicacion', isDesktop() ? 'Primer cliente' : 'Donde estoy'], ['casa', 'Mi casa']], s.routeStart, (v) => {
-          if (v === 'casa' && !hasCasa) { askCasa(); return; }
-          store.setSetting('routeStart', v);
-        })),
       h('label.toggle',
         h('input', {
-          type: 'checkbox', checked: s.routeEnd === 'salida' || s.routeEnd === 'casa',
+          type: 'checkbox', checked: returnsToStart(),
           onchange: (e) => store.setSetting('routeEnd', e.target.checked ? 'salida' : 'ultimo'),
         }),
-        s.routeStart === 'casa' ? 'Volver a casa al terminar' : 'Volver al punto de salida al terminar')));
+        'Volver al punto de salida al terminar')));
     if (isDesktop() && state.route.started) store.stopRoute();
 
     body.append(h('section', summary()));
 
     const { start, end } = routeEnds();
     const list = h('ol.stops');
-    if (start) list.append(endRow(start.kind === 'casa' ? 'Salida: mi casa' : 'Salida: donde estoy', start.kind));
+    if (start) list.append(endRow('Salida: donde estoy'));
     stops.forEach((c, i) => {
       if (start || i > 0) { const lr = legRow(i); if (lr) list.append(lr); }
       list.append(h('li.stop',
         h('span.num', String(i + 1)),
         h('div.main', { onclick: () => navigate('#/cliente/' + c.id), style: { cursor: 'pointer' } },
           h('div.name', c.nombre),
-          h('div.sub', hasLocation(c) ? (c.poblacion || c.direccion || '') : 'Sin posición en el mapa: no entra en la ruta')),
+          h('div.sub', hasLocation(c) ? (c.poblacion || c.direccion || '') : 'Sin ubicar en el mapa: no entra en la ruta')),
         h('div.moves',
           h('button.btn.btn-icon.small', { 'aria-label': 'Subir', disabled: i === 0, onclick: () => store.moveInRoute(c.id, -1) }, icon('chevron-up')),
           h('button.btn.btn-icon.small', { 'aria-label': 'Bajar', disabled: i === stops.length - 1, onclick: () => store.moveInRoute(c.id, 1) }, icon('chevron-down')),
@@ -101,7 +89,7 @@ export default function routeView(ctx) {
     if (end) {
       const lr = legRow(stops.length);
       if (lr) list.append(lr);
-      list.append(endRow(end.kind === 'casa' ? 'Llegada: mi casa' : 'Llegada: punto de salida', end.kind));
+      list.append(endRow('Llegada: punto de salida'));
     }
 
     body.append(h('section',
@@ -115,25 +103,30 @@ export default function routeView(ctx) {
       isDesktop() && stops.length ? h('button.btn.btn-block', { onclick: doPrint }, icon('printer'), 'Imprimir la ruta') : null,
       located.length ? h('a.btn.btn-block', { href: googleFullRoute(located), target: '_blank', rel: 'noopener', onclick: () => store.markRouteUsed() },
         icon('navigation'), 'Abrir toda la ruta en Google Maps') : null,
-      located.length > GOOGLE_MAX_WAYPOINTS + 1 ? h('p.hint', `Google Maps solo admite 10 paradas: se abrirán las 10 primeras. Con "Empezar la ruta" vas de una en una sin límite.`) : null,
+      located.length > GOOGLE_MAX_WAYPOINTS + 1 ? h('p.hint', 'Google Maps solo admite 10 paradas: se abrirán las 10 primeras. Con «Empezar la ruta» vas de una en una sin límite.') : null,
       h('p.hint', 'Si el orden no te convence, cámbialo con las flechas: la ruta del mapa se actualiza sola.')));
   }
 
   // Ruta en papel desde el ordenador (o guardada como PDF)
   function doPrint() {
     const stops = routeStops();
-    const { start, end } = routeEnds();
+    const { end } = routeEnds();
     store.markRouteUsed();
-    printRoute({ stops, legs: (i) => legTo(i), start, end, route: routeInfo.route, casa: state.settings.casa });
+    printRoute({ stops, legs: (i) => legTo(i), end, route: routeInfo.route });
   }
 
-  // Toda la ruta en Google Maps, respetando la salida (casa) y la vuelta (casa o punto de salida)
+  // Toda la ruta en Google Maps, respetando la vuelta al punto de salida
   function googleFullRoute(located) {
     const pts = located.map((c) => [c.lat, c.lng]);
     const end = routeInfo.end;
-    const origin = routeInfo.start && routeInfo.start.kind === 'casa' ? [routeInfo.start.lat, routeInfo.start.lng] : null;
-    if (end) return googleRouteUrl([...pts.slice(0, GOOGLE_MAX_WAYPOINTS), [end.lat, end.lng]], origin);
-    return googleRouteUrl(pts, origin);
+    if (end) return googleRouteUrl([...pts.slice(0, GOOGLE_MAX_WAYPOINTS), [end.lat, end.lng]]);
+    return googleRouteUrl(pts);
+  }
+
+  // «Vaciar la ruta»: siempre preguntando antes (en la lista y al terminar la ruta guiada)
+  async function askClearRoute() {
+    const ok = await confirmDialog({ title: '¿Vaciar la ruta?', text: 'Se quitan todas las paradas. Los clientes no se borran.', ok: 'Vaciar ruta', danger: true });
+    if (ok) { store.clearRoute(); toast('Ruta vaciada'); }
   }
 
   function renderGuided(body) {
@@ -147,9 +140,10 @@ export default function routeView(ctx) {
         icon('circle-check'),
         h('h2', 'Ruta terminada'),
         h('p', nVis === total ? `Has visitado los ${total} clientes.` : `Has visitado ${nVis} de ${total} clientes.`),
+        // Lo principal es lo que no quita nada; «Vaciar la ruta», discreto y preguntando antes
         h('div.stack',
-          h('button.btn.btn-primary.btn-block', { onclick: async () => { store.clearRoute(); toast('Ruta vaciada'); } }, icon('trash-2'), 'Vaciar la ruta'),
-          h('button.btn.btn-block', { onclick: () => store.stopRoute() }, icon('list'), 'Volver a la lista'))));
+          h('button.btn.btn-primary.btn-block', { onclick: () => store.stopRoute() }, icon('list'), 'Volver a la lista'),
+          h('button.btn.btn-ghost.btn-block', { onclick: askClearRoute }, 'Vaciar la ruta'))));
       return;
     }
     const lastNote = activeNotes(cur)[0];
@@ -169,7 +163,7 @@ export default function routeView(ctx) {
       h('div.stack',
         hasLocation(cur)
           ? h('a.btn.btn-go.btn-block', { href: googleNavigateUrl([cur.lat, cur.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame con Google Maps')
-          : h('div.note-line', 'Este cliente no tiene posición en el mapa.'),
+          : h('div.note-line', 'Este cliente está sin ubicar en el mapa.'),
         visitedButton(),
         h('div.row-2',
           primaryPhone(cur) ? h('a.btn.btn-line', { href: telHref(primaryPhone(cur)), ...phoneAttrs(cur, primaryPhone(cur)) }, icon('phone'), 'Llamar') : h('span'),
@@ -230,11 +224,6 @@ export default function routeView(ctx) {
     }
   }
 
-  async function askCasa() {
-    const ok = await confirmDialog({ title: 'Aún no has dicho dónde está tu casa', text: 'Indícala una vez y la podrás usar como salida o llegada de las rutas.', ok: 'Indicar mi casa' });
-    if (ok) navigate('#/casa');
-  }
-
   let lastMode = null;
   function render() {
     const stops = routeStops();
@@ -247,14 +236,9 @@ export default function routeView(ctx) {
     const actions = [];
     if (stops.length && r.started) actions.push(h('button.btn', { onclick: () => store.stopRoute() }, icon('list'), 'Ver lista'));
     else if (stops.length) {
-      actions.push(h('button.btn.btn-ghost', {
-        onclick: async () => {
-          const ok = await confirmDialog({ title: '¿Vaciar la ruta?', text: 'Se quitan todas las paradas. Los clientes no se borran.', ok: 'Vaciar ruta', danger: true });
-          if (ok) { store.clearRoute(); toast('Ruta vaciada'); }
-        },
-      }, 'Vaciar'));
+      actions.push(h('button.btn.btn-ghost', { onclick: askClearRoute }, 'Vaciar'));
     }
-    el.append(header('Mi ruta', { back: !isDesktop(), backTo: '#/mapa', actions }));
+    el.append(header('Ruta', { backTo: isDesktop() ? '#/clientes' : '#/mapa', actions }));
     const body = h('div.view-body');
     el.append(body);
     if (!stops.length) {
@@ -264,7 +248,7 @@ export default function routeView(ctx) {
         h('p', 'Añade los clientes de hoy. La app te propone el orden y lo ves dibujado en el mapa.'),
         h('div.stack',
           h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/ruta/elegir') }, icon('plus'), 'Elegir clientes'),
-          h('p.hint', 'También puedes tocar un cliente en el mapa y pulsar "A la ruta".'))));
+          h('p.hint', 'También puedes tocar un cliente en el mapa y pulsar «A la ruta».'))));
     } else if (r.started) {
       renderGuided(body);
     } else {

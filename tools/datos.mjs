@@ -95,7 +95,7 @@ async function main() {
     if (!a1 || !a2) throw new Error('Uso: copia <versión> <archivo>');
     const v = find(a1);
     const data = await load(v.sha);
-    // Mismo formato que «Enviar copia de seguridad» de la app: se puede unir desde Ajustes
+    // Formato de copia de la app (ya no se une desde Ajustes: sirve para guardar o revisar a mano)
     writeFileSync(a2, JSON.stringify({ app: 'mis-clientes', version: 1, exportado: v.fecha, clients: data.clients || {} }));
     console.log(`Guardada la versión ${v.sha.slice(0, 8)} en ${a2}. Ojo: va sin cifrar.`);
     return;

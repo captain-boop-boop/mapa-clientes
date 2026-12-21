@@ -31,7 +31,7 @@ const fallo = (paso, e) => ({ paso, error: (e && e.stack) || String(e) });
 export default function importView(ctx) {
   const el = h('div.view');
   const body = h('div.view-body');
-  el.append(header('Cargar el Excel', { backTo: '#/mas' }), body);
+  el.append(header('Cargar Excel', { backTo: '#/tabla' }), body);
   if (!isDesktop()) {
     body.append(h('div.empty', icon('file-spreadsheet'), h('h2', 'El Excel se carga desde el ordenador'),
       h('p', 'En el móvil se consultan los clientes. Para cargar o actualizar el Excel, abre Mis Clientes en el ordenador.')));
@@ -157,7 +157,7 @@ export default function importView(ctx) {
     const first = !Object.keys(state.clients).length;
     show(h('section',
       h('p', first
-        ? 'Elige el archivo Excel con tus clientes. La app busca sola qué columna es el nombre, la dirección, el teléfono… y coloca a cada cliente en el mapa.'
+        ? 'Elige el archivo Excel con tus clientes. La app busca sola qué columna es el nombre, la dirección, el teléfono… y ubica a cada cliente en el mapa.'
         : 'Elige el Excel actualizado. La app lo compara con lo que ya tienes y pone al día lo que ha cambiado. Lo que escribiste en sus celdas se queda tal cual. No se borra ningún cliente y las visitas no se tocan.'),
       h('button.btn.btn-primary.btn-block.big', { onclick: choose }, icon('file-spreadsheet'), 'Elegir el archivo Excel'),
       h('p.hint', { style: { marginTop: '0.75rem' } }, 'Vale cualquier Excel (.xlsx, .xls) o .csv. Si te lo han mandado por WhatsApp o correo, búscalo en Descargas.')));

@@ -7,8 +7,10 @@ import * as mapMod from '../map.js';
 import { FIELDS, ADDRESS_KEYS, hasLocation, geocodeQuery, cleanCP, cleanText } from '../model.js';
 import { geocodeText } from '../geocode.js';
 import { runGeocoding } from '../geoqueue.js';
-import { header, notesSection, noteDraft } from './common.js';
+import { header, notesSection, noteDraft, askDeleteClient } from './common.js';
 import { avatarSvgFor } from '../avatar.js';
+import { visibleOptionalFields } from '../sheet.js';
+import { defaultSheet } from '../excel.js';
 
 export default function editView(ctx) {
   const editing = ctx.match && ctx.match[1] ? getClient(ctx.match[1]) : null;
@@ -42,7 +44,7 @@ export default function editView(ctx) {
     mapMod.startPick({ lat: l.lat, lng: l.lng }, (ll) => {
       loc = { lat: ll.lat, lng: ll.lng, geo: 'manual' };
       locTouched = true;
-      setStatus('', 'Posición elegida a mano. Puedes seguir moviendo el punto.');
+      setStatus('', 'Ubicación elegida a mano. Puedes seguir moviendo el punto.');
     }, { confirmTap });
     if (zoom) mapMod.focusPoint(l.lat, l.lng, zoom);
   }
@@ -60,6 +62,9 @@ export default function editView(ctx) {
     return h('div.field' + (f.required ? '.required' : ''), h('label', { for: id }, f.label), input);
   });
   const byKey = Object.fromEntries(FIELDS.map((f, i) => [f.key, fieldEls[i]]));
+  // «Persona de contacto», «Correo» y «Código de cliente» solo si su Excel tiene esa columna o ya hay algo escrito
+  const optional = visibleOptionalFields(store.state.hoja || defaultSheet(store.activeClients()), editing);
+  const shown = (k) => (optional.includes(k) || !['contacto', 'email', 'codigo'].includes(k) ? byKey[k] : null);
 
   async function findOnMap() {
     const data = Object.fromEntries(ADDRESS_KEYS.map((k) => [k, inputs[k].value.trim()]));
@@ -82,6 +87,7 @@ export default function editView(ctx) {
     }
   }
 
+  // «Estoy aquí» solo en el móvil: en el ordenador no se usa la ubicación
   async function useMyPosition() {
     setStatus('meh', 'Buscando tu posición…');
     const p = await mapMod.getMyPosition(15000);
@@ -240,7 +246,7 @@ export default function editView(ctx) {
     const nota = noteInput && noteInput.value.trim();
     const id = persist();
     if (isNew) {
-      toast(hadLoc ? 'Cliente guardado' : hasAddr ? 'Cliente guardado. Buscándolo en el mapa…' : 'Cliente guardado sin posición en el mapa');
+      toast(hadLoc ? 'Cliente guardado' : hasAddr ? 'Cliente guardado. Buscándolo en el mapa…' : 'Cliente guardado sin ubicar en el mapa');
       navigate('#/cliente/' + id, { replace: true });
     } else {
       toast(nota ? 'Cambios y nota guardados' : 'Cambios guardados');
@@ -248,22 +254,23 @@ export default function editView(ctx) {
     }
   }
 
+  const pc = isDesktop();
   const el = h('div.view',
-    header(isNew ? 'Nuevo cliente' : 'Editar contacto', { backTo: isNew ? '#/mapa' : '#/cliente/' + editing.id }),
+    header(isNew ? 'Añadir cliente' : 'Editar contacto', { backTo: isNew ? '#/mapa' : '#/cliente/' + editing.id }),
     h('form.view-body', { onsubmit: (e) => { e.preventDefault(); save(); }, oninput: () => saveDraft(), novalidate: true },
-      byKey.nombre, byKey.contacto, byKey.telefono, byKey.telefono2,
+      byKey.nombre, shown('contacto'), byKey.telefono, byKey.telefono2,
       h('h2.section-title', { style: { marginTop: '1.5rem' } }, 'Dónde está'),
       byKey.direccion,
       h('div.row-2', byKey.cp, byKey.poblacion),
-      h('div.row-2', { style: { marginBottom: '0.75rem' } },
-        h('button.btn', { type: 'button', onclick: findOnMap }, icon('search'), 'Buscar en el mapa'),
-        h('button.btn', { type: 'button', onclick: useMyPosition }, icon('locate-fixed'), 'Estoy aquí')),
+      h(pc ? 'div' : 'div.row-2', { style: { marginBottom: '0.75rem' } },
+        h('button.btn' + (pc ? '.btn-block' : ''), { type: 'button', onclick: findOnMap }, icon('search'), 'Buscar en el mapa'),
+        pc ? null : h('button.btn', { type: 'button', onclick: useMyPosition }, icon('locate-fixed'), 'Estoy aquí')),
       status,
       h('p.hint', { style: { marginTop: '0.6rem' } }, isNew
-        ? 'No hace falta buscarlo: al guardar se coloca solo en el mapa. Si estás en la puerta del cliente, pulsa «Estoy aquí».'
+        ? 'No hace falta buscarlo: al guardar se ubica solo en el mapa.' + (pc ? '' : ' Si estás en la puerta del cliente, pulsa «Estoy aquí».')
         : 'Si el punto no está bien, arrástralo en el mapa o toca donde está el cliente.'),
       h('h2.section-title', { style: { marginTop: '1.5rem' } }, 'Otros datos'),
-      byKey.email, byKey.observaciones, byKey.codigo, caraField,
+      shown('email'), byKey.observaciones, shown('codigo'), caraField,
       noteInput ? h('div.field', { style: { marginTop: '0.5rem' } }, h('label', { for: 'f-nota' }, 'Nota nueva'), noteInput) : null,
       h('div.stack', { style: { marginTop: '1.5rem' } },
         h('button.btn.btn-primary.btn-block', { type: 'submit' }, icon('check'), isNew ? 'Guardar cliente' : 'Guardar cambios'),
@@ -274,8 +281,7 @@ export default function editView(ctx) {
         h('button.btn.btn-danger.btn-block', {
           type: 'button',
           onclick: async () => {
-            const ok = await confirmDialog({ title: `¿Borrar a ${editing.nombre}?`, text: 'Irá a la papelera. Desde Ajustes puedes recuperarlo.', ok: 'Borrar cliente', danger: true });
-            if (!ok) return;
+            if (!(await askDeleteClient(editing))) return;
             done = true;
             clearDraft();
             store.deleteClient(editing.id);
@@ -284,8 +290,8 @@ export default function editView(ctx) {
           },
         }, icon('trash-2'), 'Borrar cliente'))));
 
-  if (loc && locTouched) setStatus('', 'Posición elegida en el mapa. Puedes mover el punto.');
-  else if (editing && editing.geo === 'fallo') setStatus('bad', 'Este cliente no está en el mapa. Busca la dirección o colócalo a mano.');
+  if (loc && locTouched) setStatus('', 'Ubicación elegida en el mapa. Puedes mover el punto.');
+  else if (editing && editing.geo === 'fallo') setStatus('bad', 'Este cliente no está en el mapa. Busca la dirección o ubícalo a mano.');
 
   return {
     el,
@@ -299,7 +305,7 @@ export default function editView(ctx) {
       // Sin punto todavía: el primer toque lo coloca (los siguientes los gestiona el mapa)
       locTouched = true;
       placePin({ lat: latlng.lat, lng: latlng.lng, geo: 'manual' }, null);
-      setStatus('', 'Posición elegida a mano. Puedes seguir moviendo el punto.');
+      setStatus('', 'Ubicación elegida a mano. Puedes seguir moviendo el punto.');
     },
     onMarker: () => {},
     beforeLeave,

@@ -7,7 +7,7 @@
 // La comparación de cada cliente con su fila está en importer.js.
 import { norm, normAddress, stampAfter } from './model.js';
 import { readWorkbook, analyzeSheet, readRecords, rowCells, columnLetter, NOTES_APP } from './excel.js';
-import { NOT_COLUMNS, UNNAMED, cellValue } from './sheet.js';
+import { NOT_COLUMNS, UNNAMED, cellValue, titleFromHeader } from './sheet.js';
 import { diffImport, applyImport, indexBy, keyNameAddr } from './importer.js';
 
 export const FRASE_PARADA = 'No se ha podido subir el Excel. Lo dejo en pausa: avisa a Samuel.';
@@ -63,12 +63,13 @@ function hojaAfter(hoja, sheet, a, now, { own = false, clients = {} } = {}) {
   const isCol = (c) => c && c.key && c.key !== NOTES_APP && !NOT_COLUMNS.includes(c.key);
   const title = (i) => (UNNAMED.test(a.headers[i]) ? '' : a.headers[i]);
   const width = (i) => (sheet.widths || [])[i] || null;
+  const builtTitle = (i) => titleFromHeader(a.headers[i], a.cols[i].key); // al montar la hoja con su Excel
   const fileIdx = () => a.cols.map((c, i) => i).filter((i) => isCol(a.cols[i]));
   if (!hoja) {
     const idx = fileIdx();
-    return { cols: idx.map((i) => ({ id: a.cols[i].id, title: title(i), key: a.cols[i].key })), topRows: a.headerIdx, widths: idx.map(width), mod: stampAfter(null, now) };
+    return { cols: idx.map((i) => ({ id: a.cols[i].id, title: builtTitle(i), key: a.cols[i].key })), topRows: a.headerIdx, widths: idx.map(width), mod: stampAfter(null, now) };
   }
-  if (own && (hoja.origen === 'meta' || hoja.origen === 'defecto')) return shapedByFile(hoja, a, now, clients, { fileIdx, title, width });
+  if (own && (hoja.origen === 'meta' || hoja.origen === 'defecto')) return shapedByFile(hoja, a, now, clients, { fileIdx, title: builtTitle, width });
   const cols = hoja.cols.slice();
   const widths = cols.map((_, i) => (hoja.widths || [])[i] || null);
   const topRows = own ? a.headerIdx : hoja.topRows || 0;

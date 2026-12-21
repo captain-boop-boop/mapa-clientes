@@ -146,7 +146,7 @@ body.layout-panel #panel { display: block; }
 #tabs {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   height: calc(var(--tabs-h) + var(--safe-b));
   padding-bottom: var(--safe-b);
   background: var(--blue);
@@ -162,40 +162,19 @@ body.layout-panel #panel { display: block; }
 .tab .ico { width: 3.2rem; height: 1.9rem; padding: 0.2rem 0.85rem; border-radius: 1rem; }
 .tab[aria-current='page'] { color: #ffffff; }
 .tab[aria-current='page'] .ico { background: var(--peach); color: var(--blue); }
-/* Botón + central, más grande y por encima de la barra */
-.tab-central { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 0.15rem; padding-bottom: 0.45rem; color: #ffffff; font-size: 0.82rem; font-weight: 700; }
-.tab-add {
-  appearance: none; cursor: pointer; margin-top: -2.1rem;
-  width: 4.3rem; height: 4.3rem; border-radius: 50%;
-  background: var(--coral); color: var(--blue-dark);
-  border: 0.28rem solid #ffffff; box-shadow: 0 4px 14px rgba(53, 92, 125, 0.4);
-  display: grid; place-items: center;
-}
-.tab-add .ico { width: 2.1rem; height: 2.1rem; }
-.tab-add .ico svg { stroke-width: 2.8; }
-.tab-add:active { transform: scale(0.96); }
-.tab .badge {
-  position: absolute; top: 0.3rem; left: calc(50% + 0.6rem);
-  min-width: 1.35rem; height: 1.35rem; padding: 0 0.3rem; border-radius: 0.7rem;
-  background: var(--amber); color: var(--ink); font-size: 0.78rem; line-height: 1.35rem; text-align: center;
-}
 
+/* Ordenador: la lista (o la pantalla abierta) a la izquierda y el mapa a la derecha, sin pestañas */
 @media (min-width: 900px) {
   #app {
     display: grid;
     grid-template-columns: 27rem 1fr;
-    grid-template-rows: auto 1fr;
-    grid-template-areas: 'tabs map' 'panel map';
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'panel map';
   }
   #stage { display: contents; }
   #map-wrap, body.layout-panel #map-wrap, body.layout-split #map-wrap { grid-area: map; display: block; height: auto; }
   #panel, body.layout-map #panel { grid-area: panel; display: block; border-right: 1px solid var(--line); border-top: 0; }
-  #tabs { grid-area: tabs; grid-template-columns: repeat(3, 1fr); height: auto; padding: 0.5rem; border-top: 0; }
-  .tab { flex-direction: row; gap: 0.4rem; font-size: 0.9rem; padding: 0.5rem; border-radius: 0.6rem; }
-  .tab .ico { width: 1.4rem; height: 1.4rem; padding: 0; background: none !important; }
-  .tab[aria-current='page'] { background: var(--peach); color: var(--blue); }
-  .tab[aria-current='page'] .ico { color: var(--blue); }
-  .tab .badge { position: static; }
+  #tabs { display: none; }
   .only-mobile { display: none !important; }
 }
 @media (max-width: 899px) { .only-desktop { display: none !important; } }
@@ -291,8 +270,12 @@ body.layout-split .view-header { padding-top: 0.4rem; }
 .search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; min-height: calc(var(--tap) - 4px); }
 .search .ico { color: var(--muted); }
 
+:root { --map-bar-h: 3.1rem; } /* alto de la barra de búsqueda del mapa (y del ojo, que va a su lado) */
 .map-search { z-index: 3; position: absolute; top: calc(0.75rem + var(--safe-t)); left: 0.75rem; right: 0.75rem; max-width: 30rem; }
-.map-search .search { box-shadow: 0 2px 10px rgba(23, 33, 43, 0.22); border-color: transparent; }
+/* Barra fina: los botones de dentro siguen siendo fáciles de tocar (más de 44 px) */
+.map-search .search { box-shadow: 0 2px 10px rgba(23, 33, 43, 0.22); border-color: transparent; min-height: var(--map-bar-h); padding-right: 0.25rem; }
+.map-search .search input { min-height: 2.55rem; }
+.map-search .search .menu-btn, .map-search .search .btn-icon.small { width: 2.55rem; height: 2.55rem; min-height: 2.55rem; }
 .search-results {
   margin-top: 0.4rem; background: var(--bg); border-radius: var(--radius);
   box-shadow: 0 4px 16px rgba(23, 33, 43, 0.22); max-height: 50vh; overflow-y: auto;
@@ -318,7 +301,7 @@ body.layout-split .view-header { padding-top: 0.4rem; }
 .fab.primary { background: var(--blue); color: #fff; border: 4px solid var(--coral); }
 .fab.following { background: var(--blue); color: #fff; }
 
-.map-chips { position: absolute; top: calc(4.6rem + var(--safe-t)); left: 0.75rem; right: 0.75rem; display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.map-chips { position: absolute; top: calc(var(--map-bar-h) + 1rem + var(--safe-t)); left: 0.75rem; right: 0.75rem; display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .map-chip {
   appearance: none; cursor: pointer; display: inline-flex; align-items: center; gap: 0.4rem;
   min-height: 2.75rem; padding: 0 0.95rem; border-radius: 1.4rem; border: 0;
@@ -332,7 +315,7 @@ body.layout-split .view-header { padding-top: 0.4rem; }
 .ring-label { background: transparent; border: 0; box-shadow: none; padding: 0; font: 700 12px/1 'Figtree', system-ui, sans-serif; color: #6c5b7b; text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; }
 .ring-label::before { display: none; }
 .map-banner {
-  position: absolute; left: 0.75rem; right: 0.75rem; top: calc(8rem + var(--safe-t)); max-width: 30rem;
+  position: absolute; left: 0.75rem; right: 0.75rem; top: calc(var(--map-bar-h) + 4.4rem + var(--safe-t)); max-width: 30rem;
   background: var(--bg); border-radius: var(--radius); padding: 0.7rem 0.9rem;
   box-shadow: 0 2px 10px rgba(23, 33, 43, 0.2); display: flex; gap: 0.6rem; align-items: center; font-size: 0.95rem;
 }
@@ -619,27 +602,14 @@ a { color: var(--peach); }
 .hint { color: var(--muted); }
 #map, .leaflet-container { background: #f2f4f5; }
 
-/* Barra de abajo: el + va dentro de la barra, como una píldora */
+/* Barra de abajo (móvil): Mapa y Clientes */
 #tabs { background: var(--bar); box-shadow: 0 -1px 0 var(--line); }
 .tab { color: #8ea1b2; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.005em; }
 .tab .ico { width: 3.3rem; height: 1.95rem; padding: 0.25rem 0.95rem; border-radius: 1rem; }
 .tab[aria-current='page'] { color: var(--ink); }
 /* La elegida, como los botones de la cabecera («Tabla»): un poco más clara, sin tinte */
 .tab[aria-current='page'] .ico { background: rgba(255, 255, 255, 0.08); color: var(--peach); box-shadow: var(--highlight); }
-.tab-central { justify-content: center; padding-bottom: 0; gap: 0.15rem; color: var(--ink); font-size: 0.78rem; }
-.tab-add {
-  margin-top: 0; width: 4rem; height: 2.45rem; border-radius: 1.25rem; border: 0;
-  background: var(--coral); color: var(--on-accent); box-shadow: 0 4px 14px rgba(246, 114, 128, 0.28);
-}
-.tab-add .ico { width: 1.6rem; height: 1.6rem; }
-.tab-add .ico svg { stroke-width: 2.7; }
-.tab .badge, .map-chip .badge { background: var(--coral); color: var(--on-accent); }
-@media (min-width: 900px) {
-  #tabs { box-shadow: 0 1px 0 var(--line); }
-  .tab { border-radius: 0.8rem; font-size: 0.92rem; color: var(--muted); }
-  .tab[aria-current='page'] { background: rgba(255, 255, 255, 0.08); color: var(--ink); box-shadow: var(--shadow-1), var(--highlight); }
-  .tab[aria-current='page'] .ico { color: var(--peach); background: none; }
-}
+.map-chip .badge { background: var(--coral); color: var(--on-accent); }
 
 /* Cabeceras */
 .view-header { background: var(--bar); box-shadow: 0 1px 0 var(--line); }
@@ -702,7 +672,7 @@ a { color: var(--peach); }
 .search .ico { color: var(--muted); }
 .map-search .search {
   background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
-  border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); min-height: 3.6rem;
+  border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); min-height: var(--map-bar-h);
 }
 .search .menu-btn { background: rgba(255, 255, 255, 0.08); color: var(--ink); }
 .search-results { background: var(--bg); border-radius: var(--radius-md); box-shadow: var(--shadow-2), var(--highlight); }
@@ -731,7 +701,7 @@ a { color: var(--peach); }
 /* Ojo: ocultar / mostrar los visitados */
 .map-eye {
   position: absolute; z-index: 3; right: 0.75rem; top: calc(0.75rem + var(--safe-t));
-  width: var(--tap); height: var(--tap); padding: 0; border-radius: 50%; cursor: pointer;
+  width: var(--map-bar-h); height: var(--map-bar-h); padding: 0; border-radius: 50%; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
   color: var(--ink); border: 1px solid var(--line-strong); box-shadow: var(--shadow-1);
@@ -740,7 +710,7 @@ a { color: var(--peach); }
 .map-eye.off { background: var(--peach); border-color: transparent; }
 .map-eye.off .ico { color: var(--on-accent); }
 /* En móvil el ojo va en la fila del buscador: el buscador se acorta para dejarle sitio */
-@media (max-width: 35.99rem) { .map-search { right: calc(var(--tap) + 1.25rem); } }
+@media (max-width: 35.99rem) { .map-search { right: calc(var(--map-bar-h) + 1.25rem); } }
 
 /* Tarjeta del cliente sobre el mapa */
 .sheet {
@@ -899,6 +869,9 @@ a { color: var(--peach); }
 .conflict-card .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
 .conflict-card .choices .later { grid-column: 1 / -1; color: var(--muted); }
 .conflict-card.done { gap: 0.55rem; box-shadow: var(--highlight), inset 4px 0 0 var(--green); }
+/* Móvil, «Por revisar»: se mira, se decide en el ordenador */
+.decide-pc { display: flex; align-items: center; gap: 0.6rem; margin: 0.4rem 0 0; padding: 0.75rem 0.95rem; border-radius: var(--radius); background: var(--surface); font-weight: 700; }
+.decide-pc .ico { width: 1.5rem; height: 1.5rem; color: var(--peach); }
 .conflict-card.done.later { box-shadow: var(--highlight), inset 4px 0 0 var(--faint); }
 .conflict-card .result { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0; word-break: break-word; }
 .conflict-card .result .ico { color: var(--green-ink); flex: none; margin-top: 0.1rem; }
@@ -971,8 +944,6 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 .btn:active, .action:active, .map-chip:active { filter: brightness(0.9); }
 .menu-item:active, .client-row:active { transform: scale(0.985); }
 .tab:active .ico { transform: scale(0.9); }
-.tab-add { transition: transform 0.12s ease, box-shadow 0.12s ease; }
-.tab-add:active { transform: scale(0.94); }
 
 /* Pestaña activa: su pastilla se abre al cambiar de pestaña */
 .tab .ico { transition: background-color 0.18s ease, transform 0.1s ease; }
@@ -1007,7 +978,12 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   animation: greet 4.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .greeting img { width: 2.6rem; height: 2.6rem; border-radius: 50%; object-fit: cover; object-position: 50% 15%; background: var(--peach); box-shadow: 0 0 0 2px var(--peach); }
-@media (min-width: 900px) { .greeting { top: 1.2rem; } }
+/* Ordenador: debajo de la fila de «Ruta» y el ojo, para no taparlos al abrir, y en el
+   centro del mapa (sin tapar el buscador del panel) */
+@media (min-width: 900px) {
+  .greeting { top: calc(var(--map-bar-h) + 1.7rem); }
+  body:not(.layout-wide):not(.layout-mapa-tabla) .greeting { left: calc(27rem + (100vw - 27rem) / 2); }
+}
 @keyframes greet {
   0% { opacity: 0; transform: translate(-50%, -0.8rem) scale(0.96); }
   8% { opacity: 1; transform: translate(-50%, 0) scale(1); }
@@ -1099,16 +1075,6 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   .print-code .pc-text { font: 10.5pt/1.5 ui-monospace, 'Courier New', monospace; white-space: pre-wrap; word-break: break-all; border: 0.6pt solid #999; padding: 4mm; border-radius: 2mm; }
 }
 
-/* ---------- Pestañas: la elegida, con la superficie de los botones; «Más» solo con los tres puntos ---------- */
-@media (min-width: 900px) {
-  #tabs.pc { grid-template-columns: 1fr 1fr 4.4rem; gap: 0.4rem; }
-  body.layout-wide #tabs.pc, body.layout-mapa-tabla #tabs.pc { grid-template-columns: minmax(0, 12rem) minmax(0, 12rem) 4.4rem; }
-  .tab .ico, .tab[aria-current='page'] .ico { box-shadow: none; background: none; }
-  .tab.icon-only .ico { width: 1.75rem; height: 1.75rem; padding: 0; }
-  /* Pantallas con flecha de volver: fuera las pestañas de arriba; su título sube a su sitio */
-  #app:has(#panel .view-header.has-back) #tabs { display: none; }
-}
-
 /* Cabecera sin título (la lista en el ordenador): solo sus botones, a lo ancho */
 .view-header.no-title { gap: 0.6rem; }
 .view-header.no-title > .btn { flex: 1; }
@@ -1148,5 +1114,88 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 .client-list.with-alpha .client-row { padding-left: 0.6rem; }
 .client-list.with-alpha .letter-head { padding-left: calc(0.6rem + 46px + 0.85rem); }
 
+/* Clientes: lo de arriba nunca más ancho que la pantalla (con la letra muy grande, la caja del
+   buscador pedía más sitio y empujaba los tres puntos y «Tabla» fuera) */
+.list-tools { grid-template-columns: minmax(0, 1fr); }
+/* La línea de cuántos hay, con «Tabla» a la derecha (igual en los dos formatos) */
+.list-meta { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; margin-top: -0.15rem; }
+.list-meta .hint { min-width: 0; font-variant-numeric: tabular-nums; }
+.chip.table-chip { min-height: 2.45rem; padding: 0 0.9rem 0 0.75rem; }
+.chip.table-chip .ico { width: 1.25rem; height: 1.25rem; color: var(--peach); }
+
 /* «Por revisar» y «Sin ubicar» con 0: a la vista, pero tranquilos */
 .chip.zero, .chip.alert.zero, .chip.review.zero { background: var(--surface); color: var(--muted); box-shadow: var(--highlight); border-color: transparent; }
+
+/* ---------- «Añadir»: el mismo botón en los dos formatos, abajo a la derecha ---------- */
+.fab-add {
+  appearance: none; cursor: pointer; border: 0;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
+  min-height: var(--tap); padding: 0 1.3rem 0 1.05rem; border-radius: 999px;
+  background: var(--peach); color: var(--on-accent); font-weight: 800; font-size: 1.02rem; letter-spacing: -0.005em; white-space: nowrap;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22), 0 8px 22px rgba(6, 12, 18, 0.32);
+  transition: transform 0.1s ease, filter 0.14s ease;
+}
+.fab-add .ico { width: 1.5rem; height: 1.5rem; color: var(--on-accent); }
+.fab-add .ico svg { stroke-width: 2.6; }
+.fab-add:active { transform: scale(0.96); filter: brightness(0.92); }
+/* Anillo claro y oscuro: se ve igual sobre el mapa claro que sobre la lista oscura */
+.fab-add:focus-visible { outline: 3px solid var(--bar); outline-offset: 2px; box-shadow: 0 0 0 7px var(--ink), 0 8px 22px rgba(6, 12, 18, 0.32); }
+/* Móvil, mapa: en la columna de abajo a la derecha, debajo de «Dónde estoy» y por
+   encima de los créditos del mapa (OpenStreetMap), que tienen que leerse */
+:root { --fab-b: 1.9rem; }
+.fab-col { right: calc(0.75rem + env(safe-area-inset-right, 0px)); bottom: var(--fab-b); }
+/* Móvil, Clientes: en el mismo sitio que en el mapa, encima de la barra de abajo */
+.list-add { position: fixed; z-index: 7; right: calc(0.75rem + env(safe-area-inset-right, 0px)); bottom: calc(var(--tabs-h) + var(--safe-b) + var(--fab-b)); }
+/* …y la lista deja sitio debajo para que el botón no tape el último cliente */
+.view.with-add { padding-bottom: calc(var(--tap) + 2rem); }
+/* Móvil, Clientes: sin cabecera, el buscador va arriba del todo */
+.list-tools.at-top { top: 0; padding-top: calc(0.75rem + var(--safe-t)); }
+
+/* Ordenador: botones fijos sobre el mapa, aunque el panel cambie de pantalla (mapControls.js).
+   Por encima de los controles de Leaflet (1000) y por debajo de #map-overlay (1100), así
+   nunca tapan una tarjeta o una barra de las pantallas que van sobre el mapa */
+#map-controls { position: absolute; inset: 0; z-index: 1050; pointer-events: none; }
+#map-controls .mc-slot { position: absolute; display: flex; gap: 0.6rem; pointer-events: none; }
+#map-controls .mc-slot > * { pointer-events: auto; }
+#map-controls .mc-top-left { top: 0.85rem; left: 0.85rem; }
+#map-controls .mc-top-right { top: 0.85rem; right: 0.85rem; }
+#map-controls .mc-bottom-right { right: 1rem; bottom: 2rem; flex-direction: column; align-items: flex-end; }
+@media (max-width: 899px) { #map-controls { display: none; } }
+/* «Ruta» y el ojo: los mismos del móvil, en las esquinas de arriba (abajo están los botones de
+   acercar y alejar y los créditos del mapa) */
+#map-controls .map-eye { position: static; }
+#map-controls .mc-top-left { min-height: var(--map-bar-h); align-items: center; }
+/* En «Ver en el mapa» desde la tabla no hay ruta ni visitados que esconder (igual que en el móvil) */
+body.layout-mapa-tabla #map-controls .mc-top-left, body.layout-mapa-tabla #map-controls .mc-top-right { display: none; }
+
+/* Ajustes: línea de estado de la sincronización cuando está enlazada */
+.sync-line { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 0.9rem; border-radius: var(--radius, 12px); background: var(--card, transparent); border: 1px solid var(--line, rgba(128,128,128,.25)); }
+.sync-line > .ico { color: var(--mauve); width: 1.6rem; height: 1.6rem; flex: none; }
+.sync-line .main { flex: 1; min-width: 0; }
+.sync-line .t { font-weight: 700; }
+.sync-line .s { color: var(--muted); font-size: 0.88rem; }
+.sync-line .sync-details { flex: none; }
+/* Ajustes: «Guardar el mapa sin internet» y debajo cómo va */
+.map-save .sync-line { margin-top: 0.5rem; }
+.menu-item:disabled { opacity: 0.6; cursor: default; }
+
+/* «Añadir cliente»: en el móvil más estrecho con la letra «Muy grande» solo se lee «Añadir»
+   (con el texto entero ocuparía más de dos tercios de la pantalla); su nombre sigue siendo
+   «Añadir cliente» (aria-label) */
+@media (max-width: 380px) { :root[data-font='muy-grande'] .fab-add .fab-more { display: none; } }
+
+/* Tarjeta del mapa con cinco botones (con «WhatsApp»): tres arriba y dos abajo, sin huecos.
+   Si no caben tres (móvil estrecho con la letra muy grande), de dos en dos y el último a lo ancho */
+.sheet { container-type: inline-size; }
+.sheet .actions.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sheet .actions.five > :last-child { grid-column: 1 / -1; }
+@container (min-width: 15rem) {
+  .sheet .actions.five { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .sheet .actions.five > * { grid-column: span 2; }
+  .sheet .actions.five > :nth-child(n+4) { grid-column: span 3; }
+}
+
+/* Papelera: una cabecera fina por día, como las de las letras en Clientes (sus filas no
+   llevan cara, así que el texto empieza donde el nombre) */
+.trash-list .day-head { padding-left: 1rem; }
+.trash-list { padding-bottom: calc(1.5rem + var(--safe-b)); }

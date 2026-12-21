@@ -228,10 +228,6 @@ export function zoomToCluster(id) {
 function stopIcon(n, cls) {
   return L.divIcon({ html: `<div class="pin-num ${cls}">${Number(n) || ''}</div>`, className: '', iconSize: [34, 34], iconAnchor: [17, 17] });
 }
-function endIcon(iconName) {
-  return L.divIcon({ html: `<div class="pin-end"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${ICONS[iconName]}</svg></div>`, className: '', iconSize: [30, 30], iconAnchor: [15, 15] });
-}
-
 /**
  * @param route {coords:[[lat,lng]], source}
  * @param stops [{id, lat, lng, nombre, visited, current}]
@@ -244,12 +240,6 @@ export function drawRoute(route, stops, ends = {}) {
     const dashed = route.source !== 'osrm';
     L.polyline(route.coords, { color: '#ffffff', weight: 10, opacity: 0.95, interactive: false }).addTo(routeLayer);
     L.polyline(route.coords, { color: '#355c7d', weight: 5.5, opacity: 0.95, dashArray: dashed ? '2 10' : null, interactive: false }).addTo(routeLayer);
-  }
-  if (ends.end && ends.end.kind === 'casa') {
-    L.marker([ends.end.lat, ends.end.lng], { icon: endIcon('house'), interactive: false, zIndexOffset: 500 }).addTo(routeLayer);
-  }
-  if (ends.start && ends.start.kind === 'casa') {
-    L.marker([ends.start.lat, ends.start.lng], { icon: endIcon('house'), interactive: false, zIndexOffset: 500 }).addTo(routeLayer);
   }
   stops.forEach((s, i) => {
     if (!Number.isFinite(s.lat)) return;
@@ -337,6 +327,14 @@ export function getMyPosition(timeoutMs = 15000) {
 
 // ---------- Punto para colocar a mano ----------
 
+// Avisa cuando empieza o acaba la colocación a mano (true / false), para que los
+// botones de encima del mapa del ordenador se aparten mientras tanto
+const pickListeners = new Set();
+export function onPickChange(fn) { pickListeners.add(fn); return () => pickListeners.delete(fn); }
+function pickChanged() {
+  for (const fn of pickListeners) { try { fn(!!pickMarker); } catch (e) { console.error(e); } }
+}
+
 // confirmTap: si se da, se pregunta antes de mover el punto con un toque en el mapa
 export function startPick(latlng, onChange, { confirmTap = null } = {}) {
   stopPick();
@@ -348,6 +346,7 @@ export function startPick(latlng, onChange, { confirmTap = null } = {}) {
   }).addTo(map);
   pickHandler = onChange;
   pickMarker.on('dragend', () => onChange && onChange(pickMarker.getLatLng()));
+  pickChanged();
   return pickMarker;
 }
 
@@ -356,5 +355,5 @@ export function movePick(latlng) {
 }
 
 export function stopPick() {
-  if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; pickHandler = null; }
+  if (pickMarker) { map.removeLayer(pickMarker); pickMarker = null; pickHandler = null; pickChanged(); }
 }

@@ -55,7 +55,9 @@ export function popover(anchor, content, { cls = '', label = '', onClose = null 
     window.removeEventListener('resize', closePopover);
   };
   current = { el, off, onClose, anchor };
-  const first = el.querySelector('input[type="search"], button, input');
+  // Con el dedo no se pone el cursor en el buscador (sacaría el teclado y taparía la lista)
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  const first = el.querySelector(touch ? 'button' : 'input[type="search"], button, input');
   if (first) setTimeout(() => first.focus(), 0);
   return { el, close: closePopover };
 }

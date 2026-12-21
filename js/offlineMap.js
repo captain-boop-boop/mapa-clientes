@@ -1,17 +1,17 @@
 // Mapa guardado para usar sin cobertura.
-// Se baja, cuando él lo pide, el mapa de la Comunidad de Madrid con poco detalle y,
-// con detalle de calles, la zona de alrededor de cada cliente. Respeta las normas de
-// OpenFreeMap para descargas: como mucho 3.000 trozos y 50 MB por descarga, 4 a la vez
-// y siempre empezada por el usuario. Si queda más, se sigue con otra descarga.
+// Se baja, cuando él lo pide en Ajustes (ver mapSave.js), el mapa de la Comunidad de Madrid. Cada
+// pulsación es una descarga dentro de las normas de OpenFreeMap (ver tilePlan.js): como mucho
+// 3.000 trozos y 50 MB, 4 a la vez. Si queda algo, se sigue con otra pulsación sin repetir lo ya
+// guardado. Al actualizar uno viejo se vuelven a bajar los trozos y se cambian por los nuevos.
 
 import { kvGet, kvSet } from './store.js';
-import { planTiles, LIMIT_TILES, LIMIT_BYTES } from './tilePlan.js';
+import { planTiles, planVersion, savedAfterPass, LIMIT_TILES, LIMIT_BYTES, FONTS, RANGES } from './tilePlan.js';
 
 export const SAVED_CACHE = 'mapa-guardado-v1';
 const OFM = 'https://tiles.openfreemap.org';
-const PARALLEL = 4;
-const FONTS = ['Noto Sans Regular', 'Noto Sans Bold', 'Noto Sans Italic'];
-const RANGES = ['0-255', '256-511', '8192-8447'];
+const PARALLEL = 4; // peticiones a la vez, como mucho (norma de OpenFreeMap)
+// Se deja de pedir trozos un poco antes de los 50 MB, para que los que ya se están bajando no pasen
+const SIZE_MARGIN = PARALLEL * 1024 * 1024;
 
 // La versión del mapa cambia cada semana; se guarda sin ella para que no se pierda al cambiar
 export function canonicalTileKey(url) {
@@ -22,15 +22,16 @@ export async function savedInfo() {
   try { return (await kvGet('mapaGuardado')) || null; } catch (e) { return null; }
 }
 
-// Descarga una tanda (lo que falte, hasta los límites). onProgress({done, total, bytes})
-export async function saveMap(points, { onProgress = () => {}, signal } = {}) {
+// Una descarga (lo que falte, hasta los límites). onProgress({done, total, bytes}).
+// desde: al actualizar, los trozos guardados antes de esa fecha cuentan como que faltan.
+export async function saveMap(points, { onProgress = () => {}, signal, desde = null } = {}) {
   if (!('caches' in window)) throw new Error('Este navegador no puede guardar el mapa.');
   const cache = await caches.open(SAVED_CACHE);
   const tj = await (await fetch(`${OFM}/planet`, { cache: 'no-store', signal })).json();
   const template = tj.tiles && tj.tiles[0];
   if (!template) throw new Error('No se ha podido leer el índice del mapa.');
 
-  // Qué falta por guardar
+  // Qué falta por guardar (primero las letras, luego de lejos a cerca)
   const wanted = planTiles(points).map((t) => {
     const [z, x, y] = t.split('/');
     return template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
@@ -38,10 +39,18 @@ export async function saveMap(points, { onProgress = () => {}, signal } = {}) {
   for (const f of FONTS) for (const r of RANGES) wanted.unshift(`${OFM}/fonts/${encodeURIComponent(f)}/${r}.pbf`);
   const missing = [];
   for (const url of wanted) {
-    if (!(await cache.match(canonicalTileKey(url)))) missing.push(url);
+    const hit = await cache.match(canonicalTileKey(url));
+    if (!hit || (desde && !((hit.headers.get('X-Guardado') || '') >= desde))) missing.push(url);
   }
+  const prev = await savedInfo();
+  const pass = (pendientes, cancelado, bytes) => savedAfterPass({
+    prev, plan: planVersion(), now: new Date().toISOString(), desde, total: wanted.length, pendientes, cancelado, bytes,
+  });
+  // Si se cierra la app a mitad, Ajustes dirá «Seguir guardando…»
+  if (missing.length) await kvSet('mapaGuardado', pass(missing.length, true, 0));
   const batch = missing.slice(0, LIMIT_TILES);
   let done = 0;
+  let failed = 0;
   let bytes = 0;
   let stoppedBySize = false;
   let next = 0;
@@ -52,15 +61,19 @@ export async function saveMap(points, { onProgress = () => {}, signal } = {}) {
       if (signal && signal.aborted) return;
       const url = batch[next++];
       try {
-        const res = await fetch(url, { mode: 'cors', signal });
-        if (res.ok) {
+        // Al actualizar, de internet (ni la caché del navegador ni la de la app)
+        const res = await fetch(url, { mode: 'cors', signal, cache: desde ? 'reload' : 'default' });
+        if (res.status === 404 || res.status === 204) {
+          // No hay trozo ahí (mar de nada, sin datos): no es un fallo
+        } else if (res.ok) {
           const blob = await res.blob();
           bytes += blob.size;
           await cache.put(canonicalTileKey(url), new Response(blob, { headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/x-protobuf', 'X-Guardado': new Date().toISOString() } }));
-          if (bytes >= LIMIT_BYTES) stoppedBySize = true;
-        }
+          if (bytes >= LIMIT_BYTES - SIZE_MARGIN) stoppedBySize = true;
+        } else failed++;
       } catch (e) {
         if (signal && signal.aborted) return;
+        failed++;
       }
       done++;
       onProgress({ done, total: batch.length, bytes });
@@ -68,33 +81,7 @@ export async function saveMap(points, { onProgress = () => {}, signal } = {}) {
   }
   await Promise.all(Array.from({ length: PARALLEL }, worker));
 
-  const prev = (await savedInfo()) || { tiles: 0, bytes: 0 };
-  const left = missing.length - done;
-  const info = {
-    fecha: new Date().toISOString(),
-    tiles: (prev.tiles || 0) + done,
-    bytes: (prev.bytes || 0) + bytes,
-    pendientes: Math.max(0, left),
-    cancelado: !!(signal && signal.aborted),
-  };
+  const info = pass(Math.max(0, missing.length - done) + failed, !!(signal && signal.aborted), bytes);
   await kvSet('mapaGuardado', info);
   return info;
-}
-
-export async function deleteSavedMap() {
-  if ('caches' in window) await caches.delete(SAVED_CACHE);
-  await kvSet('mapaGuardado', null);
-}
-
-// Cuánto falta (para avisar antes de empezar)
-export async function pendingCount(points) {
-  if (!('caches' in window)) return null;
-  const cache = await caches.open(SAVED_CACHE);
-  const plan = planTiles(points);
-  let n = 0;
-  for (const t of plan) {
-    // Se comprueba por la forma sin versión
-    if (!(await cache.match(`${OFM}/planet/${t}.pbf`))) n++;
-  }
-  return n;
 }

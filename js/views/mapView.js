@@ -2,14 +2,14 @@
 import { avatarEl } from '../avatar.js';
 import { h, icon, clear, toast } from '../ui.js';
 import { state, activeClients, getClient, inRoute, addToRoute, removeFromRoute, setSetting } from '../store.js';
-import { navigate, goBack } from '../app.js';
+import { navigate, goBack, isWide } from '../app.js';
 import { mapIds } from '../selection.js';
 import * as mapMod from '../map.js';
 import { me } from '../map.js';
 import { geo } from '../geoqueue.js';
-import { norm, addressLine, hasLocation, telHref, primaryPhone, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
+import { norm, addressLine, hasLocation, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
-import { distanceTo, emptyClients, isApprox, phoneAttrs, dotClass } from './common.js';
+import { distanceTo, emptyClients, isApprox, dotClass, settingsButton, addButton, routeChip, eyeButton, phoneActions } from './common.js';
 import { fitPlaceholder } from './fitPlaceholder.js';
 
 let fittedOnce = false;
@@ -38,7 +38,7 @@ function fromTableBar(ids) {
     icon('file-spreadsheet'),
     h('div.txt',
       h('b', list.length === 1 ? 'Viendo 1 cliente de la tabla' : `Viendo ${list.length} clientes de la tabla`),
-      away ? h('span', away === 1 ? '1 no sale porque no está colocado en el mapa' : `${away} no salen porque no están colocados en el mapa`) : null),
+      away ? h('span', away === 1 ? '1 no sale porque está sin ubicar' : `${away} no salen porque están sin ubicar`) : null),
     h('button.btn', { type: 'button', onclick: () => goBack('#/tabla') }, icon('arrow-left'), 'Volver a la tabla'));
 }
 
@@ -73,39 +73,34 @@ export default function mapView(ctx) {
   }
   input.addEventListener('input', showResults);
   const search = h('div.map-search',
-    h('div.search', icon('search'), input, clearBtn,
-      h('button.menu-btn', { type: 'button', 'aria-label': 'Ajustes', onclick: () => navigate('#/mas') }, icon('settings'))),
+    h('div.search', icon('search'), input, clearBtn, settingsButton()),
     results);
 
   // ----- Botones sobre el mapa: distancias y ruta -----
-  const chips = h('div.map-chips');
-  function renderChips() {
-    const on = !!state.settings.distancias;
-    const n = state.route.stops.length;
-    chips.replaceChildren(
-      h('button.map-chip', {
-        type: 'button', 'aria-pressed': String(on),
-        onclick: async () => {
-          const v = !state.settings.distancias;
-          setSetting('distancias', v);
-          mapMod.setRings(v);
-          renderChips();
-          if (v) {
-            if (!me.pos) {
-              toast('Buscando tu posición…');
-              const p = await mapMod.getMyPosition(15000);
-              if (!p) { toast('No se ha podido saber dónde estás.'); return; }
-            }
-            mapMod.focusPoint(me.pos[0], me.pos[1], 11);
-          }
-        },
-      }, icon('circle-dot'), 'Distancias'),
-      h('button.map-chip', { type: 'button', onclick: () => navigate('#/ruta') }, icon('route'), 'Ruta del día', n ? h('span.badge', String(n)) : null));
-  }
-  renderChips();
+  const distChip = h('button.map-chip', {
+    type: 'button',
+    onclick: async () => {
+      const v = !state.settings.distancias;
+      setSetting('distancias', v);
+      mapMod.setRings(v);
+      renderDist();
+      if (v) {
+        if (!me.pos) {
+          toast('Buscando tu posición…');
+          const p = await mapMod.getMyPosition(15000);
+          if (!p) { toast('No se ha podido saber dónde estás.'); return; }
+        }
+        mapMod.focusPoint(me.pos[0], me.pos[1], 11);
+      }
+    },
+  }, icon('circle-dot'), 'Distancias');
+  function renderDist() { distChip.setAttribute('aria-pressed', String(!!state.settings.distancias)); }
+  renderDist();
+  const chips = h('div.map-chips', distChip, routeChip(ctx.subscribe));
   if (!tableIds) mapMod.setRings(!!state.settings.distancias);
 
-  // ----- Avisos (ubicando clientes) -----
+  // ----- Avisos pasajeros: ubicando clientes y sin conexión -----
+  // (los que no se han podido ubicar están en Clientes, «Sin ubicar»)
   const banner = h('div');
   function renderBanner() {
     clear(banner);
@@ -113,24 +108,18 @@ export default function mapView(ctx) {
       const pct = geo.total ? Math.round((geo.done / geo.total) * 100) : 0;
       banner.appendChild(h('div.map-banner', icon('map-pin'),
         h('div', { style: { flex: 1 } },
-          h('div', `Colocando clientes en el mapa: ${geo.done} de ${geo.total}`),
+          h('div', `Ubicando clientes en el mapa: ${geo.done} de ${geo.total}`),
           h('div.progress', h('div', { style: { width: pct + '%' } })))));
       return;
     }
-    const bad = activeClients().filter((c) => c.geo === 'fallo' || c.geo === 'pueblo').length;
     if (geo.offline) {
-      banner.appendChild(h('div.map-banner', icon('triangle-alert'), h('div', { style: { flex: 1 } }, 'Sin conexión: algunos clientes se colocarán en el mapa cuando vuelva internet.')));
-    } else if (bad && !ctx.dismissedBad) {
-      banner.appendChild(h('div.map-banner', icon('triangle-alert'),
-        h('div', { style: { flex: 1 } }, bad === 1 ? '1 cliente por colocar bien' : `${bad} clientes por colocar bien`),
-        h('button.btn.small', { style: { minHeight: '2.8rem' }, onclick: () => navigate('#/sin-ubicar') }, 'Revisar'),
-        h('button.btn.btn-icon.small.btn-ghost', { 'aria-label': 'Cerrar aviso', onclick: () => { ctx.dismissedBad = true; renderBanner(); } }, icon('x'))));
+      banner.appendChild(h('div.map-banner', icon('triangle-alert'), h('div', { style: { flex: 1 } }, 'Sin conexión: algunos clientes se ubicarán en el mapa cuando vuelva internet.')));
     }
   }
 
-  // ----- Botones flotantes -----
+  // ----- Botones flotantes: «Dónde estoy» encima de «Añadir» -----
   const locateBtn = h('button.fab.round', { type: 'button', 'aria-label': 'Dónde estoy', title: 'Dónde estoy', onclick: centerOnMe }, icon('locate-fixed'));
-  const fabs = h('div.fab-col', locateBtn);
+  const fabs = h('div.fab-col', locateBtn, addButton());
 
   async function centerOnMe() {
     if (me.pos) { mapMod.focusPoint(me.pos[0], me.pos[1], 15); return; }
@@ -142,16 +131,7 @@ export default function mapView(ctx) {
   }
 
   // ----- Ocultar visitados (solo icono, arriba a la derecha; se recuerda en este aparato) -----
-  const eyeBtn = h('button.map-eye', { type: 'button', onclick: () => { setSetting('ocultarVisitados', !state.settings.ocultarVisitados); renderEye(); } });
-  function renderEye() {
-    const off = !!state.settings.ocultarVisitados;
-    clear(eyeBtn);
-    eyeBtn.classList.toggle('off', off);
-    eyeBtn.append(icon(off ? 'eye-off' : 'eye'));
-    eyeBtn.setAttribute('aria-label', off ? 'Mostrar visitados' : 'Ocultar visitados');
-    eyeBtn.setAttribute('title', off ? 'Mostrar visitados' : 'Ocultar visitados');
-  }
-  renderEye();
+  const eyeBtn = eyeButton(ctx.subscribe);
 
   // ----- Vacío -----
   const empty = h('div', { style: { position: 'absolute', left: '0.75rem', right: '0.75rem', top: '5rem', maxWidth: '30rem', background: 'var(--page)', borderRadius: '1rem', boxShadow: '0 2px 12px rgba(0,0,0,.4)' } }, emptyClients());
@@ -166,6 +146,9 @@ export default function mapView(ctx) {
     const d = distanceTo(c);
     const lv = lastVisit(c);
     const routed = inRoute(c.id);
+    const phone = phoneActions(c);
+    // Con cinco botones (con «WhatsApp») van tres arriba y dos abajo (app.css)
+    const five = phone.length + (hasLocation(c) ? 1 : 0) + 2 === 5;
     const sheet = h('div.sheet', { role: 'dialog', 'aria-label': c.nombre },
       h('div.sheet-grip'),
       h('div.sheet-head',
@@ -174,9 +157,10 @@ export default function mapView(ctx) {
         h('button.btn.btn-icon.small.btn-ghost', { 'aria-label': 'Cerrar', onclick: () => select(null) }, icon('x'))),
       addressLine(c) ? h('div.meta.addr', addressLine(c)) : null,
       h('div.meta', [Number.isFinite(d) ? `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche` : null, lv ? 'Visitado ' + formatRelative(lv) : null].filter(Boolean).join('. ')),
-      isApprox(c) ? h('div.warn', icon('triangle-alert'), 'Posición aproximada') : null,
-      h('div.actions', { style: { marginTop: '0.9rem' } },
-        primaryPhone(c) ? h('a.action', { href: telHref(primaryPhone(c)), ...phoneAttrs(c, primaryPhone(c)) }, icon('phone'), 'Llamar') : null,
+      isApprox(c) ? h('div.warn', icon('triangle-alert'), 'Ubicación aproximada') : null,
+      // «Llamar» y «WhatsApp» como en la ficha (en el ordenador, ninguno)
+      h('div.actions' + (five ? '.five' : ''), { style: { marginTop: '0.9rem' } },
+        ...phone,
         hasLocation(c) ? h('a.action.primary', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
         h('button.action' + (routed ? '.on' : ''), {
           type: 'button',
@@ -208,15 +192,14 @@ export default function mapView(ctx) {
     search.hidden = !has;
     chips.hidden = !has;
     eyeBtn.hidden = !has;
-    renderChips();
     renderBanner();
     if (selectedId) renderSheet();
   }
 
-  if (tableIds) {
-    fabs.hidden = true;
-    overlay.append(fromTableBar(tableIds), sheetHolder);
-  } else overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
+  // Desde la tabla: la barra para volver arriba y, en el móvil, «Dónde estoy» y «Añadir» como en
+  // el mapa de siempre (en el ordenador «Añadir» ya está sobre el mapa, y no se usa la ubicación)
+  if (tableIds) overlay.append(...[fromTableBar(tableIds), isWide() ? null : fabs, sheetHolder].filter(Boolean));
+  else overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
   function fitAll() {
     const pts = activeClients().filter(hasLocation).map((c) => [c.lat, c.lng]);
     if (pts.length) { mapMod.fitPoints(pts, 50); fittedOnce = true; }

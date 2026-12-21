@@ -25,22 +25,22 @@ export async function goBack(fallback = '#/mapa') {
 
 export const isWide = () => window.matchMedia('(min-width: 900px)').matches;
 // En el ordenador se carga el Excel y se cambian datos; en el móvil solo se
-// consultan, se añaden clientes con el + y se apuntan notas y visitas.
+// consultan, se añaden clientes con «Añadir» y se apuntan notas y visitas.
 export const isDesktop = () => isWide();
 
 // ---------- Ruta ----------
 
 export const routeInfo = { loading: false, route: null, key: null, start: null, end: null, error: null };
 
+export const returnsToStart = () => state.settings.routeEnd === 'salida' || state.settings.routeEnd === 'casa';
+
 export function routeEnds() {
   const s = state.settings;
-  const casa = s.casa && Number.isFinite(s.casa.lat) ? { lat: s.casa.lat, lng: s.casa.lng, kind: 'casa' } : null;
+  // Ajustes viejos con «casa» se toman como «donde estoy» y «punto de salida».
   let start = null;
-  if (s.routeStart === 'casa' && casa) start = casa;
-  else if (me.pos) start = { lat: me.pos[0], lng: me.pos[1], kind: 'me' };
+  if (me.pos) start = { lat: me.pos[0], lng: me.pos[1], kind: 'me' };
   let end = null;
-  if (s.routeEnd === 'casa' && casa) end = casa;
-  else if (s.routeEnd === 'salida' && start) end = { ...start };
+  if (returnsToStart() && start) end = { ...start };
   return { start, end };
 }
 
@@ -102,14 +102,12 @@ export async function bestOrder() {
   const stops = routeStops().filter(hasLocation);
   if (stops.length < 2) return null;
   let { start, end } = routeEnds();
-  if (!start && state.settings.routeStart === 'ubicacion') {
+  if (!start && !isDesktop()) {
     const p = await getMyPosition(8000);
     if (p) start = { lat: p[0], lng: p[1], kind: 'me' };
   }
   const startPt = start ? [start.lat, start.lng] : [stops[0].lat, stops[0].lng];
-  let endArg = null;
-  if (end) endArg = end.kind === 'casa' ? [end.lat, end.lng] : 'start';
-  if (state.settings.routeEnd === 'salida') endArg = 'start';
+  const endArg = end || returnsToStart() ? 'start' : null;
   const ids = await optimizeOrder(startPt, stops.map((c) => ({ id: c.id, lat: c.lat, lng: c.lng })), endArg);
   const unlocated = state.route.stops.filter((id) => !ids.includes(id));
   return [...ids, ...unlocated];

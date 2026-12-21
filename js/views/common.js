@@ -3,18 +3,89 @@ import { avatarEl } from '../avatar.js';
 import { h, icon, clear, toast, confirmDialog, textDialog } from '../ui.js';
 import { goBack, navigate, isDesktop } from '../app.js';
 import { me } from '../map.js';
-import { haversine, hasLocation, formatDistance, formatDriveTime, formatRelative, formatDateLong, lastVisit, daysAgo, activeNotes } from '../model.js';
+import { haversine, hasLocation, formatDistance, formatDriveTime, formatRelative, formatDateLong, lastVisit, daysAgo, activeNotes, primaryPhone, telHref, isMobileES, whatsappHref } from '../model.js';
 import * as store from '../store.js';
 import { inRoute, getClient } from '../store.js';
 
-// Con flecha de volver, en el ordenador se quitan las pestañas de arriba y este
-// título sube a su sitio (ver .has-back en app.css). Sin título (title null)
-// quedan solo los botones.
+// Cabecera de una pantalla, con la flecha de volver (backTo: adónde, si no hay
+// pantalla anterior). Sin título (title null) quedan solo los botones.
 export function header(title, { back = true, backTo = '#/mapa', actions = [] } = {}) {
   return h('header.view-header' + (back ? '.has-back' : '') + (title == null ? '.no-title' : ''),
     back ? h('button.btn.btn-icon.btn-ghost', { onclick: () => goBack(backTo), 'aria-label': 'Volver' }, icon('arrow-left')) : null,
     title == null ? null : h('h1', title),
     ...actions);
+}
+
+// Ajustes: los tres puntos, siempre a la derecha de la fila del buscador
+// (en el mapa del móvil y en Clientes, en los dos formatos)
+export function settingsButton() {
+  return h('button.menu-btn', { type: 'button', 'aria-label': 'Ajustes', title: 'Ajustes', onclick: () => navigate('#/mas') }, icon('ellipsis'));
+}
+
+// «Añadir cliente»: el mismo botón en los dos formatos, abajo a la derecha (móvil: en
+// el mapa y en Clientes; ordenador: sobre el mapa, ver mapControls.js). En el móvil
+// estrecho con la letra más grande solo se lee «Añadir» (app.css), para que no tape media
+// pantalla; quien no ve oye siempre «Añadir cliente».
+export function addButton() {
+  return h('button.fab-add', { type: 'button', 'aria-label': 'Añadir cliente', onclick: () => navigate('#/nuevo') },
+    icon('plus'), h('span', 'Añadir', h('span.fab-more', ' cliente')));
+}
+
+// Al borrar un cliente, siempre la misma frase para recuperarlo
+export const RECOVER_TEXT = 'Lo tienes en Ajustes, Papelera.';
+
+// «¿Borrar a X?» de la ficha y de «Editar contacto»
+export function askDeleteClient(c) {
+  return confirmDialog({ title: `¿Borrar a ${c.nombre}?`, text: `Irá a la papelera. ${RECOVER_TEXT}`, ok: 'Borrar cliente', danger: true });
+}
+
+// «Llamar» y «WhatsApp» (este solo si el teléfono es un móvil español) de la ficha y de la
+// tarjeta del mapa. En el ordenador no se llama ni se manda nada: ninguno.
+export function phoneActions(c) {
+  const tel = primaryPhone(c);
+  if (!tel || isDesktop()) return [];
+  return [
+    h('a.action', { href: telHref(tel), ...phoneAttrs(c, tel) }, icon('phone'), 'Llamar'),
+    isMobileES(tel) ? h('a.action', { href: whatsappHref(tel), target: '_blank', rel: 'noopener', ...phoneAttrs(c, tel) }, icon('message-circle'), 'WhatsApp') : null,
+  ].filter(Boolean);
+}
+
+// Botones sobre el mapa que comparten los dos formatos (móvil: mapView; ordenador:
+// mapControls). subscribe: cómo enterarse de los cambios (en una pantalla,
+// ctx.subscribe, que se quita sola al salir; fuera de las pantallas, on del store).
+
+// «Ruta»: abre la ruta y lleva el número de paradas
+export function routeChip(subscribe) {
+  const badge = h('span.badge', { hidden: true });
+  const btn = h('button.map-chip.route-chip', {
+    type: 'button',
+    // Si la ruta ya está abierta no se apila otra vez (si no, «Volver» tendría que pulsarse dos veces)
+    onclick: () => { if (location.hash !== '#/ruta') navigate('#/ruta'); },
+  }, icon('route'), 'Ruta', badge);
+  const render = () => {
+    const n = store.state.route.stops.length;
+    badge.textContent = n ? String(n) : '';
+    badge.hidden = !n;
+  };
+  render();
+  subscribe((reason) => { if (reason === 'route' || reason === 'clients') render(); });
+  return btn;
+}
+
+// El ojo: esconde o enseña los clientes visitados hoy (se recuerda en este aparato)
+export function eyeButton(subscribe) {
+  const btn = h('button.map-eye', { type: 'button', onclick: () => store.setSetting('ocultarVisitados', !store.state.settings.ocultarVisitados) });
+  const render = () => {
+    const off = !!store.state.settings.ocultarVisitados;
+    const label = off ? 'Mostrar visitados' : 'Ocultar visitados';
+    btn.classList.toggle('off', off);
+    btn.replaceChildren(icon(off ? 'eye-off' : 'eye'));
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+  };
+  render();
+  subscribe((reason) => { if (reason === 'settings') render(); });
+  return btn;
 }
 
 export function distanceTo(c) {
@@ -63,17 +134,15 @@ export function emptyClients() {
     return h('div.empty',
       logo(72),
       h('h2', 'Todavía no hay clientes'),
-      h('p', 'Cuando este móvil esté enlazado con el ordenador, aquí saldrán los clientes del Excel. Mientras, puedes añadir uno con el botón +.'),
-      h('div.stack',
-        h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir un cliente')));
+      h('p', { style: { marginBottom: 0 } }, 'Cuando este móvil esté enlazado con el ordenador, aquí saldrán los clientes del Excel. Mientras, puedes añadir uno con el botón «Añadir cliente» de abajo.'));
   }
   return h('div.empty',
     logo(72),
     h('h2', 'Todavía no hay clientes'),
     h('p', 'Carga el Excel con los clientes y aparecerán en el mapa. También puedes añadirlos uno a uno.'),
     h('div.stack',
-      h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar el Excel'),
-      h('button.btn.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir un cliente'),
+      h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar Excel'),
+      h('button.btn.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir cliente'),
       h('button.btn.btn-ghost.btn-block', { onclick: () => navigate('#/sincronizar') }, icon('link'), 'Enlazar con el móvil')));
 }
 
