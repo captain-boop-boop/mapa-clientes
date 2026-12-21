@@ -408,7 +408,7 @@ def scenario_import(pw):
     m = App(pw)
     m.open('#/importar')
     check('se carga desde el ordenador' in m.page.inner_text('#panel'), 'en el móvil no deja cargar el Excel')
-    check(m.page.get_by_text('Cargar el Excel').count() == 0 or 'ordenador' in m.page.inner_text('#panel'), 'sin botón de cargar en el móvil')
+    check(m.page.get_by_text('Elegir el archivo Excel').count() == 0, 'sin botón de cargar en el móvil')
     m.close()
     app = App(pw, width=1366, height=820, mobile=False)
     app.open()
@@ -682,6 +682,7 @@ def scenario_map_and_client(pw):
     app.page.wait_for_timeout(700)
     app.shot('22-tarjeta')
     check(app.page.locator('.sheet h2').inner_text() == 'Gestoría Ruiz', 'abre la tarjeta del cliente')
+    check(app.page.locator('.sheet .action', has_text='WhatsApp').count() == 0, 'un fijo: sin «WhatsApp» en la tarjeta (como en la ficha)')
     app.page.locator('.sheet a.action', has_text='Llamar').click()
     app.page.wait_for_timeout(300)
     check('¿Llamar a Gestoría Ruiz?' in app.page.inner_text('#modal-root'), 'pregunta antes de llamar')
@@ -742,6 +743,28 @@ def scenario_map_and_client(pw):
     st = app.state()
     nuevo = [c for c in st['clients'].values() if c['nombre'] == 'Cafetería Nueva'][0]
     check(nuevo['geo'] == 'exacta' and nuevo['lat'], 'cliente nuevo ubicado')
+    # Un móvil: «WhatsApp» en la tarjeta del mapa, igual que en la ficha
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(500)
+    app.page.fill('.map-search input', 'dental')
+    app.page.wait_for_timeout(300)
+    app.page.locator('.search-results button').first.click()
+    app.page.wait_for_timeout(700)
+    wa = app.page.locator('.sheet a.action', has_text='WhatsApp')
+    labels = app.page.eval_on_selector_all('.sheet .actions > *', 'els => els.map((e) => e.innerText.trim())')
+    check(wa.count() == 1 and wa.get_attribute('href') == 'https://wa.me/34612334556' and labels == ['Llamar', 'WhatsApp', 'Llévame', 'A la ruta', 'Ficha'],
+          'un móvil: la tarjeta del mapa tiene «WhatsApp» junto a «Llamar»: %s' % labels)
+    tops = app.page.eval_on_selector_all('.sheet .actions > *', 'els => els.map((e) => Math.round(e.getBoundingClientRect().top))')
+    check(tops[0] == tops[1] == tops[2] and tops[3] == tops[4] and tops[3] > tops[0], 'cinco botones: tres arriba y dos abajo (%s)' % tops)
+    app.shot('25b-tarjeta-whatsapp')
+    wa.click()
+    app.page.wait_for_timeout(300)
+    check('¿Abrir WhatsApp con Clínica Dental Alcorcón?' in app.page.inner_text('#modal-root'), 'pregunta antes de abrir WhatsApp')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(300)
+    app.page.locator('.sheet .action', has_text='Ficha').click()
+    app.page.wait_for_timeout(700)
+    check(app.page.locator('#panel a.action', has_text='WhatsApp').get_attribute('href') == 'https://wa.me/34612334556', 'y la ficha, el mismo «WhatsApp»')
     # Lista
     app.page.goto(BASE + '#/clientes')
     app.page.wait_for_timeout(500)
@@ -793,6 +816,28 @@ def scenario_route(pw):
     app.shot('35-siguiente')
     st = app.state()
     check(len(st['route']['visited']) == 1 and st['route']['current'] == 1, 'pasa a la siguiente parada')
+    check(app.page.inner_text('#panel .view-header h1') == 'Ruta', 'la pantalla se llama «Ruta»')
+    # Al terminar: «Volver a la lista» es el principal y «Vaciar la ruta», discreto, pregunta antes
+    for _ in range(4):
+        app.click_text('Saltar este')
+        app.page.wait_for_timeout(300)
+    check('Ruta terminada' in app.page.inner_text('#panel'), 'ruta terminada')
+    vaciar = app.page.locator('#panel .btn', has_text='Vaciar la ruta')
+    check(app.page.locator('#panel .btn.btn-primary', has_text='Volver a la lista').count() == 1
+          and 'btn-primary' not in vaciar.get_attribute('class') and vaciar.locator('.ico').count() == 0,
+          '«Volver a la lista» es el botón principal; «Vaciar la ruta», discreto y sin papelera')
+    app.shot('35b-ruta-terminada')
+    vaciar.click()
+    app.page.wait_for_timeout(300)
+    check('¿Vaciar la ruta?' in app.page.inner_text('#modal-root'), '«Vaciar la ruta» pregunta antes')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(300)
+    check(len(app.state()['route']['stops']) == 5, 'con «No, cancelar» la ruta se queda')
+    vaciar.click()
+    app.page.wait_for_timeout(300)
+    app.page.locator('.modal .btn-danger').click()
+    app.page.wait_for_timeout(400)
+    check(len(app.state()['route']['stops']) == 0, 'al aceptar, la ruta se vacía')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
@@ -817,7 +862,7 @@ def scenario_backup(pw):
 
 
 AJUSTES_QUITADOS = ['Enviar copia de seguridad', 'Recuperar o unir una copia', 'Saludo al abrir', 'Mapa sin cobertura', 'Mi casa',
-                    'Clientes sin ubicar', 'Borrar todos los datos', 'Sacar un Excel', 'Cargar el Excel', 'Ver la tabla', 'Copia de seguridad']
+                    'Clientes sin ubicar', 'Borrar todos los datos', 'Sacar un Excel', 'Cargar el Excel', 'Cargar Excel', 'Ver la tabla', 'Copia de seguridad']
 
 
 def scenario_ajustes(pw):
@@ -911,7 +956,8 @@ def scenario_extra(pw):
     app.page.locator('.client-row', has_text='Sin Sitio').click()
     app.page.wait_for_timeout(600)
     app.shot('52-ficha-sin-ubicar')
-    check('entra en Editar contacto' in app.page.inner_text('#panel'), 'la ficha indica dónde corregir la posición')
+    check('entra en «Editar contacto»' in app.page.inner_text('#panel'), 'la ficha indica dónde corregir la ubicación')
+    check('coloc' not in app.page.inner_text('#panel').lower(), 'dice «ubicar», nunca «colocar»')
     app.page.locator('button', has_text='Editar contacto').click()
     app.page.wait_for_timeout(600)
     box = app.page.locator('#map').bounding_box()
@@ -948,22 +994,54 @@ def scenario_extra(pw):
     app.page.wait_for_timeout(500)
     check(app.page.get_by_text('Borrar cliente').count() == 0 and app.page.get_by_text('Cambiar datos').count() == 0, 'en la ficha del móvil solo se consulta')
     check(app.page.locator('button', has_text='Editar contacto').count() >= 1, 'la ficha del móvil tiene Editar contacto')
+    # Borrar en el móvil (en «Editar contacto»): la misma frase para recuperarlo y la salida «No, cancelar»
+    app.page.locator('button', has_text='Editar contacto').click()
+    app.page.wait_for_timeout(500)
+    app.page.locator('button', has_text='Borrar cliente').click()
+    app.page.wait_for_timeout(300)
+    modal = app.page.inner_text('#modal-root')
+    check('Lo tienes en Ajustes, Papelera.' in modal and 'No, cancelar' in modal, 'al borrar en el móvil: «Lo tienes en Ajustes, Papelera.» y «No, cancelar»')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(300)
+    check(not app.state()['clients'][cid].get('borrado'), 'con «No, cancelar» no se borra')
+    app.page.goto(BASE + f'#/cliente/{cid}')
+    app.page.wait_for_timeout(500)
     # Borrar y recuperar, en el ordenador
     app.page.set_viewport_size({'width': 1366, 'height': 820})
     app.page.wait_for_timeout(600)
     app.click_text('Borrar cliente')
     app.page.wait_for_timeout(300)
+    check('Irá a la papelera. Lo tienes en Ajustes, Papelera.' in app.page.inner_text('#modal-root'), 'al borrar en el ordenador, la misma frase para recuperarlo')
     app.page.locator('.modal .btn-danger').click()
     app.page.wait_for_timeout(600)
     check(app.state()['clients'][cid].get('borrado'), 'cliente en la papelera')
-    app.page.goto(BASE + '#/papelera')
-    app.page.wait_for_timeout(400)
-    app.shot('57b-papelera')
-    app.page.locator('button', has_text='Recuperar').first.click()
+    # Otros dos borrados: uno ayer y otro de una versión muy antigua (sin fecha de borrado)
+    others = app.page.evaluate('''() => { const s = window.__app.store; const ids = Object.values(s.state.clients).filter((c) => !c.borrado).slice(0, 2).map((c) => c.id);
+      ids.forEach((i) => s.deleteClient(i));
+      const ayer = new Date(); ayer.setDate(ayer.getDate() - 1); s.state.clients[ids[0]].borrado = ayer.toISOString();
+      s.state.clients[ids[1]].borrado = true; s.save('clients');
+      return ids.map((i) => s.state.clients[i].nombre); }''')
+    for w, h in ((1366, 820), (412, 880)):
+        app.page.set_viewport_size({'width': w, 'height': h})
+        app.page.goto(BASE + '#/mapa')
+        app.page.wait_for_timeout(300)
+        app.page.goto(BASE + '#/papelera')
+        app.page.wait_for_timeout(500)
+        heads = app.page.eval_on_selector_all('#panel .day-head', 'els => els.map((e) => e.textContent)')
+        names = app.page.eval_on_selector_all('#panel .trash-list .client-row .name', 'els => els.map((e) => e.textContent)')
+        fmt = 'ordenador' if w > 900 else 'móvil'
+        check(heads == ['Hoy', 'Ayer', 'Antes'] and names == ['Sin Sitio', others[0], others[1]],
+              f'{fmt}: papelera por día de borrado, lo último arriba, con «Antes» al final: {heads} {names}')
+        h0 = rect(app, '#panel .day-head')
+        check(app.page.eval_on_selector('#panel .day-head', 'e => e.classList.contains("letter-head")') and h0['b'] - h0['t'] < 40,
+              f'{fmt}: cabeceras finas, como las de las letras')
+        check(app.page.get_by_text('Vaciar').count() == 0, f'{fmt}: sin «Vaciar la papelera»')
+        app.shot('57b-papelera-' + ('pc' if w > 900 else 'movil'))
+    app.page.locator('.trash-list .client-row', has_text='Sin Sitio').locator('button', has_text='Recuperar').click()
     app.page.wait_for_timeout(300)
     check(not app.state()['clients'][cid].get('borrado'), 'cliente recuperado')
-    app.page.set_viewport_size({'width': 412, 'height': 880})
-    app.page.wait_for_timeout(600)
+    app.page.evaluate("ids => { const s = window.__app.store; Object.values(s.state.clients).filter((c) => c.borrado).forEach((c) => s.restoreClient(c.id)); }", [])
+    app.page.wait_for_timeout(300)
     # Pulsación larga en el mapa: nuevo cliente con posición
     app.page.goto(BASE + '#/mapa')
     app.page.wait_for_timeout(600)
@@ -1192,11 +1270,19 @@ def scenario_sync(pw):
     movil.shot('65-ajustes-error')
     check(movil.page.get_by_text('Revisar').count() >= 1, 'en Ajustes se marca para revisar')
 
-    # Desenlazar
+    # «Desenlazar» no sale en el móvil (lo usa Samuel, en el ordenador)
+    movil.page.goto(BASE + '#/sincronizar')
+    movil.page.wait_for_timeout(400)
+    movil.page.get_by_text('Más opciones').click()
+    movil.page.wait_for_timeout(200)
+    check(movil.page.get_by_text('Desenlazar').count() == 0 and movil.page.get_by_text('Copiar el enlace para otro aparato').count() == 1,
+          'en el móvil no sale «Desenlazar este aparato»')
+    # Desenlazar, en el ordenador
     pc.page.goto(BASE + '#/sincronizar')
     pc.page.wait_for_timeout(300)
     pc.page.get_by_text('Más opciones').click()
     pc.click_text('Desenlazar este aparato')
+    check('No, cancelar' in pc.page.inner_text('#modal-root'), 'desenlazar pregunta antes, con «No, cancelar»')
     pc.page.locator('.modal .btn-danger').click()
     pc.page.wait_for_timeout(400)
     check(pc.page.evaluate("() => window.__app.sync.isLinked()") is False, 'se puede desenlazar (con confirmación)')
@@ -1468,6 +1554,9 @@ def scenario_table(pw):
     first = page.locator('table.grid-table thead th[data-col]').first
     check(first.locator('.th-title').inner_text().strip() == '#' and first.locator('.th-filter').get_attribute('aria-label') == 'Filtrar «#»', 'la columna sin título se llama «#» en la cabecera y en los menús')
     check(rows() == 6, 'una fila por cliente')
+    head = page.inner_text('#panel .view-header')
+    check(page.inner_text('#panel .view-header h1') == 'Tabla' and all(w in head for w in ('Añadir cliente', 'Descargar Excel', 'Cargar Excel'))
+          and 'Cargar un Excel' not in head, 'arriba: «Tabla», «Añadir cliente», «Descargar Excel» y «Cargar Excel»')
     check(names() == ['Bar Luis', 'Ferretería Ana', 'Taller Paco', 'Papelería Sol', 'Óptica Ávila', 'Zapatería Ñandú'], 'en el orden de su Excel')
     check(cell('Bar Luis', 'Observaciones').inner_text().endswith('está. Quiere el catálogo'), 'la nota del móvil sale en su columna de notas, sin fecha')
     look = page.evaluate('''() => {
@@ -1646,7 +1735,7 @@ def scenario_table(pw):
     check(cols['Zona'] not in (client('Bar Luis').get('extra') or {}), 'y lo escrito en ella')
 
     # Añadir cliente: fila nueva arriba con el nombre para escribir
-    page.locator('button', has_text='Añadir cliente').click()
+    page.locator('#panel .view-header button', has_text='Añadir cliente').click()
     page.wait_for_timeout(300)
     ed = page.locator('.cell-editor')
     check(ed.count() == 1 and ed.input_value() == 'Cliente nuevo', 'fila nueva con el nombre para escribir')
@@ -1691,6 +1780,7 @@ def scenario_table(pw):
     modal = page.inner_text('#modal-root')
     check('¿Borrar 2 clientes?' in modal, 'pregunta antes de borrar')
     check('Bar Luis' in modal and 'no se ve por el filtro: Taller Paco' in modal, 'el aviso nombra también el que no se ve: ' + modal.replace('\n', ' | '))
+    check('Irán a la papelera. Los tienes en Ajustes, Papelera.' in modal and 'No, cancelar' in modal, 'y dice dónde recuperarlos, como al borrar uno')
     page.locator('.modal .btn-danger').click()
     page.wait_for_timeout(400)
     check(client('Bar Luis').get('borrado') and client('Taller Paco').get('borrado'), 'los 2 van a la papelera')
@@ -2425,7 +2515,8 @@ def scenario_formats(pw):
     check(tabs == ['mapa', 'clientes'] and app.page.locator('.tab-add').count() == 0, 'abajo solo Mapa y Clientes, sin el +: %s' % tabs)
     bar = rect(app, '#tabs')
     add = rect(app, '.map-ui .fab-add')
-    check(app.page.inner_text('.map-ui .fab-add').strip() == 'Añadir', 'en el mapa, el botón dice «Añadir»')
+    check(app.page.inner_text('.map-ui .fab-add').strip() == 'Añadir cliente' and app.page.get_attribute('.map-ui .fab-add', 'aria-label') == 'Añadir cliente',
+          'en el mapa, el botón dice «Añadir cliente»')
     check(W - 24 <= add['r'] <= W and bar['t'] - 70 <= add['b'] <= bar['t'] - 8, 'en el mapa, «Añadir» abajo a la derecha, encima de la barra: %s' % add)
     loc = rect(app, '.map-ui button[aria-label="Dónde estoy"]')
     check(loc['b'] <= add['t'] and abs(loc['r'] - add['r']) < 2, '«Dónde estoy» va justo encima de «Añadir»: %s' % loc)
@@ -2475,7 +2566,8 @@ def scenario_formats(pw):
     check(app.page.url.endswith('#/clientes'), 'y volver lleva a Clientes')
     app.page.locator('.list-add .fab-add').click()
     app.page.wait_for_timeout(600)
-    check(app.page.url.endswith('#/nuevo') and app.page.inner_text('#panel .view-header h1') == 'Nuevo cliente', '«Añadir» abre «Nuevo cliente»')
+    check(app.page.url.endswith('#/nuevo') and app.page.inner_text('#panel .view-header h1') == 'Añadir cliente', '«Añadir cliente» abre la pantalla «Añadir cliente»')
+    check(app.page.locator('#panel button', has_text='Estoy aquí').count() == 1, 'en el móvil, al añadir sí está «Estoy aquí»')
     check(app.page.locator('.fab-add:visible').count() == 0 and not app.page.locator('#tabs').is_visible(), 'al crear un cliente no salen «Añadir» ni la barra de abajo')
     app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
     app.page.wait_for_timeout(500)
@@ -2496,6 +2588,9 @@ def scenario_formats(pw):
 
     # ----- Ordenador -----
     app = App(pw, width=1366, height=820, mobile=False)
+    # Se cuenta cada vez que la app pide la ubicación (en el ordenador, nunca)
+    app.ctx.add_init_script('''(() => { window.__geoCalls = 0; const g = navigator.geolocation; if (!g) return;
+      for (const k of ['getCurrentPosition', 'watchPosition']) { const f = g[k].bind(g); g[k] = (...a) => { window.__geoCalls++; return f(...a); }; } })();''')
     app.open('#/clientes')
     add_named_clients(app, NOMBRES_LETRAS)
     app.page.goto(BASE + '#/clientes')
@@ -2512,7 +2607,7 @@ def scenario_formats(pw):
     attr = rect(app, '.leaflet-control-attribution')
     check(a['b'] <= attr['t'] + 1, 'sin tapar los créditos del mapa')
     bg = app.page.eval_on_selector('#map-controls .fab-add', 'e => getComputedStyle(e).backgroundColor')
-    check(bg == 'rgb(248, 177, 149)' and app.page.inner_text('#map-controls .fab-add').strip() == 'Añadir', 'el mismo botón melocotón «Añadir»')
+    check(bg == 'rgb(248, 177, 149)' and app.page.inner_text('#map-controls .fab-add').strip() == 'Añadir cliente', 'el mismo botón melocotón «Añadir cliente»')
     check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'los tres puntos a la derecha del buscador del panel')
     app.shot('102-pc-anadir')
     # Con el teclado: se llega y se ve el foco
@@ -2532,6 +2627,20 @@ def scenario_formats(pw):
     app.page.locator('.client-row', has_text='Bar Pepe').click()
     app.page.wait_for_timeout(600)
     check(app.page.inner_text('#panel .view-header h1') == 'Bar Pepe' and app.page.locator('#map-controls .fab-add').is_visible(), 'con la ficha abierta, «Añadir» sigue sobre el mapa')
+    # Ficha del ordenador: un solo botón «Editar contacto»; sin llamar, sin WhatsApp y sin «Estoy aquí»
+    pepe = app.page.evaluate("() => { const s = window.__app.store; const c = Object.values(s.state.clients).find((x) => x.nombre === 'Bar Pepe'); s.updateClient(c.id, { telefono: '612 345 678' }); return c.id; }")
+    app.page.wait_for_timeout(400)
+    edits = app.page.locator('#panel button', has_text='Editar')
+    check(edits.count() == 1 and edits.inner_text().strip() == 'Editar contacto' and app.page.get_by_text('Cambiar datos').count() == 0,
+          'en la ficha del ordenador, un solo botón «Editar contacto»')
+    check(app.page.locator('#panel .action', has_text='Llamar').count() == 0 and app.page.locator('#panel .action', has_text='WhatsApp').count() == 0
+          and app.page.locator('#panel button', has_text='Estoy aquí').count() == 0, 'ni «Llamar», ni «WhatsApp», ni «Estoy aquí»')
+    edits.click()
+    app.page.wait_for_timeout(600)
+    check(app.page.inner_text('#panel .view-header h1') == 'Editar contacto' and app.page.locator('#panel button', has_text='Estoy aquí').count() == 0,
+          'al editar en el ordenador no está «Estoy aquí» (no se usa la ubicación)')
+    app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
+    app.page.wait_for_timeout(500)
     # Colocando un punto a mano en el mapa, «Añadir» se aparta
     app.page.locator('#panel .btn', has_text='Mover en el mapa').click()
     app.page.wait_for_timeout(400)
@@ -2557,7 +2666,10 @@ def scenario_formats(pw):
     check(app.page.locator('#map-controls .fab-add').is_visible(), 'y al salir vuelve')
     app.page.locator('#map-controls .fab-add').click()
     app.page.wait_for_timeout(600)
-    check(app.page.url.endswith('#/nuevo') and not app.page.locator('#map-controls .fab-add').is_visible(), '«Añadir» abre «Nuevo cliente» y se esconde mientras se crea')
+    check(app.page.url.endswith('#/nuevo') and not app.page.locator('#map-controls .fab-add').is_visible(), '«Añadir cliente» abre su pantalla y se esconde mientras se crea')
+    check(app.page.inner_text('#panel .view-header h1') == 'Añadir cliente' and app.page.locator('#panel button', has_text='Estoy aquí').count() == 0
+          and 'Estoy aquí' not in app.page.inner_text('#panel'), 'al añadir en el ordenador, sin «Estoy aquí» ni su frase')
+    check(app.page.evaluate('() => window.__geoCalls') == 0, 'en todo esto el ordenador no ha pedido la ubicación ni una vez')
     # Estrechar y ensanchar la ventana mientras se crea: sigue sin salir
     app.page.set_viewport_size({'width': 412, 'height': 820})
     app.page.wait_for_timeout(500)
@@ -2584,6 +2696,13 @@ def scenario_formats(pw):
     check(not app.page.locator('#tabs').is_visible() and app.page.locator('#map-controls .fab-add').is_visible() and app.page.locator('.list-add').count() == 0,
           'al ensancharla: sin pestañas y «Añadir» otra vez sobre el mapa')
     app.shot('103-pc-tras-estrechar')
+    # La tarjeta del mapa del ordenador («Ver en el mapa» desde la tabla): sin «Llamar» ni «WhatsApp», como su ficha
+    app.page.evaluate("async (id) => { (await import('./js/selection.js')).showOnMap([id]); }", pepe)
+    app.page.goto(BASE + '#/mapa?tabla=1&sel=' + pepe)
+    app.page.wait_for_selector('.sheet')
+    app.page.wait_for_timeout(500)
+    labels = app.page.eval_on_selector_all('.sheet .actions > *', 'els => els.map((e) => e.innerText.trim())')
+    check('Llamar' not in labels and 'WhatsApp' not in labels and 'Ficha' in labels, 'en el ordenador la tarjeta del mapa no llama ni manda WhatsApp: %s' % labels)
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
@@ -2632,7 +2751,7 @@ def scenario_map_buttons(pw):
     # Los avisos pasajeros se quedan: colocando clientes y sin conexión
     app.page.evaluate("""async () => { const g = (await import('./js/geoqueue.js')).geo; g.running = true; g.total = 10; g.done = 4; window.__app.store.emit('geo-progress'); }""")
     app.page.wait_for_timeout(200)
-    check('Colocando clientes en el mapa: 4 de 10' in app.page.inner_text('.map-ui .map-banner'), 'el aviso de «Colocando clientes» se queda')
+    check('Ubicando clientes en el mapa: 4 de 10' in app.page.inner_text('.map-ui .map-banner'), 'el aviso de «Ubicando clientes» se queda')
     ch = app.page.eval_on_selector_all('.map-ui .map-chip', 'els => els.map((e) => { const r = e.getBoundingClientRect(); return {l: r.left, t: r.top, r: r.right, b: r.bottom}; })')
     bn = rect(app, '.map-ui .map-banner')
     check(all(c['b'] <= bn['t'] for c in ch), 'y va debajo de los chips')
@@ -2644,7 +2763,7 @@ def scenario_map_buttons(pw):
     check(app.page.locator('.map-ui .map-banner').count() == 0, 'al acabar se quitan')
     app.page.locator('.map-ui .route-chip').click()
     app.page.wait_for_timeout(500)
-    check(app.page.url.endswith('#/ruta') and app.page.inner_text('#panel .view-header h1') == 'Mi ruta', 'en el móvil, «Ruta» abre la ruta')
+    check(app.page.url.endswith('#/ruta') and app.page.inner_text('#panel .view-header h1') == 'Ruta', 'en el móvil, «Ruta» abre la ruta')
     check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
     app.close()
 
@@ -2705,7 +2824,7 @@ def scenario_map_buttons(pw):
     check(app.page.inner_text('#map-controls .route-chip .badge') == '2', 'con 2 paradas, «Ruta» lleva un 2')
     ruta.click()
     app.page.wait_for_timeout(600)
-    check(app.page.url.endswith('#/ruta') and app.page.inner_text('#panel .view-header h1') == 'Mi ruta'
+    check(app.page.url.endswith('#/ruta') and app.page.inner_text('#panel .view-header h1') == 'Ruta'
           and app.page.locator('#panel .view-header button[aria-label="Volver"]').count() == 1, '«Ruta» abre la ruta en el panel, con flecha de volver')
     check(ruta.is_visible() and ojo.is_visible() and add.is_visible(), 'con la ruta abierta siguen «Ruta», el ojo y «Añadir»')
     app.shot('113-pc-ruta')

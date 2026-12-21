@@ -3,7 +3,7 @@
 // En el ordenador además se escribe en las celdas, se añaden y quitan columnas, se añaden y borran
 // filas y se carga y descarga el Excel. En el móvil (o con la ventana estrecha) solo se mira: no
 // se abre ninguna celda para escribir, no hay menú de columna, ni borrar, ni Excel; para añadir
-// está el botón «Añadir» y para cambiar un dato, la ficha («Editar contacto»).
+// está el botón «Añadir cliente» y para cambiar un dato, la ficha («Editar contacto»).
 import { h, icon, toast, confirmDialog } from '../ui.js';
 import * as store from '../store.js';
 import { state, activeClients, getClient } from '../store.js';
@@ -13,7 +13,7 @@ import { notesColumn } from '../sheet.js';
 import { cellText, filterOptions, passesFilters, matchesSearch, searchTerms, sortByText } from '../tableData.js';
 import { selection, headState, showOnMap } from '../selection.js';
 import { runGeocoding } from '../geoqueue.js';
-import { header, addButton } from './common.js';
+import { header, addButton, RECOVER_TEXT } from './common.js';
 import { exportExcel } from '../exportExcel.js';
 import { buildTable, columnWidths, fillCell, shownTitle } from './tableGrid.js';
 import { cellEditor, saveOnLeave } from './tableCells.js';
@@ -269,7 +269,7 @@ export default function tableView(ctx) {
     }
     const ok = await confirmDialog({
       title: list.length === 1 ? `¿Borrar a ${list[0].nombre || 'Sin nombre'}?` : `¿Borrar ${list.length} clientes?`,
-      text: `${parts.join(' ')} ${list.length === 1 ? 'Irá' : 'Irán'} a la papelera; se pueden recuperar desde los tres puntos (⋯) que hay junto a «Ruta».`.trim(),
+      text: `${parts.join(' ')} ${list.length === 1 ? `Irá a la papelera. ${RECOVER_TEXT}` : 'Irán a la papelera. Los tienes en Ajustes, Papelera.'}`.trim(),
       ok: list.length === 1 ? 'Borrar cliente' : `Borrar ${list.length} clientes`,
       danger: true,
     });
@@ -302,12 +302,12 @@ export default function tableView(ctx) {
   });
 
   const el = h('div.view.table-view' + (readOnly ? '.read-only' : ''),
-    header('Tabla de clientes', {
+    header('Tabla', {
       backTo: '#/clientes',
       actions: readOnly ? [] : [
         h('button.btn.btn-primary', { type: 'button', onclick: addRow }, icon('plus'), 'Añadir cliente'),
         h('button.btn', { type: 'button', onclick: exportExcel }, icon('file-down'), 'Descargar Excel'),
-        h('button.btn', { type: 'button', onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar un Excel'),
+        h('button.btn', { type: 'button', onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar Excel'),
       ],
     }),
     h('div.tbl-tools', h('div.search', icon('search'), search), selBox),

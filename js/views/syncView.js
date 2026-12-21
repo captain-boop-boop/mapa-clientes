@@ -227,7 +227,8 @@ export function syncView(ctx) {
                 try { await navigator.clipboard.writeText(url); toast('Enlace copiado. No lo mandes a nadie.'); } catch (e) { toast('No se ha podido copiar.'); }
               },
             }, icon('copy'), 'Copiar el enlace para otro aparato'),
-            h('button.btn.btn-danger.btn-block', {
+            // Desenlazar solo en el ordenador (lo usa Samuel); en el móvil no sale
+            !isDesktop() ? null : h('button.btn.btn-danger.btn-block', {
               type: 'button',
               onclick: async () => {
                 const ok = await confirmDialog({
@@ -303,7 +304,7 @@ export function pairView(ctx) {
     }
     if (sync.isLinked() && sync.linkedRepo() !== p.repo) {
       shell(icon('triangle-alert'), h('h2', 'Ya está enlazado con otro sitio'),
-        h('p', 'Este aparato ya se sincroniza con otro repositorio. Por seguridad, un enlace no puede cambiarlo. Si de verdad quieres cambiarlo, desenlázalo primero en Ajustes, Sincronizar.'),
+        h('p', 'Este aparato ya se sincroniza con otro repositorio. Por seguridad, un enlace no puede cambiarlo. ' + (isDesktop() ? 'Si de verdad quieres cambiarlo, desenlázalo primero en Ajustes, Sincronizar.' : 'Avisa a Samuel.')),
         h('div.stack', h('button.btn.btn-primary.btn-block', { type: 'button', onclick: goMap }, 'Entendido')));
       return;
     }

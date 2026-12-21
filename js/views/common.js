@@ -3,7 +3,7 @@ import { avatarEl } from '../avatar.js';
 import { h, icon, clear, toast, confirmDialog, textDialog } from '../ui.js';
 import { goBack, navigate, isDesktop } from '../app.js';
 import { me } from '../map.js';
-import { haversine, hasLocation, formatDistance, formatDriveTime, formatRelative, formatDateLong, lastVisit, daysAgo, activeNotes } from '../model.js';
+import { haversine, hasLocation, formatDistance, formatDriveTime, formatRelative, formatDateLong, lastVisit, daysAgo, activeNotes, primaryPhone, telHref, isMobileES, whatsappHref } from '../model.js';
 import * as store from '../store.js';
 import { inRoute, getClient } from '../store.js';
 
@@ -22,10 +22,32 @@ export function settingsButton() {
   return h('button.menu-btn', { type: 'button', 'aria-label': 'Ajustes', title: 'Ajustes', onclick: () => navigate('#/mas') }, icon('ellipsis'));
 }
 
-// «Añadir»: el mismo botón en los dos formatos, abajo a la derecha (móvil: en
-// el mapa y en Clientes; ordenador: sobre el mapa, ver mapControls.js)
+// «Añadir cliente»: el mismo botón en los dos formatos, abajo a la derecha (móvil: en
+// el mapa y en Clientes; ordenador: sobre el mapa, ver mapControls.js). En el móvil
+// estrecho con la letra más grande solo se lee «Añadir» (app.css), para que no tape media
+// pantalla; quien no ve oye siempre «Añadir cliente».
 export function addButton() {
-  return h('button.fab-add', { type: 'button', onclick: () => navigate('#/nuevo') }, icon('plus'), h('span', 'Añadir'));
+  return h('button.fab-add', { type: 'button', 'aria-label': 'Añadir cliente', onclick: () => navigate('#/nuevo') },
+    icon('plus'), h('span', 'Añadir', h('span.fab-more', ' cliente')));
+}
+
+// Al borrar un cliente, siempre la misma frase para recuperarlo
+export const RECOVER_TEXT = 'Lo tienes en Ajustes, Papelera.';
+
+// «¿Borrar a X?» de la ficha y de «Editar contacto»
+export function askDeleteClient(c) {
+  return confirmDialog({ title: `¿Borrar a ${c.nombre}?`, text: `Irá a la papelera. ${RECOVER_TEXT}`, ok: 'Borrar cliente', danger: true });
+}
+
+// «Llamar» y «WhatsApp» (este solo si el teléfono es un móvil español) de la ficha y de la
+// tarjeta del mapa. En el ordenador no se llama ni se manda nada: ninguno.
+export function phoneActions(c) {
+  const tel = primaryPhone(c);
+  if (!tel || isDesktop()) return [];
+  return [
+    h('a.action', { href: telHref(tel), ...phoneAttrs(c, tel) }, icon('phone'), 'Llamar'),
+    isMobileES(tel) ? h('a.action', { href: whatsappHref(tel), target: '_blank', rel: 'noopener', ...phoneAttrs(c, tel) }, icon('message-circle'), 'WhatsApp') : null,
+  ].filter(Boolean);
 }
 
 // Botones sobre el mapa que comparten los dos formatos (móvil: mapView; ordenador:
@@ -112,15 +134,15 @@ export function emptyClients() {
     return h('div.empty',
       logo(72),
       h('h2', 'Todavía no hay clientes'),
-      h('p', { style: { marginBottom: 0 } }, 'Cuando este móvil esté enlazado con el ordenador, aquí saldrán los clientes del Excel. Mientras, puedes añadir uno con el botón «Añadir» de abajo.'));
+      h('p', { style: { marginBottom: 0 } }, 'Cuando este móvil esté enlazado con el ordenador, aquí saldrán los clientes del Excel. Mientras, puedes añadir uno con el botón «Añadir cliente» de abajo.'));
   }
   return h('div.empty',
     logo(72),
     h('h2', 'Todavía no hay clientes'),
     h('p', 'Carga el Excel con los clientes y aparecerán en el mapa. También puedes añadirlos uno a uno.'),
     h('div.stack',
-      h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar el Excel'),
-      h('button.btn.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir un cliente'),
+      h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/importar') }, icon('file-up'), 'Cargar Excel'),
+      h('button.btn.btn-block', { onclick: () => navigate('#/nuevo') }, icon('plus'), 'Añadir cliente'),
       h('button.btn.btn-ghost.btn-block', { onclick: () => navigate('#/sincronizar') }, icon('link'), 'Enlazar con el móvil')));
 }
 

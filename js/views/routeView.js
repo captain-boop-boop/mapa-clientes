@@ -73,7 +73,7 @@ export default function routeView(ctx) {
         h('span.num', String(i + 1)),
         h('div.main', { onclick: () => navigate('#/cliente/' + c.id), style: { cursor: 'pointer' } },
           h('div.name', c.nombre),
-          h('div.sub', hasLocation(c) ? (c.poblacion || c.direccion || '') : 'Sin posición en el mapa: no entra en la ruta')),
+          h('div.sub', hasLocation(c) ? (c.poblacion || c.direccion || '') : 'Sin ubicar en el mapa: no entra en la ruta')),
         h('div.moves',
           h('button.btn.btn-icon.small', { 'aria-label': 'Subir', disabled: i === 0, onclick: () => store.moveInRoute(c.id, -1) }, icon('chevron-up')),
           h('button.btn.btn-icon.small', { 'aria-label': 'Bajar', disabled: i === stops.length - 1, onclick: () => store.moveInRoute(c.id, 1) }, icon('chevron-down')),
@@ -103,7 +103,7 @@ export default function routeView(ctx) {
       isDesktop() && stops.length ? h('button.btn.btn-block', { onclick: doPrint }, icon('printer'), 'Imprimir la ruta') : null,
       located.length ? h('a.btn.btn-block', { href: googleFullRoute(located), target: '_blank', rel: 'noopener', onclick: () => store.markRouteUsed() },
         icon('navigation'), 'Abrir toda la ruta en Google Maps') : null,
-      located.length > GOOGLE_MAX_WAYPOINTS + 1 ? h('p.hint', `Google Maps solo admite 10 paradas: se abrirán las 10 primeras. Con "Empezar la ruta" vas de una en una sin límite.`) : null,
+      located.length > GOOGLE_MAX_WAYPOINTS + 1 ? h('p.hint', 'Google Maps solo admite 10 paradas: se abrirán las 10 primeras. Con «Empezar la ruta» vas de una en una sin límite.') : null,
       h('p.hint', 'Si el orden no te convence, cámbialo con las flechas: la ruta del mapa se actualiza sola.')));
   }
 
@@ -123,6 +123,12 @@ export default function routeView(ctx) {
     return googleRouteUrl(pts);
   }
 
+  // «Vaciar la ruta»: siempre preguntando antes (en la lista y al terminar la ruta guiada)
+  async function askClearRoute() {
+    const ok = await confirmDialog({ title: '¿Vaciar la ruta?', text: 'Se quitan todas las paradas. Los clientes no se borran.', ok: 'Vaciar ruta', danger: true });
+    if (ok) { store.clearRoute(); toast('Ruta vaciada'); }
+  }
+
   function renderGuided(body) {
     const r = state.route;
     const stops = routeStops();
@@ -134,9 +140,10 @@ export default function routeView(ctx) {
         icon('circle-check'),
         h('h2', 'Ruta terminada'),
         h('p', nVis === total ? `Has visitado los ${total} clientes.` : `Has visitado ${nVis} de ${total} clientes.`),
+        // Lo principal es lo que no quita nada; «Vaciar la ruta», discreto y preguntando antes
         h('div.stack',
-          h('button.btn.btn-primary.btn-block', { onclick: async () => { store.clearRoute(); toast('Ruta vaciada'); } }, icon('trash-2'), 'Vaciar la ruta'),
-          h('button.btn.btn-block', { onclick: () => store.stopRoute() }, icon('list'), 'Volver a la lista'))));
+          h('button.btn.btn-primary.btn-block', { onclick: () => store.stopRoute() }, icon('list'), 'Volver a la lista'),
+          h('button.btn.btn-ghost.btn-block', { onclick: askClearRoute }, 'Vaciar la ruta'))));
       return;
     }
     const lastNote = activeNotes(cur)[0];
@@ -156,7 +163,7 @@ export default function routeView(ctx) {
       h('div.stack',
         hasLocation(cur)
           ? h('a.btn.btn-go.btn-block', { href: googleNavigateUrl([cur.lat, cur.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame con Google Maps')
-          : h('div.note-line', 'Este cliente no tiene posición en el mapa.'),
+          : h('div.note-line', 'Este cliente está sin ubicar en el mapa.'),
         visitedButton(),
         h('div.row-2',
           primaryPhone(cur) ? h('a.btn.btn-line', { href: telHref(primaryPhone(cur)), ...phoneAttrs(cur, primaryPhone(cur)) }, icon('phone'), 'Llamar') : h('span'),
@@ -229,14 +236,9 @@ export default function routeView(ctx) {
     const actions = [];
     if (stops.length && r.started) actions.push(h('button.btn', { onclick: () => store.stopRoute() }, icon('list'), 'Ver lista'));
     else if (stops.length) {
-      actions.push(h('button.btn.btn-ghost', {
-        onclick: async () => {
-          const ok = await confirmDialog({ title: '¿Vaciar la ruta?', text: 'Se quitan todas las paradas. Los clientes no se borran.', ok: 'Vaciar ruta', danger: true });
-          if (ok) { store.clearRoute(); toast('Ruta vaciada'); }
-        },
-      }, 'Vaciar'));
+      actions.push(h('button.btn.btn-ghost', { onclick: askClearRoute }, 'Vaciar'));
     }
-    el.append(header('Mi ruta', { backTo: isDesktop() ? '#/clientes' : '#/mapa', actions }));
+    el.append(header('Ruta', { backTo: isDesktop() ? '#/clientes' : '#/mapa', actions }));
     const body = h('div.view-body');
     el.append(body);
     if (!stops.length) {
@@ -246,7 +248,7 @@ export default function routeView(ctx) {
         h('p', 'Añade los clientes de hoy. La app te propone el orden y lo ves dibujado en el mapa.'),
         h('div.stack',
           h('button.btn.btn-primary.btn-block', { onclick: () => navigate('#/ruta/elegir') }, icon('plus'), 'Elegir clientes'),
-          h('p.hint', 'También puedes tocar un cliente en el mapa y pulsar "A la ruta".'))));
+          h('p.hint', 'También puedes tocar un cliente en el mapa y pulsar «A la ruta».'))));
     } else if (r.started) {
       renderGuided(body);
     } else {

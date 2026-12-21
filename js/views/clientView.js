@@ -1,25 +1,24 @@
 // Ficha de un cliente: acciones, notas, visitas, datos y posición en el mapa.
 import { avatarEl } from '../avatar.js';
-import { h, icon, clear, toast, confirmDialog, textDialog } from '../ui.js';
+import { h, icon, clear, toast, textDialog } from '../ui.js';
 import * as store from '../store.js';
 import { getClient, inRoute, addToRoute, removeFromRoute } from '../store.js';
 import { navigate, goBack, isDesktop } from '../app.js';
 import * as mapMod from '../map.js';
 import {
-  addressLine, hasLocation, telHref, primaryPhone, phoneOptions, whatsappHref, isMobileES, formatDateLong, formatRelative,
-  lastVisit, daysAgo, activeNotes, formatDistance, formatDriveTime,
+  addressLine, hasLocation, phoneOptions, lastVisit, daysAgo, formatDistance, formatDriveTime,
 } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
 import { fichaExtras } from '../sheet.js';
-import { header, distanceTo, phoneAttrs, notesSection, dotClass } from './common.js';
+import { header, distanceTo, phoneAttrs, notesSection, dotClass, phoneActions, askDeleteClient } from './common.js';
 import { runGeocoding } from '../geoqueue.js';
 
 const GEO_TEXT = {
   exacta: null,
   manual: null,
-  calle: { cls: 'meh', text: 'Colocado en su calle, pero no en el número exacto. Si sabes dónde está, muévelo.' },
-  pueblo: { cls: 'bad', text: 'No se ha encontrado la dirección: está puesto en el centro del pueblo. Colócalo en su sitio.' },
-  fallo: { cls: 'bad', text: 'No se ha podido encontrar en el mapa. Colócalo tú en su sitio.' },
+  calle: { cls: 'meh', text: 'Ubicado en su calle, pero no en el número exacto. Si sabes dónde está, muévelo.' },
+  pueblo: { cls: 'bad', text: 'No se ha encontrado la dirección: está en el centro del pueblo. Ubícalo en su sitio.' },
+  fallo: { cls: 'bad', text: 'No se ha podido encontrar en el mapa. Ubícalo tú en su sitio.' },
   pendiente: { cls: 'meh', text: 'Buscando su dirección en el mapa…' },
 };
 
@@ -28,15 +27,6 @@ export default function clientView(ctx) {
   const el = h('div.view');
   let picking = false;
   let pickPos = null;
-
-  function timeline(c) {
-    const items = [
-      ...activeNotes(c).map((n) => ({ kind: 'note', fecha: n.fecha, texto: n.texto, id: n.id })),
-      ...(c.visitas || []).filter((v) => !v.borrada).map((v) => ({ kind: 'visit', fecha: v.fecha, texto: v.texto || '', id: v.id })),
-    ];
-    items.sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
-    return items;
-  }
 
   function infoRow(ic, k, v, href, extra = {}) {
     if (!v) return null;
@@ -66,11 +56,7 @@ export default function clientView(ctx) {
     const geoInfo = GEO_TEXT[c.geo] || null;
 
     const pc = isDesktop();
-    // En el móvil se edita con el botón grande «Editar contacto» de la ficha
-    el.append(header(c.nombre, {
-      backTo: '#/clientes',
-      actions: pc ? [h('button.btn', { onclick: () => navigate(`#/cliente/${c.id}/editar`) }, icon('pencil'), 'Editar')] : [],
-    }));
+    el.append(header(c.nombre, { backTo: '#/clientes' }));
 
     const body = h('div.view-body');
     el.append(body);
@@ -83,23 +69,14 @@ export default function clientView(ctx) {
             onclick: () => {
               if (pickPos) {
                 store.setLocation(c.id, pickPos.lat, pickPos.lng, 'manual');
-                toast('Posición guardada');
+                toast('Ubicación guardada');
               }
               picking = false;
               mapMod.stopPick();
               render();
               focus();
             },
-          }, icon('check'), 'Guardar posición'),
-          isDesktop() ? null : h('button.btn.btn-block', {
-            onclick: async () => {
-              const p = await mapMod.getMyPosition(15000);
-              if (!p) { toast('No se ha podido saber dónde estás.'); return; }
-              pickPos = { lat: p[0], lng: p[1] };
-              mapMod.movePick(pickPos);
-              mapMod.focusPoint(p[0], p[1], 17);
-            },
-          }, icon('locate-fixed'), 'Estoy aquí: poner donde estoy'),
+          }, icon('check'), 'Guardar ubicación'),
           h('button.btn.btn-ghost.btn-block', { onclick: () => { picking = false; mapMod.stopPick(); render(); focus(); } }, 'Cancelar'))));
       return;
     }
@@ -108,11 +85,9 @@ export default function clientView(ctx) {
     body.append(h('section.who-line', avatarEl(c, 64, dotClass(c) || ''),
       h('div', c.contacto ? h('div.who-name', c.contacto) : null, h('div.who-sub', [c.poblacion, c.direccion && !c.poblacion ? c.direccion : null].filter(Boolean).join(', ')))));
 
-    // Acciones
-    const tel = primaryPhone(c);
+    // Acciones (en el ordenador no se llama ni se manda WhatsApp)
     body.append(h('section', h('div.actions',
-      tel && !pc ? h('a.action', { href: telHref(tel), ...phoneAttrs(c, tel) }, icon('phone'), 'Llamar') : null,
-      tel && !pc && isMobileES(tel) ? h('a.action', { href: whatsappHref(tel), target: '_blank', rel: 'noopener', ...phoneAttrs(c, tel) }, icon('message-circle'), 'WhatsApp') : null,
+      ...phoneActions(c),
       hasLocation(c) ? h(pc ? 'a.action' : 'a.action.primary', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
       h('button.action' + (routed ? '.on' : ''), {
         type: 'button',
@@ -137,10 +112,8 @@ export default function clientView(ctx) {
         },
       }, icon(visitedToday ? 'circle-check' : 'flag'), visitedToday ? 'Visitado hoy' : 'Apuntar visita'))));
 
-    // En el móvil todo se cambia desde "Editar contacto"
-    if (!pc) {
-      body.append(h('section', h('button.btn.btn-block.btn-edit', { style: { minHeight: '3.8rem' }, onclick: () => navigate(`#/cliente/${c.id}/editar`) }, icon('pencil'), 'Editar contacto')));
-    }
+    // Un solo botón para cambiar los datos, igual en los dos formatos
+    body.append(h('section', h('button.btn.btn-block.btn-edit', { style: { minHeight: '3.8rem' }, onclick: () => navigate(`#/cliente/${c.id}/editar`) }, icon('pencil'), 'Editar contacto')));
 
     // Posición
     const locSec = h('section');
@@ -149,22 +122,12 @@ export default function clientView(ctx) {
       locSec.append(h('div.loc-status.' + info.cls, icon(info.cls === 'bad' ? 'triangle-alert' : 'map-pin'), h('div', info.text)));
     }
     if (!pc && (geoInfo || !hasLocation(c)) && c.geo !== 'pendiente') {
-      locSec.append(h('p.hint', { style: { marginTop: '0.5rem' } }, 'Para colocarlo bien, entra en Editar contacto.'));
+      locSec.append(h('p.hint', { style: { marginTop: '0.5rem' } }, 'Para ubicarlo bien, entra en «Editar contacto».'));
     }
+    // En el ordenador se mueve a mano en el mapa (sin «Estoy aquí»: no se usa la ubicación)
     if (pc && c.geo !== 'pendiente') {
-      locSec.append(h(pc ? 'div' : 'div.row-2', { style: { marginTop: geoInfo ? '0.75rem' : 0 } },
-        h('button.btn' + (pc ? '.btn-block' : ''), { onclick: startPicking }, icon('move'), hasLocation(c) ? 'Mover en el mapa' : 'Colocar en el mapa'),
-        pc ? null : h('button.btn', {
-          onclick: async () => {
-            const ok = await confirmDialog({ title: '¿Estás ahora en este cliente?', text: 'Se guardará tu posición actual como la suya.', ok: 'Sí, guardar mi posición' });
-            if (!ok) return;
-            const p = await mapMod.getMyPosition(15000);
-            if (!p) { toast('No se ha podido saber dónde estás.'); return; }
-            store.setLocation(c.id, p[0], p[1], 'manual');
-            toast('Posición guardada');
-            focus();
-          },
-        }, icon('locate-fixed'), 'Estoy aquí')));
+      locSec.append(h('div', { style: { marginTop: geoInfo ? '0.75rem' : 0 } },
+        h('button.btn.btn-block', { onclick: startPicking }, icon('move'), hasLocation(c) ? 'Mover en el mapa' : 'Ubicar en el mapa')));
     }
     if (Number.isFinite(d)) locSec.append(h('p.hint', { style: { marginTop: '0.6rem' } }, `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche.`));
     body.append(locSec);
@@ -185,14 +148,12 @@ export default function clientView(ctx) {
         infoRow('map-pin', 'Dirección', addressLine(c)),
         infoRow('sticky-note', 'Observaciones', c.observaciones),
         infoRow('list', 'Código de cliente', c.codigo),
-        ...extra.map(([k, v]) => infoRow('list', k, v))),
-      pc ? h('button.btn.btn-block', { style: { marginTop: '1rem' }, onclick: () => navigate(`#/cliente/${c.id}/editar`) }, icon('pencil'), 'Cambiar datos') : null));
+        ...extra.map(([k, v]) => infoRow('list', k, v)))));
 
     if (pc) body.append(h('section',
       h('button.btn.btn-danger.btn-block', {
         onclick: async () => {
-          const ok = await confirmDialog({ title: `¿Borrar a ${c.nombre}?`, text: 'Irá a la papelera. Desde Ajustes puedes recuperarlo.', ok: 'Borrar cliente', danger: true });
-          if (!ok) return;
+          if (!(await askDeleteClient(c))) return;
           store.deleteClient(c.id);
           toast('Cliente borrado', { action: 'Deshacer', onAction: () => store.restoreClient(c.id) });
           goBack('#/clientes');

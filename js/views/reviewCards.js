@@ -25,7 +25,7 @@ export function clientEntries(c) {
     nuevo: x.nuevo || '', antiguo: x.antiguo || '', cambiado: x.aplicado ? x.cambiado || null : null, aplicado: !!x.aplicado,
   }));
   if (c.revisar.coords) {
-    out.push({ ...base, key: c.id + '|' + COORDS, field: COORDS, columna: 'Posición en el mapa', nuevo: 'La que trae el Excel', antiguo: 'La de ahora', cambiado: null, aplicado: false, posicion: true });
+    out.push({ ...base, key: c.id + '|' + COORDS, field: COORDS, columna: 'Ubicación en el mapa', nuevo: 'La que trae el Excel', antiguo: 'La de ahora', cambiado: null, aplicado: false, posicion: true });
   }
   return out;
 }
@@ -92,7 +92,7 @@ export function reviewBoard(entries, opts = {}) {
     const enApp = validDate(e.cambiado) ? `Cambiado en la app el ${formatDateLong(e.cambiado)}` : 'Lo que hay en la app';
     // Sin botones no se pregunta «¿Con cuál me quedo?»
     const pregunta = (e.posicion
-      ? 'El Excel trae otra posición en el mapa.'
+      ? 'El Excel trae otra ubicación en el mapa.'
       : e.aplicado
         ? `Ha cambiado en ${opts.subida ? 'este' : 'el'} Excel y también en la app.`
         : 'En el Excel pone otra cosa que en la app.') + (opts.readOnly ? '' : ' ¿Con cuál me quedo?');

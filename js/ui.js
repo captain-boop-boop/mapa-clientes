@@ -109,8 +109,10 @@ export function openModal(build, { dismissable = true } = {}) {
   return close;
 }
 
-// dismiss: lo que vale cerrar tocando fuera o con «atrás» (por defecto, como cancelar)
-export function confirmDialog({ title, text, ok = 'Aceptar', cancel = 'Cancelar', danger = false, dismiss = false }) {
+// dismiss: lo que vale cerrar tocando fuera o con «atrás» (por defecto, como cancelar).
+// En las preguntas de peligro (borrar, vaciar…) la salida es siempre «No, cancelar».
+export function confirmDialog({ title, text, ok = 'Aceptar', cancel, danger = false, dismiss = false }) {
+  if (cancel == null) cancel = danger ? 'No, cancelar' : 'Cancelar';
   return new Promise((resolve) => {
     let answered = false;
     const done = (v, close) => { answered = true; close(); resolve(v); };

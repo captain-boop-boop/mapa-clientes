@@ -12,7 +12,7 @@ import { parseCartoCiudad, parseNominatim, geocodeText } from '../js/geocode.js'
 import { googleRouteUrl, googleNavigateUrl, optimizeOrder } from '../js/routing.js';
 import { pendingPastRoute, dayLabel, visitDateFor, dayKey } from '../js/pastRoute.js';
 import { diffVersions, restoreClients, deviceOf } from '../js/history.js';
-import { letterOf, groupByLetter, LETRAS } from '../js/letters.js';
+import { letterOf, groupByLetter, LETRAS, groupByDay } from '../js/letters.js';
 import { sheetFromImport, sheetFromMeta, addColumn, renameColumn, removeColumn, notesColumn, mergeSheet, cellValue, cellPatch, fichaExtras } from '../js/sheet.js';
 
 const require = createRequire(import.meta.url);
@@ -1942,6 +1942,31 @@ test('letras: agrupar con «Otros» primero, Ñ tras N y cada grupo de la A a la
   assert.equal(LETRAS[0], 'Otros');
   assert.equal(LETRAS.indexOf('Ñ'), LETRAS.indexOf('N') + 1);
   assert.equal(LETRAS.length, 28);
+});
+
+test('papelera: por día de borrado, el más reciente arriba, «Hoy», «Ayer», fecha y «Antes»', () => {
+  const now = new Date(2026, 11, 18, 10, 30); // 18 de diciembre de 2026, hora local
+  const at = (y, m, d, hh = 12, mm = 0) => new Date(y, m, d, hh, mm).toISOString();
+  const cs = [
+    { id: 'a', nombre: 'Ayer Tarde', borrado: at(2026, 11, 17, 19) },
+    { id: 'b', nombre: 'Hoy Pronto', borrado: at(2026, 11, 18, 8) },
+    { id: 'c', nombre: 'Sin Fecha', borrado: true },
+    { id: 'd', nombre: 'Hoy Ahora', borrado: at(2026, 11, 18, 10, 15) },
+    { id: 'e', nombre: 'Día Quince', borrado: at(2026, 11, 15) },
+    { id: 'f', nombre: 'Año Pasado', borrado: at(2025, 2, 3) },
+    { id: 'g', nombre: 'Ayer Mañana', borrado: at(2026, 11, 17, 9) },
+    { id: 'h', nombre: 'Reloj Adelantado', borrado: at(2026, 11, 19, 9) }, // de un aparato con la hora adelantada
+    { id: 'i', nombre: 'Basura', borrado: 'no es una fecha' },
+  ];
+  const g = groupByDay(cs, now);
+  assert.deepEqual(g.map((x) => x.dia), ['Hoy', 'Ayer', '15 de diciembre', '3 de marzo de 2025', 'Antes']);
+  assert.deepEqual(g[0].clientes.map((c) => c.id), ['h', 'd', 'b']);
+  assert.deepEqual(g[1].clientes.map((c) => c.id), ['a', 'g']);
+  assert.deepEqual(g[4].clientes.map((c) => c.nombre), ['Basura', 'Sin Fecha']);
+  assert.equal(g.reduce((n, x) => n + x.clientes.length, 0), cs.length); // no se pierde ninguno
+  assert.deepEqual(groupByDay([], now), []);
+  // Sin «Antes» si todos tienen fecha
+  assert.deepEqual(groupByDay([cs[0]], now).map((x) => x.dia), ['Ayer']);
 });
 
 // ---------- Revisión final de la tabla: arreglos ----------

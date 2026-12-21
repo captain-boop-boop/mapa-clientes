@@ -106,7 +106,7 @@ export default function listView(ctx) {
     index.refresh(); // cuando la lista ya esté pintada (en el siguiente fotograma)
     if (!activeClients().length) { list.appendChild(h('li', emptyClients())); return; }
     if (!arr.length) {
-      list.appendChild(h('li.empty', h('p', onlyBad ? 'Todos los clientes están bien colocados en el mapa.' : 'No hay ningún cliente que coincida con la búsqueda.')));
+      list.appendChild(h('li.empty', h('p', onlyBad ? 'Todos los clientes están bien ubicados en el mapa.' : 'No hay ningún cliente que coincida con la búsqueda.')));
       return;
     }
     const row = (c) => clientRow(c, { onClick: () => navigate('#/cliente/' + c.id) });
@@ -128,11 +128,11 @@ export default function listView(ctx) {
   // Sin título «Clientes» (ya lo dice la pestaña de abajo, y en el ordenador se ve que es la
   // lista): arriba el buscador con los tres puntos de Ajustes a la derecha. Igual en los dos
   // formatos: debajo, los botones y, en la línea de cuántos hay, «Tabla» a la derecha. En el
-  // móvil, abajo a la derecha, «Añadir» (en el ordenador está sobre el mapa).
+  // móvil, abajo a la derecha, «Añadir cliente» (en el ordenador está sobre el mapa).
   const top = onlyBad ? header('Clientes sin ubicar', { backTo: '#/clientes' }) : null;
   const tableBtn = onlyBad ? null : h('button.chip.table-chip', { type: 'button', onclick: () => navigate('#/tabla'), title: 'Ver todos en una tabla, como el Excel' }, icon('table'), 'Tabla');
   tools = h('div.list-tools' + (top ? '' : '.at-top'),
-    onlyBad ? h('p.hint', { style: { margin: 0 } }, 'Estos clientes están en el centro del pueblo o no se han encontrado. Ábrelos y colócalos en su sitio.') : null,
+    onlyBad ? h('p.hint', { style: { margin: 0 } }, 'Estos clientes están en el centro del pueblo o no se han encontrado. Ábrelos y ubícalos en su sitio.') : null,
     h('div.search', icon('search'), input, onlyBad ? null : settingsButton()),
     onlyBad ? null : chips,
     h('div.list-meta', h('span.hint', count), tableBtn));

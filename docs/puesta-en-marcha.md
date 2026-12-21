@@ -33,7 +33,7 @@ Aquí la app guardará un único archivo cifrado (`mis-clientes.datos`). Sin la 
 3. Repositorio: `captain-boop-boop/mapa-clientes-datos`. Pega la llave. **Activar la sincronización**.
 4. La app comprueba que el repositorio es privado y que la llave sirve, y sube los datos cifrados.
 5. **Copia el código de recuperación** (en esa misma pantalla, abajo) y guárdalo en tu gestor de contraseñas. Es lo único que permite recuperar los datos si se pierden el móvil y el ordenador a la vez, porque la clave de cifrado solo vive en los aparatos. No lo compartas.
-6. Para meter el Excel de tu padre: **Clientes → Tabla → Cargar un Excel**. Desde ese momento la tabla del ordenador sustituye a su Excel (mira «La tabla del ordenador» más abajo).
+6. Para meter el Excel de tu padre: **Clientes → Tabla → Cargar Excel**. Desde ese momento la tabla del ordenador sustituye a su Excel (mira «La tabla del ordenador» más abajo).
 
 ## 5. Instalar en el móvil de tu padre y enlazar
 
@@ -53,17 +53,17 @@ En el ordenador, **Clientes → Tabla** (el botón está a la derecha de «N cli
 
 - **Escribir**: se hace clic en una celda y se escribe, como en el Excel. Se guarda solo. El nombre no puede quedar vacío: si se borra, avisa y no lo guarda. Cualquier otra celda sí se puede dejar vacía.
 - **Filtros y orden**: cada columna tiene su filtro y se puede ordenar. También hay buscador arriba.
-- **Columnas**: se pueden añadir columnas nuevas y quitarlas. Antes de quitar una pregunta «¿Seguro?», porque no se puede deshacer.
-- **Filas**: **Añadir cliente** crea una fila nueva. Se pueden marcar varias filas con la casilla de la izquierda.
+- **Columnas**: se pueden añadir columnas nuevas y quitarlas. Antes de quitar una, la app pregunta «¿Quitar la columna «…»?». Si es una columna propia de su Excel con algo escrito, avisa de que se borra lo escrito y no se puede deshacer; si es una de las que la app reconoce (nombre, teléfono…), lo de cada cliente se queda en su ficha.
+- **Filas**: **Añadir cliente** crea una fila nueva. Se pueden marcar varias filas con la casilla de la izquierda y borrarlas: van a la papelera, y el aviso dice dónde recuperarlas («Los tienes en Ajustes, Papelera.»).
 - **Ver en el mapa**: con las filas marcadas, el botón «Ver en el mapa» enseña solo esos clientes. Arriba hay una barra para volver a la tabla.
 - **Las notas del móvil**: lo que se apunta en el móvil aparece en la columna de notas, seguido, con las frases separadas por un punto. Si se cambia el texto en la tabla, lo que se ve en la celda es lo que queda.
-- **Descargar Excel**: baja un Excel con lo que hay en la tabla ahora mismo. Las visitas no salen en el Excel.
+- **Descargar Excel**: baja un Excel con lo que hay en la tabla ahora mismo, con sus columnas. Las visitas no salen en el Excel.
 - **Nombres de columna**: la columna sin título (la de su numeración) se llama «#» en la app y en el Excel descargado sigue sin título. Si el título de la columna de notas es una frase, la app la llama «Observaciones» (en el Excel descargado también) y sigue reconociendo su Excel de siempre. Para Samuel: una instalación cuya hoja ya tomó la forma de su Excel antes de este cambio conserva el título largo hasta que se renombre en la tabla (menú «⋯» de la columna → «Cambiar el nombre»).
 - **Columnas escondidas del Excel descargado**: «Latitud», «Longitud» y «ID de la app» salen escondidas y sin ancho, para que no se noten. No hay que tocarlas.
-- **Editar contacto y Añadir**: «Persona de contacto», «Correo» y «Código de cliente» solo salen si su Excel tiene esa columna o el cliente ya tiene algo escrito ahí. Los correos y las personas se apuntan en Observaciones.
-- **Cargar un Excel**: sube un Excel, también uno antiguo. Solo entra lo que ese Excel ha cambiado desde la última vez; lo que se haya cambiado en la app se queda. Nunca se borra ningún cliente al subir.
+- **Editar contacto y Añadir cliente**: «Persona de contacto», «Correo» y «Código de cliente» solo salen si su Excel tiene esa columna o el cliente ya tiene algo escrito ahí. Los correos y las personas se apuntan en Observaciones.
+- **Cargar Excel**: sube un Excel, también uno antiguo. Solo entra lo que ese Excel ha cambiado desde la última vez; lo que se haya cambiado solo en la app se queda. Si un mismo dato cambió en el Excel y en la app, de momento entra lo del Excel y al terminar se pregunta (mira «Nuevo / Antiguo» más abajo). Nunca se borra ningún cliente al subir.
 
-**En el móvil** (y en el ordenador con la ventana estrecha) la tabla está en el mismo sitio, pero **solo para mirar**: se puede buscar, filtrar, ordenar, marcar filas y «Ver en el mapa». No se escribe en las celdas, no hay menú de columna, ni borrar, ni cargar o descargar el Excel. Al tocar el nombre se abre la ficha; ahí, «Editar contacto» cambia los datos. Para añadir, el botón «Añadir». La barra de abajo tiene el zoom con − y + y una barra propia para ir a los lados (la normal del móvil no se ve).
+**En el móvil** (y en el ordenador con la ventana estrecha) la tabla está en el mismo sitio, pero **solo para mirar**: se puede buscar, filtrar, ordenar, marcar filas y «Ver en el mapa». No se escribe en las celdas, no hay menú de columna, ni borrar, ni cargar o descargar el Excel. Al tocar el nombre se abre la ficha; ahí, «Editar contacto» cambia los datos. Para añadir, el botón «Añadir cliente». La barra de abajo tiene el zoom con − y + y una barra propia para ir a los lados (la normal del móvil no se ve).
 
 ### Datos distintos en el Excel y en la app: «Nuevo / Antiguo»
 
@@ -89,8 +89,20 @@ node tools/datos.mjs avisos        # los últimos informes de errores
 - **El ojo** (arriba a la derecha del mapa; en el móvil, junto al buscador): esconde los clientes ya visitados, para ver solo los que faltan. Se vuelve a pulsar para mostrarlos. Se recuerda en ese aparato.
 - **Ruta** (en el móvil, debajo del buscador; en el ordenador, arriba a la izquierda del mapa): abre la ruta y lleva el número de paradas. En el ordenador la ruta se abre en el panel de la izquierda.
 - En el ordenador no salen «Distancias», «Dónde estoy» ni el buscador sobre el mapa: no se usa la ubicación y se busca en el panel.
+- **WhatsApp**: la tarjeta del mapa del móvil tiene «WhatsApp» cuando el teléfono es un móvil español, igual que la ficha. En el ordenador ni la ficha ni la tarjeta tienen «Llamar» ni «WhatsApp».
+- **Ubicar**: los textos dicen siempre «ubicar» («Sin ubicar», «Ubicar en el mapa», «Ubicando clientes en el mapa», «Ubicación aproximada»), nunca «colocar».
 - Los clientes que no se han podido ubicar no salen como aviso en el mapa: están en **Clientes → Sin ubicar**. Sobre el mapa solo salen avisos pasajeros (mientras se ubican clientes nuevos y sin conexión).
 - **Mapa sin internet**: se guarda solo, sin botón. Al abrir la app y cuando vuelve la conexión, si el mapa de la Comunidad de Madrid (con todas sus calles) no está guardado en ese aparato o es de una versión anterior, se baja poco a poco en segundo plano, sin avisos. Ocupa entre 70 y 150 MB. No se baja con datos del móvil (cuando el navegador dice que la conexión es de datos o pide ahorrar datos): espera al wifi. Si se queda a medias o se corta la conexión, sigue la próxima vez sin repetir lo ya guardado. En Ajustes una línea dice cómo va: «Mapa sin internet: guardado», «guardándose, 40 %», «se guardará con wifi» o «se guardará cuando haya conexión». Ya no existe la pantalla `#/mapa-guardado`. Si el navegador no dice qué tipo de conexión es (iPhone, Firefox), se baja igual.
+
+## Los mismos nombres en los dos formatos
+
+- **Añadir cliente**: el botón flotante, la pantalla de crear, la tabla y la lista vacía. En el móvil más estrecho con la letra «Muy grande» el botón solo enseña «Añadir» para no tapar media pantalla (para el lector de pantalla sigue siendo «Añadir cliente»).
+- **Editar contacto**: un solo botón en la ficha, en el móvil y en el ordenador (ya no hay «Editar» arriba ni «Cambiar datos»). En el ordenador no sale «Estoy aquí» al añadir o editar: nunca se pide la ubicación.
+- **Tabla**, **Cargar Excel** y **Descargar Excel**. La pantalla de la ruta se llama **Ruta**.
+- **Borrar un cliente** (ficha del ordenador, «Editar contacto» en el móvil y la tabla): el aviso dice siempre «Irá a la papelera. Lo tienes en Ajustes, Papelera.» En las preguntas de peligro la salida es siempre «No, cancelar».
+- **Papelera** (Ajustes → Papelera): lo borrado más reciente arriba, con una cabecera fina por día («Hoy», «Ayer», «15 de diciembre»; el año solo si no es el actual). Los que se borraron con una versión muy antigua, sin fecha, van al final en «Antes». Cada uno tiene «Recuperar». No hay «Vaciar la papelera» en ningún formato: desde la app no se borra nada del todo.
+- **Vaciar la ruta**: al terminar la ruta guiada también pregunta antes, y es un botón discreto; el principal es «Volver a la lista».
+- **Desenlazar este aparato**: solo en el ordenador (Ajustes → Sincronizar → Más opciones). En el móvil no sale.
 
 ## Historial y volver atrás
 
@@ -110,7 +122,7 @@ Cada vez que un aparato guarda cambios, GitHub guarda una versión completa (cif
 
 ## Si algo falla
 
-- **«No se está pasando al ordenador. Avisa a Samuel»**: la llave ha caducado o se ha borrado. Lo del móvil está a salvo. Crea otra llave (paso 3) y, en el ordenador, desenlaza y vuelve a activar; luego vuelve a enlazar el móvil (paso 5). Al enlazar, lo de cada aparato se junta sin perder nada.
+- **«No se está pasando al ordenador. Avisa a Samuel»**: la llave ha caducado o se ha borrado. Lo del móvil está a salvo. Crea otra llave (paso 3) y, en el ordenador, desenlaza y vuelve a activar; luego vuelve a enlazar el móvil. Como el móvil sigue enlazado (y en el móvil ya no sale «Desenlazar»), su pantalla de Sincronizar no tiene «Escanear el código»: en el ordenador pulsa «Mostrar código para el móvil» → «El otro aparato no puede escanearlo» y lee ese código con la cámara normal del móvil. Se abre la app, pregunta «¿Enlazar con el ordenador?» y con «Sí, enlazar» toma la llave nueva. Al enlazar, lo de cada aparato se junta sin perder nada.
 - **El móvil se ha perdido o cambiado**: instala en el nuevo y enlaza (paso 5). Los datos vuelven desde el ordenador.
 - **Se han perdido el móvil y el ordenador**: en el aparato nuevo abre `https://captain-boop-boop.github.io/mapa-clientes/#/enlazar?d=` seguido del código de recuperación sin el `MISCLIENTES1:` del principio, y toca «Sí, enlazar». Los datos bajan de GitHub. Si no te aclaras, pídeselo a Claude con el código.
 - **Quieres empezar de cero en GitHub**: al activar con un repositorio que ya tiene datos, la app pregunta si empezar de nuevo. Lo anterior queda en el historial de GitHub.

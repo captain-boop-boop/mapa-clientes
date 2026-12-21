@@ -1180,3 +1180,24 @@ body.layout-mapa-tabla #map-controls .mc-top-left, body.layout-mapa-tabla #map-c
 .sync-line .t { font-weight: 700; }
 .sync-line .s { color: var(--muted); font-size: 0.88rem; }
 .sync-line .sync-details { flex: none; }
+
+/* «Añadir cliente»: en el móvil más estrecho con la letra «Muy grande» solo se lee «Añadir»
+   (con el texto entero ocuparía más de dos tercios de la pantalla); su nombre sigue siendo
+   «Añadir cliente» (aria-label) */
+@media (max-width: 380px) { :root[data-font='muy-grande'] .fab-add .fab-more { display: none; } }
+
+/* Tarjeta del mapa con cinco botones (con «WhatsApp»): tres arriba y dos abajo, sin huecos.
+   Si no caben tres (móvil estrecho con la letra muy grande), de dos en dos y el último a lo ancho */
+.sheet { container-type: inline-size; }
+.sheet .actions.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sheet .actions.five > :last-child { grid-column: 1 / -1; }
+@container (min-width: 15rem) {
+  .sheet .actions.five { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .sheet .actions.five > * { grid-column: span 2; }
+  .sheet .actions.five > :nth-child(n+4) { grid-column: span 3; }
+}
+
+/* Papelera: una cabecera fina por día, como las de las letras en Clientes (sus filas no
+   llevan cara, así que el texto empieza donde el nombre) */
+.trash-list .day-head { padding-left: 1rem; }
+.trash-list { padding-bottom: calc(1.5rem + var(--safe-b)); }

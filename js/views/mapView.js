@@ -7,9 +7,9 @@ import { mapIds } from '../selection.js';
 import * as mapMod from '../map.js';
 import { me } from '../map.js';
 import { geo } from '../geoqueue.js';
-import { norm, addressLine, hasLocation, telHref, primaryPhone, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
+import { norm, addressLine, hasLocation, formatDistance, formatDriveTime, lastVisit, formatRelative } from '../model.js';
 import { googleNavigateUrl } from '../routing.js';
-import { distanceTo, emptyClients, isApprox, phoneAttrs, dotClass, settingsButton, addButton, routeChip, eyeButton } from './common.js';
+import { distanceTo, emptyClients, isApprox, dotClass, settingsButton, addButton, routeChip, eyeButton, phoneActions } from './common.js';
 import { fitPlaceholder } from './fitPlaceholder.js';
 
 let fittedOnce = false;
@@ -38,7 +38,7 @@ function fromTableBar(ids) {
     icon('file-spreadsheet'),
     h('div.txt',
       h('b', list.length === 1 ? 'Viendo 1 cliente de la tabla' : `Viendo ${list.length} clientes de la tabla`),
-      away ? h('span', away === 1 ? '1 no sale porque no está colocado en el mapa' : `${away} no salen porque no están colocados en el mapa`) : null),
+      away ? h('span', away === 1 ? '1 no sale porque está sin ubicar' : `${away} no salen porque están sin ubicar`) : null),
     h('button.btn', { type: 'button', onclick: () => goBack('#/tabla') }, icon('arrow-left'), 'Volver a la tabla'));
 }
 
@@ -108,12 +108,12 @@ export default function mapView(ctx) {
       const pct = geo.total ? Math.round((geo.done / geo.total) * 100) : 0;
       banner.appendChild(h('div.map-banner', icon('map-pin'),
         h('div', { style: { flex: 1 } },
-          h('div', `Colocando clientes en el mapa: ${geo.done} de ${geo.total}`),
+          h('div', `Ubicando clientes en el mapa: ${geo.done} de ${geo.total}`),
           h('div.progress', h('div', { style: { width: pct + '%' } })))));
       return;
     }
     if (geo.offline) {
-      banner.appendChild(h('div.map-banner', icon('triangle-alert'), h('div', { style: { flex: 1 } }, 'Sin conexión: algunos clientes se colocarán en el mapa cuando vuelva internet.')));
+      banner.appendChild(h('div.map-banner', icon('triangle-alert'), h('div', { style: { flex: 1 } }, 'Sin conexión: algunos clientes se ubicarán en el mapa cuando vuelva internet.')));
     }
   }
 
@@ -146,6 +146,9 @@ export default function mapView(ctx) {
     const d = distanceTo(c);
     const lv = lastVisit(c);
     const routed = inRoute(c.id);
+    const phone = phoneActions(c);
+    // Con cinco botones (con «WhatsApp») van tres arriba y dos abajo (app.css)
+    const five = phone.length + (hasLocation(c) ? 1 : 0) + 2 === 5;
     const sheet = h('div.sheet', { role: 'dialog', 'aria-label': c.nombre },
       h('div.sheet-grip'),
       h('div.sheet-head',
@@ -154,9 +157,10 @@ export default function mapView(ctx) {
         h('button.btn.btn-icon.small.btn-ghost', { 'aria-label': 'Cerrar', onclick: () => select(null) }, icon('x'))),
       addressLine(c) ? h('div.meta.addr', addressLine(c)) : null,
       h('div.meta', [Number.isFinite(d) ? `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche` : null, lv ? 'Visitado ' + formatRelative(lv) : null].filter(Boolean).join('. ')),
-      isApprox(c) ? h('div.warn', icon('triangle-alert'), 'Posición aproximada') : null,
-      h('div.actions', { style: { marginTop: '0.9rem' } },
-        primaryPhone(c) ? h('a.action', { href: telHref(primaryPhone(c)), ...phoneAttrs(c, primaryPhone(c)) }, icon('phone'), 'Llamar') : null,
+      isApprox(c) ? h('div.warn', icon('triangle-alert'), 'Ubicación aproximada') : null,
+      // «Llamar» y «WhatsApp» como en la ficha (en el ordenador, ninguno)
+      h('div.actions' + (five ? '.five' : ''), { style: { marginTop: '0.9rem' } },
+        ...phone,
         hasLocation(c) ? h('a.action.primary', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
         h('button.action' + (routed ? '.on' : ''), {
           type: 'button',
