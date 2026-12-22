@@ -126,7 +126,11 @@ p, .sub, .hint, .meta, .note { text-wrap: pretty; }
 h1, h2, h3 { text-wrap: balance; }
 .nw { white-space: nowrap; }
 [hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; }
+/* La página no se desplaza nunca: lo que se mueve va dentro (el mapa, la lista, los ajustes).
+   En el iPhone, con Safari, tirar del mapa o de la barra de abajo subía la app entera y dejaba
+   un hueco debajo; con el cuerpo fijo a la pantalla eso ya no puede pasar */
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { position: fixed; inset: 0; }
 body {
   font-family: 'Figtree', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   font-size: 1rem;
@@ -148,7 +152,7 @@ p { margin: 0 0 0.75rem; }
 
 /* ---------- Estructura ---------- */
 
-#app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+#app { height: 100%; display: flex; flex-direction: column; }
 #stage { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 #map-wrap { position: relative; flex: 1; min-height: 0; }
 #map { position: absolute; inset: 0; background: #e8ecef; }
@@ -1035,7 +1039,7 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 #print-sheet { display: none; }
 @media print {
   @page { size: A4 portrait; margin: 14mm 13mm 16mm; }
-  html, body { height: auto !important; overflow: visible !important; background: #fff !important; color: #000 !important; }
+  html, body { height: auto !important; overflow: visible !important; position: static !important; background: #fff !important; color: #000 !important; }
   body > :not(#print-sheet) { display: none !important; }
   #print-sheet {
     display: block;
