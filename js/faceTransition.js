@@ -13,9 +13,10 @@ export function faceClientId(fromPath, toPath) {
   return m ? m[1] : null;
 }
 
-// Lo que flota encima de las listas y puede tapar una cara: la barra de abajo y el botón de añadir.
+// Lo que flota encima de las listas y puede tapar una cara: la barra de abajo, el botón de añadir
+// y las cabeceras que se quedan fijas al bajar (título de la pantalla, buscador y filtros).
 // Se mira por posición (durante la transición el navegador no dice qué hay encima de cada punto).
-const COVERS = '#tabs, .fab-col, .fab-add';
+const COVERS = '#tabs, .fab-col, .fab-add, .view-header, .list-tools';
 const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
 // La cara de ese cliente que se ve entera en pantalla, sin nada encima
