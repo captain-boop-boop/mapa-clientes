@@ -1199,3 +1199,14 @@ body.layout-mapa-tabla #map-controls .mc-top-left, body.layout-mapa-tabla #map-c
    llevan cara, así que el texto empieza donde el nombre) */
 .trash-list .day-head { padding-left: 1rem; }
 .trash-list { padding-bottom: calc(1.5rem + var(--safe-b)); }
+
+/* ---------- Créditos del mapa: una «i» pequeña que se abre al tocarla ---------- */
+.leaflet-control-attribution.attr-compact { cursor: pointer; }
+.leaflet-control-attribution.attr-compact:not(.open) {
+  width: 24px; height: 24px; padding: 0; margin: 0 4px 4px 0; border-radius: 50%;
+  overflow: hidden; font-size: 0; line-height: 0; background: rgba(255, 255, 255, 0.85);
+}
+.leaflet-control-attribution.attr-compact:not(.open)::before {
+  content: 'i'; display: block; text-align: center; font: italic 700 13px/24px Figtree, system-ui, sans-serif; color: #3a3a3a;
+}
+.leaflet-control-attribution.attr-compact:focus-visible { outline: 3px solid var(--peach); outline-offset: 2px; }

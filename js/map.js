@@ -88,6 +88,18 @@ export function initMap(el, { onSelect, onLongPress, onClick }) {
   });
   L.control.zoom({ position: 'bottomleft', zoomInTitle: 'Acercar', zoomOutTitle: 'Alejar' }).addTo(map);
   map.attributionControl.setPrefix(false);
+  // Los créditos del mapa, en pequeño: una «i» que se abre al tocarla (enteros, en Ajustes, Acerca de)
+  const attr = map.attributionControl.getContainer();
+  attr.classList.add('attr-compact');
+  attr.tabIndex = 0;
+  attr.setAttribute('role', 'button');
+  attr.setAttribute('aria-label', 'Créditos del mapa');
+  const toggleAttr = (e) => {
+    if (attr.classList.contains('open') && e.target.closest && e.target.closest('a')) return;
+    attr.classList.toggle('open');
+  };
+  L.DomEvent.on(attr, 'click', toggleAttr);
+  L.DomEvent.on(attr, 'keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleAttr(e); } });
   setStyle();
   cluster = L.markerClusterGroup({
     maxClusterRadius: 48,
@@ -212,8 +224,18 @@ export function focusPoint(lat, lng, zoom = null, bottomPx = 0) {
   else map.setView(target, z, { animate: !reduced });
 }
 
-export function fitPoints(points, padding = 40) {
-  if (!map || !points.length) return;
+export function fitPoints(points, padding = 40, tries = 0) {
+  if (!map) return;
+  points = (points || []).filter((p) => p && Number.isFinite(+p[0]) && Number.isFinite(+p[1]));
+  if (!points.length) return;
+  // Si el mapa aún no tiene su tamaño (justo al cambiar de pantalla), espera un poco:
+  // encuadrar en un mapa sin tamaño da posiciones imposibles
+  map.invalidateSize();
+  const size = map.getSize();
+  if (size.x <= padding * 2 + 20 || size.y <= padding * 2 + 20) {
+    if (tries < 20) { setTimeout(() => fitPoints(points, padding, tries + 1), 50); return; }
+    padding = 0;
+  }
   if (points.length === 1) { map.setView(points[0], 15); return; }
   map.fitBounds(L.latLngBounds(points), { padding: [padding, padding], maxZoom: 16 });
 }
@@ -253,31 +275,6 @@ export function drawRoute(route, stops, ends = {}) {
 
 export function clearRoute() { if (routeLayer) routeLayer.clearLayers(); }
 
-// ---------- Círculos de distancia alrededor de mí ----------
-
-const RINGS_KM = [2, 5, 10, 20];
-let ringLayer = null;
-let ringsOn = false;
-
-function drawRings() {
-  if (!map) return;
-  if (!ringLayer) ringLayer = L.layerGroup().addTo(map);
-  ringLayer.clearLayers();
-  if (!ringsOn || !me.pos) return;
-  for (const km of RINGS_KM) {
-    L.circle(me.pos, { radius: km * 1000, color: '#6c5b7b', weight: 1.8, dashArray: '6 7', fill: false, interactive: false, opacity: 0.75 }).addTo(ringLayer);
-    // Etiqueta arriba del círculo
-    const top = [me.pos[0] + km / 111.32, me.pos[1]];
-    L.tooltip({ permanent: true, direction: 'center', className: 'ring-label', interactive: false })
-      .setLatLng(top).setContent(km + ' km').addTo(ringLayer);
-  }
-}
-
-export function setRings(on) {
-  ringsOn = on;
-  drawRings();
-}
-
 // ---------- Mi posición ----------
 
 export function onMe(fn) { handlers.me.add(fn); return () => handlers.me.delete(fn); }
@@ -303,7 +300,6 @@ export function startLocating() {
         meCircle.setLatLng(me.pos).setRadius(me.accuracy);
       }
     }
-    if (ringsOn) drawRings();
     handlers.me.forEach((f) => f(me));
   }, (err) => {
     me.error = err.code === 1 ? 'denied' : 'unavailable';

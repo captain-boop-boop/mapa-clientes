@@ -76,28 +76,8 @@ export default function mapView(ctx) {
     h('div.search', icon('search'), input, clearBtn, settingsButton()),
     results);
 
-  // ----- Botones sobre el mapa: distancias y ruta -----
-  const distChip = h('button.map-chip', {
-    type: 'button',
-    onclick: async () => {
-      const v = !state.settings.distancias;
-      setSetting('distancias', v);
-      mapMod.setRings(v);
-      renderDist();
-      if (v) {
-        if (!me.pos) {
-          toast('Buscando tu posición…');
-          const p = await mapMod.getMyPosition(15000);
-          if (!p) { toast('No se ha podido saber dónde estás.'); return; }
-        }
-        mapMod.focusPoint(me.pos[0], me.pos[1], 11);
-      }
-    },
-  }, icon('circle-dot'), 'Distancias');
-  function renderDist() { distChip.setAttribute('aria-pressed', String(!!state.settings.distancias)); }
-  renderDist();
-  const chips = h('div.map-chips', distChip, routeChip(ctx.subscribe));
-  if (!tableIds) mapMod.setRings(!!state.settings.distancias);
+  // ----- Botones sobre el mapa: la ruta -----
+  const chips = h('div.map-chips', routeChip(ctx.subscribe));
 
   // ----- Avisos pasajeros: ubicando clientes y sin conexión -----
   // (los que no se han podido ubicar están en Clientes, «Sin ubicar»)
@@ -226,7 +206,7 @@ export default function mapView(ctx) {
     overlay,
     onMarker: (id) => select(id),
     onMapClick: () => { if (selectedId) select(null); },
-    cleanup: () => { mapMod.setRings(false); offFit(); },
+    cleanup: () => { offFit(); },
     afterMount: () => {
       mapMod.refresh();
       // Desde la tabla se encuadran los elegidos cuando el mapa ya tiene su tamaño nuevo
