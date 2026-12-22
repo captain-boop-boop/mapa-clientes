@@ -3093,6 +3093,20 @@ def tema_ahora(app):
     })""")
 
 
+# Contraste del texto de ejemplo de un campo con el fondo que tiene debajo (el del campo o, si es
+# transparente, el de su caja)
+PLACEHOLDER_CONTRASTE = """(sel) => {
+  const el = document.querySelector(sel);
+  const rgb = (s) => (s.match(/[\\d.]+/g) || []).map(Number);
+  const lum = (c) => { const t = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]; };
+  let bg = null;
+  for (let e = el; e && !bg; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] >= 0.99) bg = c; }
+  const fg = rgb(getComputedStyle(el, '::placeholder').color);
+  const [x, y] = [lum(fg), lum(bg || [255, 255, 255])];
+  return Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 100) / 100;
+}"""
+
+
 def tema_boton(app, nombre):
     fila = app.page.locator('#panel .field').filter(has=app.page.locator('label', has_text=re.compile('^Tema$')))
     return fila.get_by_role('button', name=nombre, exact=True)
@@ -3124,6 +3138,11 @@ def scenario_tema(pw):
     app.page.goto(BASE + '#/mapa')
     app.page.wait_for_timeout(900)
     no_greeting(app)
+    tabs = app.page.eval_on_selector_all('#tabs .tab', 'els => els.map((t) => [t.getAttribute("aria-current"), getComputedStyle(t).color])')
+    check(dict(tabs).get('page') == TEXTO_OSCURO and dict(tabs).get(None) == 'rgb(90, 104, 118)',
+          'en claro, la pestaña elegida con la letra azul noche y la otra en gris: %s' % tabs)
+    ratio = app.page.evaluate(PLACEHOLDER_CONTRASTE, '.map-search input')
+    check(ratio >= 4.5, 'el texto de ejemplo del buscador del mapa se lee (%s:1)' % ratio)
     app.shot('tema-claro-mapa')
     app.page.fill('.map-search input', 'ruiz')
     app.page.wait_for_timeout(300)
@@ -3141,6 +3160,8 @@ def scenario_tema(pw):
     app.shot('tema-claro-ficha')
     app.page.goto(BASE + '#/clientes')
     app.page.wait_for_timeout(500)
+    ratio = app.page.evaluate(PLACEHOLDER_CONTRASTE, '.list-tools .search input')
+    check(ratio >= 4.5, 'y el del buscador de Clientes (%s:1)' % ratio)
     app.shot('tema-claro-lista')
     # Al volver a abrir: ya en claro antes de pintar (sin destello oscuro) y se mantiene
     app.page.reload()
@@ -3195,9 +3216,15 @@ def scenario_tema(pw):
     app.page.wait_for_timeout(900)
     no_greeting(app)
     app.shot('tema-claro-pc-lista')
+    app.page.locator('.client-row').first.click()
+    app.page.wait_for_timeout(600)
+    ratio = app.page.evaluate(PLACEHOLDER_CONTRASTE, 'textarea[aria-label="Nueva nota"]')
+    check(ratio >= 4.5, 'en el ordenador, el texto de ejemplo de la nota de la ficha se lee (%s:1)' % ratio)
     app.page.goto(BASE + '#/tabla')
     app.page.wait_for_selector('table.grid-table tbody tr')
     app.page.wait_for_timeout(400)
+    ratio = app.page.evaluate(PLACEHOLDER_CONTRASTE, '.tbl-tools .search input')
+    check(ratio >= 4.5, 'y el del buscador de la tabla (%s:1)' % ratio)
     app.shot('tema-claro-pc-tabla')
     app.page.goto(BASE + '#/revisar')
     app.page.wait_for_timeout(500)

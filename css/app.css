@@ -1227,7 +1227,7 @@ body.layout-mapa-tabla #map-controls .mc-top-left, body.layout-mapa-tabla #map-c
 :root[data-tema='claro'] {
   --ink: #1c2b3a;
   --muted: #5a6876;
-  --faint: #758390;
+  --faint: #66737f;  /* también el texto de ejemplo de los campos: ≥ 4,5:1 sobre blanco */
   --line: rgba(84, 58, 40, 0.13);
   --line-strong: rgba(84, 58, 40, 0.22);
   --surface: #f2ebe5;
@@ -1252,7 +1252,7 @@ body.layout-mapa-tabla #map-controls .mc-top-left, body.layout-mapa-tabla #map-c
 /* Barras blancas con su raya fina; la cabecera, con letra azul noche */
 :root[data-tema='claro'] .view-header { color: var(--ink); }
 :root[data-tema='claro'] #tabs { box-shadow: 0 -1px 0 var(--line), 0 -4px 16px rgba(60, 38, 24, 0.05); }
-:root[data-tema='claro'] .tab { color: var(--muted); }
+:root[data-tema='claro'] .tab:not([aria-current='page']) { color: var(--muted); }
 :root[data-tema='claro'] .letter-head { background: var(--surface); }
 :root[data-tema='claro'] .alpha-item.on { color: var(--ink); }
 /* Campos y buscadores blancos sobre el crema */
