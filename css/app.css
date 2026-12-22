@@ -987,6 +987,20 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   .toast { animation: toast-down 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
 }
 @keyframes toast-down { from { transform: translateY(-1rem); opacity: 0; } }
+/* Sin buscador ni cabecera arriba (mapa sin clientes), los mensajes suben al margen de arriba */
+@media (max-width: 899px) {
+  html:not(:has(.map-search:not([hidden]), .list-tools, .view-header)) #toast-root { top: calc(var(--safe-t) + 0.75rem); }
+}
+
+/* «Ver dónde estás»: pasos numerados y el botón de ubicación del propio navegador */
+.location-help p { color: var(--muted); }
+.location-help .steps { margin: 0.25rem 0 1rem; padding-left: 1.4rem; display: grid; gap: 0.55rem; line-height: 1.4; }
+.location-help .steps li::marker { color: var(--peach-ink); font-weight: 800; }
+.location-help > .btn-ghost { margin-top: 0.5rem; }
+.geo-permission {
+  display: block; width: 100%; min-height: 3.25rem; margin: 0.25rem 0 0.5rem; border: 0; border-radius: 1rem;
+  background: var(--coral); color: var(--on-accent); font: inherit; font-weight: 800; font-size: 1.05rem;
+}
 @media (min-width: 900px) { .toast { animation: toast-up 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); } }
 @keyframes toast-up { from { transform: translateY(1rem); opacity: 0; } }
 

@@ -3426,6 +3426,44 @@ def scenario_fijo(pw):
     app.close()
 
 
+def scenario_ubicacion(pw):
+    print('Escenario: sin permiso de ubicación (la tarjeta «Ver dónde estás»)')
+    app = App(pw, geo=None)
+    app.ctx.add_init_script("""(() => {
+      const err = (fail) => setTimeout(() => fail({ code: 1, message: 'denied' }), 50);
+      navigator.geolocation.watchPosition = (ok, fail) => { err(fail); return 1; };
+      navigator.geolocation.getCurrentPosition = (ok, fail) => err(fail);
+      navigator.geolocation.clearWatch = () => {};
+    })();""")
+    app.open()
+    no_greeting(app)
+    # Sin clientes no hay buscador arriba: los mensajes suben al margen de arriba
+    app.page.evaluate("async () => (await import('./js/ui.js')).toast('Prueba de mensaje')")
+    app.page.wait_for_timeout(300)
+    t = rect(app, '#toast-root .toast')
+    check(t['t'] <= 30, 'sin buscador arriba, el mensaje sale pegado al margen de arriba (%s)' % t)
+    load_demo(app)
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(900)
+    no_greeting(app)
+    app.page.locator('.map-ui button[aria-label="Dónde estoy"]').click()
+    app.page.wait_for_timeout(600)
+    modal = app.page.locator('#modal-root .location-help')
+    check(modal.is_visible() and 'Ver dónde estás' in modal.inner_text(), 'al tocar «Dónde estoy» sin permiso sale «Ver dónde estás»')
+    uno = app.page.evaluate("() => 'HTMLGeolocationElement' in window")
+    if uno:
+        check(app.page.locator('#modal-root geolocation').count() == 1, 'con el botón de ubicación del navegador, basta un toque')
+    else:
+        check(app.page.locator('#modal-root .steps li').count() == 3, 'tres pasos para activarla')
+        check(app.page.locator('#modal-root button', has_text='probar otra vez').count() == 1, 'y «Ya está, probar otra vez»')
+    app.shot('150-ver-donde-estas')
+    app.page.locator('#modal-root button', has_text='Ahora no').click()
+    app.page.wait_for_timeout(400)
+    check(app.page.locator('#modal-root .location-help').count() == 0, '«Ahora no» la cierra')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors)[:300])
+    app.close()
+
+
 def scenario_saludo(pw):
     print('Escenario: saludo (según la hora, se quita deslizándolo o tocándolo)')
     app = App(pw)
@@ -3460,6 +3498,7 @@ def scenario_saludo(pw):
 
 
 SCENARIOS = {
+    'ubicacion': scenario_ubicacion,
     'fijo': scenario_fijo,
     'saludo': scenario_saludo,
     'acabado': scenario_acabado,

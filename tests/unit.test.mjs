@@ -2455,3 +2455,13 @@ test('el saludo cambia con la hora del día', async () => {
   assert.equal(helloFor(21), 'Buenas noches');
   assert.equal(helloFor(0), 'Buenas noches');
 });
+
+test('los pasos para activar la ubicación dependen del móvil', async () => {
+  const { locationSteps } = await import('../js/views/locationHelp.js');
+  const base = { ios: false, android: false, app: false, host: 'ejemplo.github.io' };
+  assert.match(locationSteps('denied', { ...base, ios: true }).join(' '), /Sitios web de Safari/);
+  assert.match(locationSteps('denied', { ...base, android: true }).join(' '), /izquierda de la dirección/);
+  assert.match(locationSteps('denied', { ...base, android: true, app: true }).join(' '), /Configuración de sitios.*ejemplo\.github\.io/);
+  assert.match(locationSteps('unavailable', { ...base, android: true }).join(' '), /Toca «Ubicación»/);
+  for (const o of [{ ios: true }, { android: true }, { android: true, app: true }]) assert.equal(locationSteps('denied', { ...base, ...o }).length, 3);
+});

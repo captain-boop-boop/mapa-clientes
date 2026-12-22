@@ -316,10 +316,35 @@ export function startLocating() {
     }
     handlers.me.forEach((f) => f(me));
   }, (err) => {
-    me.error = err.code === 1 ? 'denied' : 'unavailable';
-    if (err.code === 1) { me.watching = false; navigator.geolocation.clearWatch(me.watchId); }
+    // 1: el móvil no da permiso; 2: la ubicación del móvil está apagada; 3: tarda demasiado
+    me.error = err.code === 1 ? 'denied' : err.code === 2 ? 'unavailable' : 'timeout';
+    if (err.code === 1) { me.watching = false; navigator.geolocation.clearWatch(me.watchId); watchPermission(); }
     handlers.me.forEach((f) => f(me));
   }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
+}
+
+// Vuelve a empezar a seguir la posición (tras activar la ubicación)
+export function restartLocating() {
+  if (me.watching && navigator.geolocation) navigator.geolocation.clearWatch(me.watchId);
+  me.watching = false;
+  me.error = null;
+  startLocating();
+}
+
+// ¿El móvil ya ha dicho que no? (sin preguntar nada; si no se sabe, se intenta)
+export async function locationDenied() {
+  try { return (await navigator.permissions.query({ name: 'geolocation' })).state === 'denied'; } catch (e) { return false; }
+}
+
+// Si después se da permiso (en los ajustes, o con el botón del navegador), sale la posición sola
+let permWatched = false;
+async function watchPermission() {
+  if (permWatched || !navigator.permissions) return;
+  try {
+    const p = await navigator.permissions.query({ name: 'geolocation' });
+    permWatched = true;
+    p.addEventListener('change', () => { if (p.state === 'granted' && !me.watching) restartLocating(); });
+  } catch (e) { /* sin aviso de cambios: se activa al tocar «Probar otra vez» */ }
 }
 
 // Devuelve la posición actual (espera a la primera lectura si hace falta)
@@ -330,7 +355,7 @@ export function getMyPosition(timeoutMs = 15000) {
     const t = setTimeout(() => { off(); resolve(null); }, timeoutMs);
     const off = onMe((m) => {
       if (m.pos) { clearTimeout(t); off(); resolve(m.pos); }
-      else if (m.error === 'denied' || m.error === 'unsupported') { clearTimeout(t); off(); resolve(null); }
+      else if (m.error === 'denied' || m.error === 'unavailable' || m.error === 'unsupported') { clearTimeout(t); off(); resolve(null); }
     });
   });
 }

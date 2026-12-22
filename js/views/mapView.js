@@ -12,6 +12,7 @@ import { googleNavigateUrl } from '../routing.js';
 import { distanceTo, emptyClients, isApprox, dotClass, settingsButton, addButton, routeChip, eyeButton, phoneActions } from './common.js';
 import { fitPlaceholder } from './fitPlaceholder.js';
 import { dragToClose } from './sheetDrag.js';
+import { showLocationHelp, isIOS } from './locationHelp.js';
 
 let fittedOnce = false;
 
@@ -106,11 +107,25 @@ export default function mapView(ctx) {
 
   async function centerOnMe() {
     if (me.pos) { mapMod.focusPoint(me.pos[0], me.pos[1], 15); return; }
+    // Si el móvil ya ha dicho que no, se explica cómo activarla sin hacer esperar
+    if (me.error === 'denied' || await mapMod.locationDenied()) { askLocation('denied'); return; }
     toast('Buscando tu posición…');
     const p = await mapMod.getMyPosition(15000);
     if (p) mapMod.focusPoint(p[0], p[1], 15);
-    else if (me.error === 'denied') toast('El móvil no deja ver tu posición. Actívala en los permisos del navegador.');
+    else if (me.error === 'denied' || me.error === 'unavailable') askLocation(me.error);
     else toast('No se ha podido saber dónde estás. Prueba otra vez en un momento.');
+  }
+
+  // La tarjeta «Ver dónde estás», con lo que hay que hacer en este móvil
+  function askLocation(reason) {
+    showLocationHelp({
+      reason,
+      retry: () => {
+        if (isIOS()) { location.reload(); return; }
+        mapMod.restartLocating();
+        centerOnMe();
+      },
+    });
   }
 
   // ----- Ocultar visitados (solo icono, arriba a la derecha; se recuerda en este aparato) -----
