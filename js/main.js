@@ -239,6 +239,21 @@ function scheduleRoute() {
   routeTimer = setTimeout(() => recomputeRoute(), 300);
 }
 
+// ---------- Tema ----------
+
+// Claro u oscuro (Ajustes, «Tema»): <html data-tema="claro"> y el color de la barra del sistema.
+// Deja una copia en localStorage para que js/tema.js lo ponga antes de pintar al abrir.
+const TEMA_KEY = 'mis-clientes-tema';
+function applyTema() {
+  const claro = state.settings.tema === 'claro';
+  const root = document.documentElement;
+  if (claro) root.dataset.tema = 'claro';
+  else delete root.dataset.tema;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = claro ? '#FFFFFF' : '#0F1A24';
+  try { localStorage.setItem(TEMA_KEY, claro ? 'claro' : 'oscuro'); } catch (e) { /* sin localStorage: vale con el ajuste */ }
+}
+
 // ---------- Arranque ----------
 
 async function start() {
@@ -258,6 +273,8 @@ async function start() {
   // Pide que el navegador no borre nunca los datos aunque falte espacio
   store.askPersistence();
   document.documentElement.dataset.font = state.settings.font;
+  // (sin poder leer los datos, el ajuste es el de fábrica: se deja el que puso js/tema.js)
+  if (!store.saveProblem.readFailed) applyTema();
 
   // Botones de encima del mapa del ordenador («Añadir»), fuera de las pantallas
   initMapControls(document.getElementById('map-wrap'));
@@ -287,6 +304,7 @@ async function start() {
     if (reason === 'save-ok') toast('Guardado de nuevo correctamente.');
     if (reason === 'settings') {
       document.documentElement.dataset.font = state.settings.font;
+      applyTema();
     }
   });
 

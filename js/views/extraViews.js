@@ -60,6 +60,7 @@ export function helpView() {
     item('trash-2', 'Papelera', 'Si borras un cliente (en «Editar contacto», abajo del todo), va a la papelera. Lo tienes en Ajustes, Papelera, por días y con lo último arriba. «Recuperar» lo devuelve con todas sus notas.'),
     item('refresh-cw', 'El ordenador', 'Lo que apuntas en el móvil pasa solo al ordenador, y lo del ordenador llega aquí. No hay que hacer nada. Todo se guarda primero en el móvil: aunque no haya cobertura, no se pierde.'),
     item('type', 'Letra más grande', 'En Ajustes (los tres puntos, a la derecha del buscador) puedes poner la letra Grande o Muy grande.'),
+    item('sun', 'Claro u oscuro', 'En Ajustes, «Tema»: Oscuro (como siempre) o Claro, con fondo blanco. Se cambia al momento y solo en este móvil.'),
   ];
   const pc = [
     item('file-up', 'Cargar Excel', 'En la tabla (Clientes, «Tabla»), «Cargar Excel». Al volver a cargarlo, la app enseña qué ha cambiado. En cada cliente cambiado eliges: usar lo del Excel, quedarte con lo que tienes o decidir más tarde.'),
@@ -72,6 +73,7 @@ export function helpView() {
     item('route', 'La ruta', 'Arriba a la izquierda del mapa, «Ruta» (lleva el número de paradas) la abre en este lado. Eliges a quién vas a ver, la ordenas por el camino más corto o con las flechas, y la imprimes o la abres en Google Maps.'),
     item('plus', 'Añadir cliente', 'Con el botón «Añadir cliente», abajo a la derecha del mapa. Escribe el nombre y la dirección y pulsa «Guardar cliente»: se ubica solo en el mapa.'),
     item('history', 'Historial de cambios', 'En Ajustes, «Historial de cambios»: cada cambio queda guardado y se puede volver a como estaba.'),
+    item('sun', 'Claro u oscuro', 'En Ajustes, «Tema»: Oscuro (como siempre) o Claro, con fondo blanco. Se cambia al momento y solo en este ordenador.'),
   ];
   const el = h('div.view',
     header('Cómo se usa', { backTo: '#/mas' }),

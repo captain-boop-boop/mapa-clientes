@@ -3070,7 +3070,172 @@ def scenario_offline_map_cellular(pw):
     app.close()
 
 
+# Antes de que corra ningún script de la página: apunta el tema que tiene <html> en cuanto aparece
+# <body> (antes de pintar nada) y el fondo al terminar de leer la página (antes de que arranque la app)
+TEMA_AL_PINTAR = """
+window.__temaAlPintar = null;
+new MutationObserver((ms, obs) => {
+  if (document.body) { window.__temaAlPintar = document.documentElement.getAttribute('data-tema') || 'ninguno'; obs.disconnect(); }
+}).observe(document, { childList: true, subtree: true });
+document.addEventListener('DOMContentLoaded', () => { window.__fondoAlLeer = getComputedStyle(document.body).backgroundColor; });
+"""
+FONDO_OSCURO, FONDO_CLARO, TEXTO_OSCURO = 'rgb(17, 29, 41)', 'rgb(248, 244, 240)', 'rgb(28, 43, 58)'
+
+
+def tema_ahora(app):
+    return app.page.evaluate("""() => ({
+      attr: document.documentElement.getAttribute('data-tema'),
+      fondo: getComputedStyle(document.body).backgroundColor,
+      texto: getComputedStyle(document.body).color,
+      meta: document.querySelector('meta[name="theme-color"]').content,
+      copia: localStorage.getItem('mis-clientes-tema'),
+      ajuste: window.__app.state.settings.tema,
+    })""")
+
+
+# Contraste del texto de ejemplo de un campo con el fondo que tiene debajo (el del campo o, si es
+# transparente, el de su caja)
+PLACEHOLDER_CONTRASTE = """(sel) => {
+  const el = document.querySelector(sel);
+  const rgb = (s) => (s.match(/[\\d.]+/g) || []).map(Number);
+  const lum = (c) => { const t = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]; };
+  let bg = null;
+  for (let e = el; e && !bg; e = e.parentElement) { const c = rgb(getComputedStyle(e).backgroundColor); if (c.length === 3 || c[3] >= 0.99) bg = c; }
+  const fg = rgb(getComputedStyle(el, '::placeholder').color);
+  const [x, y] = [lum(fg), lum(bg || [255, 255, 255])];
+  return Math.round(((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)) * 100) / 100;
+}"""
+
+
+def tema_boton(app, nombre):
+    fila = app.page.locator('#panel .field').filter(has=app.page.locator('label', has_text=re.compile('^Tema$')))
+    return fila.get_by_role('button', name=nombre, exact=True)
+
+
+def scenario_tema(pw):
+    print('Escenario: tema claro u oscuro desde Ajustes, sin destello al abrir')
+    app = App(pw)
+    app.ctx.add_init_script(TEMA_AL_PINTAR)
+    app.open()
+    load_demo(app)
+    t = tema_ahora(app)
+    check(t['attr'] is None and t['fondo'] == FONDO_OSCURO and t['ajuste'] == 'oscuro' and t['meta'] == '#0F1A24',
+          'por defecto, oscuro como siempre: %s' % t)
+    app.page.goto(BASE + '#/mas')
+    app.page.wait_for_timeout(400)
+    check(app.page.locator('#panel .field label', has_text=re.compile('^Tema$')).count() == 1, 'en Ajustes, la fila «Tema»')
+    check(tema_boton(app, 'Oscuro').get_attribute('aria-pressed') == 'true' and tema_boton(app, 'Claro').get_attribute('aria-pressed') == 'false',
+          'con «Oscuro» elegido y «Claro» al lado')
+    tema_boton(app, 'Claro').click()
+    app.page.wait_for_timeout(300)
+    t = tema_ahora(app)
+    check(t['attr'] == 'claro' and t['ajuste'] == 'claro' and tema_boton(app, 'Claro').get_attribute('aria-pressed') == 'true',
+          '«Claro» se aplica al momento: <html data-tema="claro">')
+    check(t['fondo'] == FONDO_CLARO and t['texto'] == TEXTO_OSCURO, 'fondo claro y letra oscura: %s / %s' % (t['fondo'], t['texto']))
+    check(t['meta'] == '#FFFFFF' and t['copia'] == 'claro', 'la barra del sistema en blanco y la copia para el arranque guardada')
+    app.shot('tema-claro-ajustes')
+    # Las pantallas principales del móvil en claro
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(900)
+    no_greeting(app)
+    tabs = app.page.eval_on_selector_all('#tabs .tab', 'els => els.map((t) => [t.getAttribute("aria-current"), getComputedStyle(t).color])')
+    check(dict(tabs).get('page') == TEXTO_OSCURO and dict(tabs).get(None) == 'rgb(90, 104, 118)',
+          'en claro, la pestaña elegida con la letra azul noche y la otra en gris: %s' % tabs)
+    ratio = app.page.evaluate(PLACEHOLDER_CONTRASTE, '.map-search input')
+    check(ratio >= 4.5, 'el texto de ejemplo del buscador del mapa se lee (%s:1)' % ratio)
+    app.shot('tema-claro-mapa')
+    app.page.fill('.map-search input', 'ruiz')
+    app.page.wait_for_timeout(300)
+    app.page.locator('.search-results button').first.click()
+    app.page.wait_for_timeout(700)
+    app.shot('tema-claro-tarjeta')
+    app.page.locator('.sheet a.action', has_text='Llamar').click()
+    app.page.wait_for_timeout(300)
+    check('¿Llamar a Gestoría Ruiz?' in app.page.inner_text('#modal-root'), 'el aviso «¿Llamar…?» también en claro')
+    app.shot('tema-claro-seguro')
+    app.page.locator('.modal button', has_text='No, cancelar').click()
+    app.page.wait_for_timeout(300)
+    app.page.locator('.sheet .action', has_text='Ficha').click()
+    app.page.wait_for_timeout(700)
+    app.shot('tema-claro-ficha')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(500)
+    ratio = app.page.evaluate(PLACEHOLDER_CONTRASTE, '.list-tools .search input')
+    check(ratio >= 4.5, 'y el del buscador de Clientes (%s:1)' % ratio)
+    app.shot('tema-claro-lista')
+    # Al volver a abrir: ya en claro antes de pintar (sin destello oscuro) y se mantiene
+    app.page.reload()
+    app.page.wait_for_selector(READY, state='attached')
+    app.page.wait_for_timeout(600)
+    pinta = app.page.evaluate('() => [window.__temaAlPintar, window.__fondoAlLeer]')
+    check(pinta[0] == 'claro', 'al abrir, <html> ya está en claro antes de pintar nada: %s' % pinta[0])
+    check(pinta[1] == FONDO_CLARO, 'y el fondo ya es claro antes de que arranque la app: %s' % pinta[1])
+    t = tema_ahora(app)
+    check(t['attr'] == 'claro' and t['ajuste'] == 'claro' and t['fondo'] == FONDO_CLARO, 'después de cargar sigue en claro')
+    # Manda el ajuste guardado: con una copia vieja en «claro» y el ajuste en «oscuro», queda oscuro
+    app.page.evaluate("() => { window.__app.store.setSetting('tema', 'oscuro'); window.__app.store.flush(); localStorage.setItem('mis-clientes-tema', 'claro'); }")
+    app.page.wait_for_timeout(400)
+    app.page.reload()
+    app.page.wait_for_selector(READY, state='attached')
+    app.page.wait_for_timeout(600)
+    t = tema_ahora(app)
+    check(t['attr'] is None and t['fondo'] == FONDO_OSCURO and t['copia'] == 'oscuro', 'el ajuste guardado manda sobre la copia: %s' % t)
+    # Vuelta a «Oscuro» desde Ajustes
+    app.page.evaluate("() => window.__app.store.setSetting('tema', 'claro')")
+    app.page.goto(BASE + '#/mas')
+    app.page.wait_for_timeout(400)
+    tema_boton(app, 'Oscuro').click()
+    app.page.wait_for_timeout(300)
+    t = tema_ahora(app)
+    check(t['attr'] is None and t['fondo'] == FONDO_OSCURO and t['meta'] == '#0F1A24' and t['copia'] == 'oscuro' and t['ajuste'] == 'oscuro',
+          '«Oscuro» lo devuelve todo como estaba: %s' % t)
+    app.page.reload()
+    app.page.wait_for_selector(READY, state='attached')
+    app.page.wait_for_timeout(500)
+    check(app.page.evaluate('() => window.__temaAlPintar') == 'ninguno' and tema_ahora(app)['fondo'] == FONDO_OSCURO, 'y al abrir, oscuro desde el principio')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+    # Ordenador: la misma fila en Ajustes; lista con el mapa, tabla y «Por revisar» en claro
+    app = App(pw, width=1366, height=820, mobile=False)
+    app.open('#/clientes')
+    load_demo(app)
+    app.page.evaluate("""() => {
+      const s = window.__app.store;
+      const c = Object.values(s.state.clients).find((x) => x.lat);
+      c.revisar = { fecha: new Date().toISOString(), cambios: [{ field: 'telefono', label: 'Teléfono', despues: '600000002' }], coords: null };
+      s.save('clients');
+    }""")
+    app.page.goto(BASE + '#/mas')
+    app.page.wait_for_timeout(400)
+    tema_boton(app, 'Claro').click()
+    app.page.wait_for_timeout(300)
+    t = tema_ahora(app)
+    check(t['attr'] == 'claro' and t['fondo'] == FONDO_CLARO, 'en el ordenador, «Claro» en Ajustes también')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(900)
+    no_greeting(app)
+    app.shot('tema-claro-pc-lista')
+    app.page.locator('.client-row').first.click()
+    app.page.wait_for_timeout(600)
+    ratio = app.page.evaluate(PLACEHOLDER_CONTRASTE, 'textarea[aria-label="Nueva nota"]')
+    check(ratio >= 4.5, 'en el ordenador, el texto de ejemplo de la nota de la ficha se lee (%s:1)' % ratio)
+    app.page.goto(BASE + '#/tabla')
+    app.page.wait_for_selector('table.grid-table tbody tr')
+    app.page.wait_for_timeout(400)
+    ratio = app.page.evaluate(PLACEHOLDER_CONTRASTE, '.tbl-tools .search input')
+    check(ratio >= 4.5, 'y el del buscador de la tabla (%s:1)' % ratio)
+    app.shot('tema-claro-pc-tabla')
+    app.page.goto(BASE + '#/revisar')
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('.conflict-card').count() == 1, '«Por revisar» con su tarjeta Nuevo/Antiguo')
+    app.shot('tema-claro-pc-revisar')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors))
+    app.close()
+
+
 SCENARIOS = {
+    'tema': scenario_tema,
     'formatos': scenario_formats,
     'mapa-botones': scenario_map_buttons,
     'lista-letras': scenario_list_letters,

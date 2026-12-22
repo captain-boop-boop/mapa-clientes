@@ -47,6 +47,8 @@ Si el móvil no puede escanear desde la app (móviles muy antiguos), en el orden
 
 Recomendado en el móvil: **Ajustes → Tamaño de la letra** y, con wifi, **Ajustes → Guardar el mapa sin internet** (un toque; no se guarda solo). Las rutas salen de donde está el móvil; en el ordenador, del primer cliente.
 
+**Ajustes → Tema**: «Oscuro» (el de siempre, por defecto) o «Claro», en cada aparato por separado (no se sincroniza); se aplica al momento y al abrir ya sale en el tema elegido, sin destello oscuro.
+
 ## La tabla del ordenador (sustituye al Excel de tu padre)
 
 En el ordenador, **Clientes → Tabla** (el botón está a la derecha de «N clientes», debajo del buscador) es su Excel hecho app. Tiene las mismas columnas, en el mismo orden y con los mismos títulos. La app se adapta a su Excel y nunca le cambia un dato por su cuenta.

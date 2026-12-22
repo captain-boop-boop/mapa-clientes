@@ -17,7 +17,7 @@ body.layout-wide #panel { display: block; overflow: hidden; }
 .tbl-tools { flex: none; display: flex; align-items: center; gap: 0.6rem 1rem; flex-wrap: wrap; padding: 0.55rem 1rem; background: var(--page); min-height: 3.9rem; }
 .tbl-tools .search { flex: 0 1 24rem; min-height: 2.8rem; }
 .tbl-sel { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.tbl-sel .sel-count { font-weight: 800; color: var(--peach); margin-right: 0.2rem; font-variant-numeric: tabular-nums; }
+.tbl-sel .sel-count { font-weight: 800; color: var(--peach-ink); margin-right: 0.2rem; font-variant-numeric: tabular-nums; }
 .tbl-sel .btn { min-height: 2.6rem; }
 .tbl-sel .btn .ico { width: 1.15rem; height: 1.15rem; }
 .tbl-sel .btn-danger { background: var(--red-soft); border-color: transparent; }
@@ -190,7 +190,7 @@ td.up textarea.cell-editor { top: auto; bottom: -1px; }
   border-radius: 1.25rem; background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
   border: 1px solid var(--line-strong); box-shadow: var(--shadow-2); color: var(--ink);
 }
-.map-tabla-bar > .ico { width: 1.6rem; height: 1.6rem; color: var(--peach); }
+.map-tabla-bar > .ico { width: 1.6rem; height: 1.6rem; color: var(--peach-ink); }
 .map-tabla-bar .txt b { display: block; font-size: 1.08rem; font-weight: 800; letter-spacing: -0.01em; }
 .map-tabla-bar .txt span { color: var(--muted); font-size: 0.88rem; }
 .map-tabla-bar .btn { min-height: 2.9rem; white-space: nowrap; background: var(--coral); border-color: var(--coral); color: var(--on-accent); }

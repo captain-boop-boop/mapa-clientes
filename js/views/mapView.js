@@ -114,7 +114,7 @@ export default function mapView(ctx) {
   const eyeBtn = eyeButton(ctx.subscribe);
 
   // ----- Vacío -----
-  const empty = h('div', { style: { position: 'absolute', left: '0.75rem', right: '0.75rem', top: '5rem', maxWidth: '30rem', background: 'var(--page)', borderRadius: '1rem', boxShadow: '0 2px 12px rgba(0,0,0,.4)' } }, emptyClients());
+  const empty = h('div.map-empty', emptyClients());
 
   // ----- Tarjeta del cliente -----
   const sheetHolder = h('div');
