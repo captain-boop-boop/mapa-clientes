@@ -34,7 +34,7 @@ Es una app web instalable (PWA). Se instala en Android desde un enlace y funcion
 - **Política de seguridad del contenido (CSP)**: la app solo ejecuta su propio código y solo habla con los servicios de la lista. El buscador de direcciones de CartoCiudad (que responde con código) va en una caja aislada que no puede leer los datos de la app.
 - Los nombres de los clientes se pintan siempre como texto, nunca como HTML.
 
-Qué sale a internet: a GitHub, el archivo cifrado; a CartoCiudad y Nominatim, direcciones (sin nombres) para ubicarlas en el mapa; a OSRM, las coordenadas de las paradas de la ruta; a OpenFreeMap (y CARTO de respaldo), la zona del mapa que se está mirando.
+Qué sale a internet: a GitHub, el archivo cifrado; a CartoCiudad y Nominatim, direcciones (sin nombres) para ubicarlas en el mapa; a OSRM, las coordenadas de las paradas de la ruta; a OpenFreeMap (y OpenStreetMap de respaldo), la zona del mapa que se está mirando.
 
 ## Puesta en marcha
 

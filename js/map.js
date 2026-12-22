@@ -9,10 +9,11 @@ const L = window.L;
 
 // Mapa de respaldo (imágenes) por si el móvil no puede dibujar el mapa vectorial
 const RASTER = {
-  url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  // El de OpenStreetMap (CARTO empezó a pedir una clave y pintaba «API KEY REQUIRED» encima)
+  url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   options: {
-    subdomains: 'abcd', maxZoom: 20, crossOrigin: true,
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+    maxZoom: 19, crossOrigin: true,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   },
 };
 
@@ -164,7 +165,13 @@ function useVector() {
     errors++;
     if (errors >= 3 && navigator.onLine !== false && tiles === layer) useRaster();
   });
-  setTimeout(() => { if (!loaded && tiles === layer && navigator.onLine !== false) useRaster(); }, 15000);
+  // Con la app en segundo plano el mapa no se dibuja: esos ratos no cuentan
+  const watchdog = () => {
+    if (loaded || tiles !== layer) return;
+    if (document.hidden) { document.addEventListener('visibilitychange', () => setTimeout(watchdog, 15000), { once: true }); return; }
+    if (navigator.onLine !== false) useRaster();
+  };
+  setTimeout(watchdog, 15000);
 }
 
 export function setStyle() {

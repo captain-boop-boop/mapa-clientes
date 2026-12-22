@@ -711,6 +711,13 @@ a { color: var(--peach-ink); }
 .map-banner .ico { color: var(--peach-ink); }
 /* Sin clientes: la tarjeta de bienvenida sobre el mapa */
 .map-empty { position: absolute; left: 0.75rem; right: 0.75rem; top: 5rem; max-width: 30rem; background: var(--page); border-radius: 1rem; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4); }
+/* En el móvil es un aviso pequeño, encima de «Añadir cliente», que deja usar el mapa y se cierra con «Entendido» */
+.fab-col > .map-empty { position: static; width: min(30rem, calc(100vw - 1.5rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))); }
+.empty.notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.85rem 0.9rem; align-items: start; text-align: left; padding: 1rem 1.1rem 1.1rem; }
+.empty.notice .logo { margin: 0.1rem 0 0; }
+.empty.notice h2 { font-size: 1.1rem; margin-bottom: 0.25rem; }
+.empty.notice p { margin: 0; font-size: 0.95rem; line-height: 1.4; }
+.empty.notice .notice-ok { grid-column: 1 / -1; min-height: 3rem; }
 .progress { background: var(--page); }
 .progress > div { background: var(--peach); }
 .leaflet-bar { border: 1px solid var(--line-strong) !important; border-radius: 1rem !important; overflow: hidden; }

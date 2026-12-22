@@ -5,7 +5,7 @@ const APP_FILES = __FILES__;
 
 const APP_CACHE = 'app-' + VERSION;
 const TILE_CACHE = 'tiles-v2';
-const TILE_HOSTS = ['tiles.openfreemap.org', 'basemaps.cartocdn.com'];
+const TILE_HOSTS = ['tiles.openfreemap.org', 'tile.openstreetmap.org'];
 const MAX_TILES = 4000;
 
 self.addEventListener('install', (event) => {
