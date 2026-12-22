@@ -243,7 +243,7 @@ def install_mocks(page, calls, offline=False):
 
 
 class App:
-    def __init__(self, pw, width=412, height=880, mobile=True, geo=(40.3290, -3.7650), offline=False, dpr=None):
+    def __init__(self, pw, width=412, height=880, mobile=True, geo=(40.3290, -3.7650), offline=False, dpr=None, news=False):
         self.browser = pw.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
         # geo=None: sin permiso de ubicación (no se sabe dónde está)
         where = {'geolocation': {'latitude': geo[0], 'longitude': geo[1], 'accuracy': 25}, 'permissions': ['geolocation']} if geo else {}
@@ -253,6 +253,9 @@ class App:
             accept_downloads=True, **where)
         # En todas las pruebas el mapa sin internet usa una caja pequeña de Getafe (la app baja toda la Comunidad de Madrid)
         self.ctx.add_init_script("window.__MAPA_REGION = { w: -3.90, s: 40.20, e: -3.60, n: 40.40 };")
+        # La tarjeta de «Novedades» solo sale en las pruebas que la miran (news=True)
+        if not news:
+            self.ctx.add_init_script("try { localStorage.setItem('mis-clientes-novedades', '9999-99-99'); } catch (e) {}")
         self.page = self.ctx.new_page()
         self.calls = []
         self.errors = []
@@ -3435,6 +3438,42 @@ def scenario_fijo(pw):
     app.close()
 
 
+def scenario_pro(pw):
+    print('Escenario: informe de fallos para Samuel y «Novedades» para su padre')
+    app = App(pw, news=True)
+    app.open()
+    app.page.wait_for_timeout(7500)
+    check(app.page.locator('#modal-root .news').count() == 0, 'en un móvil recién estrenado no salen novedades antiguas')
+    check(app.page.evaluate("() => localStorage.getItem('mis-clientes-novedades')") == app.page.evaluate("async () => (await import('./js/novedades.js')).NOVEDADES[0].id"),
+          'y quedan como vistas')
+    # Con clientes (como el móvil de su padre al llegar esta versión) sí salen, una vez
+    load_demo(app)
+    app.page.evaluate("() => localStorage.removeItem('mis-clientes-novedades')")
+    app.page.reload()
+    app.page.locator('#modal-root .news').wait_for(state='visible', timeout=15000)
+    check(app.page.locator('#modal-root .news li').count() >= 1, 'tras actualizar, sale «Novedades» con lo que ha cambiado')
+    app.shot('160-novedades')
+    app.page.locator('#modal-root .news button', has_text='Entendido').click()
+    app.page.wait_for_timeout(300)
+    app.page.reload()
+    app.page.wait_for_timeout(8000)
+    check(app.page.locator('#modal-root .news').count() == 0, 'y no vuelve a salir')
+    # Un fallo inesperado queda apuntado para Samuel (una vez), el ruido de red no
+    app.page.evaluate("""() => {
+      setTimeout(() => { throw new Error('prueba de fallo e2e'); }, 0);
+      setTimeout(() => { throw new Error('prueba de fallo e2e'); }, 10);
+      Promise.reject(new Error('promesa e2e'));
+      Promise.reject(new TypeError('Failed to fetch'));
+    }""")
+    app.page.wait_for_timeout(600)
+    fallos = [a for a in (app.state().get('avisos') or []) if a.get('tipo') == 'fallo']
+    msgs = [a['mensaje'] for a in fallos]
+    check(msgs.count('prueba de fallo e2e') == 1 and 'promesa e2e' in msgs and not any('Failed to fetch' in m for m in msgs),
+          'los fallos inesperados se apuntan para Samuel, una vez y sin el ruido de red: %s' % msgs)
+    check(all(a['detalles'].get('version') and a['aparato'] == 'móvil' for a in fallos), 'con la versión y el aparato')
+    app.close()
+
+
 def scenario_ubicacion(pw):
     print('Escenario: sin permiso de ubicación (la tarjeta «Ver dónde estás»)')
     app = App(pw, geo=None)
@@ -3512,6 +3551,7 @@ def scenario_saludo(pw):
 
 
 SCENARIOS = {
+    'pro': scenario_pro,
     'ubicacion': scenario_ubicacion,
     'fijo': scenario_fijo,
     'saludo': scenario_saludo,
