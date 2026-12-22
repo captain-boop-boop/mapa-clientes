@@ -3395,6 +3395,28 @@ def drag_xy(app, sel, dx, dy, steps=8):
     app.page.mouse.up()
 
 
+def scenario_fijo(pw):
+    print('Escenario: la página no se desplaza (el mapa ni la barra de abajo suben la app)')
+    app = App(pw)
+    app.open()
+    no_greeting(app)
+    r = app.page.evaluate("""() => { const se = document.scrollingElement; se.scrollTop = 300; window.scrollTo(0, 300);
+      const t = document.getElementById('tabs').getBoundingClientRect();
+      return { top: se.scrollTop + window.scrollY, pos: getComputedStyle(document.body).position, tabsBottom: Math.round(t.bottom), h: innerHeight,
+        appH: Math.round(document.getElementById('app').getBoundingClientRect().height) }; }""")
+    check(r['top'] == 0 and r['pos'] == 'fixed', f'la página no se desplaza ({r})')
+    check(r['tabsBottom'] == r['h'] and r['appH'] == r['h'], 'la barra de abajo queda pegada abajo y la app ocupa la pantalla justa')
+    load_demo(app)
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(700)
+    antes = app.page.evaluate("() => document.getElementById('panel').scrollTop")
+    app.page.mouse.wheel(0, 600)
+    app.page.wait_for_timeout(400)
+    check(app.page.evaluate("() => document.getElementById('panel').scrollTop") > antes, 'la lista sigue desplazándose por dentro')
+    check(app.page.evaluate("() => document.scrollingElement.scrollTop") == 0, 'y la página no se mueve')
+    app.close()
+
+
 def scenario_saludo(pw):
     print('Escenario: saludo (según la hora, se quita deslizándolo o tocándolo)')
     app = App(pw)
@@ -3429,6 +3451,7 @@ def scenario_saludo(pw):
 
 
 SCENARIOS = {
+    'fijo': scenario_fijo,
     'saludo': scenario_saludo,
     'acabado': scenario_acabado,
     'tema': scenario_tema,

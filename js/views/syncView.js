@@ -99,6 +99,7 @@ function pasteLinkBlock(onDone) {
 export function syncView(ctx) {
   const el = h('div.view');
   let showQr = false;
+  let moreOpen = false;  // «Más opciones» sigue abierto aunque la pantalla se redibuje al sincronizar
 
   function setupForm() {
     const repo = h('input', { id: 'sync-repo', value: 'captain-boop-boop/mapa-clientes-datos', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'off' });
@@ -218,7 +219,7 @@ export function syncView(ctx) {
             onclick: async () => { printRecovery(text); if (await askSaved('Guarda la hoja en un sitio seguro de casa.')) render(); },
           }, icon('printer'), 'Imprimir una hoja con el código'))),
       h('section',
-        h('details',
+        h('details', { open: moreOpen, ontoggle: (e) => { moreOpen = e.currentTarget.open; } },
           h('summary', { style: { cursor: 'pointer', fontWeight: 700, minHeight: '3rem', display: 'flex', alignItems: 'center' } }, 'Más opciones'),
           h('div.stack', { style: { marginTop: '0.5rem' } },
             h('button.btn.btn-block', {
