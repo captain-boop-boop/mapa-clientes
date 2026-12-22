@@ -3372,6 +3372,16 @@ def scenario_acabado(pw):
     check(caras(app) == 0, 'con movimiento reducido la cara no vuela')
     app.close()
 
+    # Centrar un cliente mientras el mapa no tiene tamaño (al cambiar de pantalla) no da errores
+    pc = App(pw, width=1280, height=800, mobile=False)
+    pc.open()
+    pc.page.wait_for_timeout(1200)
+    pc.page.evaluate("""async () => { const m = await import('./js/map.js'); const el = document.getElementById('map');
+      el.style.display = 'none'; m.focusPoint(43.36, -8.41); await new Promise((r) => setTimeout(r, 200)); el.style.display = ''; }""")
+    pc.page.wait_for_timeout(1500)
+    check(not pc.errors, 'centrar el mapa sin tamaño espera a tenerlo (sin «Invalid LatLng»): ' + '; '.join(pc.errors)[:300])
+    pc.close()
+
 
 SCENARIOS = {
     'acabado': scenario_acabado,

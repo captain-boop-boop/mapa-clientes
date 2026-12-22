@@ -217,10 +217,17 @@ export function setHighlight(c) {
 }
 
 // Centra un punto dejando sitio abajo para la tarjeta
-export function focusPoint(lat, lng, zoom = null, bottomPx = 0) {
-  if (!map) return;
-  const z = zoom === null ? Math.max(map.getZoom(), 15) : zoom;
+export function focusPoint(lat, lng, zoom = null, bottomPx = 0, tries = 0) {
+  if (!map || !Number.isFinite(+lat) || !Number.isFinite(+lng)) return;
+  // Sin tamaño (justo al cambiar de pantalla) el vuelo de Leaflet calcula posiciones imposibles:
+  // se espera a que el mapa tenga su sitio
+  map.invalidateSize({ pan: false });
   const size = map.getSize();
+  if (size.x < 40 || size.y < 40) {
+    if (tries < 20) setTimeout(() => focusPoint(lat, lng, zoom, bottomPx, tries + 1), 50);
+    return;
+  }
+  const z = zoom === null ? Math.max(map.getZoom(), 15) : zoom;
   const offsetY = bottomPx && size.y > 300 ? Math.min(bottomPx / 2, size.y / 3) : 0;
   const p = map.project([lat, lng], z).add([0, offsetY]);
   const target = map.unproject(p, z);
