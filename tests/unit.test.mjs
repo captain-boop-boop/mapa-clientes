@@ -2444,3 +2444,14 @@ test('T6: formulario de contacto: Persona de contacto, Correo y Código solo con
   const h2 = sheetFromImport(['Nombre', 'Correo'], { nombre: 0, email: 1 }, 0, [], D1);
   assert.deepEqual(visibleOptionalFields(h2, { nombre: 'x' }), ['email']);
 });
+
+test('el saludo cambia con la hora del día', async () => {
+  const { helloFor } = await import('../js/greeting.js');
+  assert.equal(helloFor(5), 'Buenas noches');
+  assert.equal(helloFor(6), 'Buenos días');
+  assert.equal(helloFor(13), 'Buenos días');
+  assert.equal(helloFor(14), 'Buenas tardes');
+  assert.equal(helloFor(20), 'Buenas tardes');
+  assert.equal(helloFor(21), 'Buenas noches');
+  assert.equal(helloFor(0), 'Buenas noches');
+});

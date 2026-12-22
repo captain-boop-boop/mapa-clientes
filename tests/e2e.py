@@ -3383,7 +3383,53 @@ def scenario_acabado(pw):
     pc.close()
 
 
+
+def drag_xy(app, sel, dx, dy, steps=8):
+    b = app.page.locator(sel).first.bounding_box()
+    x, y = b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
+    app.page.mouse.move(x, y)
+    app.page.mouse.down()
+    for i in range(1, steps + 1):
+        app.page.mouse.move(x + dx * i / steps, y + dy * i / steps)
+        app.page.wait_for_timeout(25)
+    app.page.mouse.up()
+
+
+def scenario_saludo(pw):
+    print('Escenario: saludo (según la hora, se quita deslizándolo o tocándolo)')
+    app = App(pw)
+    app.open()
+    g = app.page.locator('.greeting')
+    g.wait_for(state='visible', timeout=12000)
+    texto = g.inner_text()
+    hora = app.page.evaluate('() => new Date().getHours()')
+    esperado = 'Buenos días' if 6 <= hora < 14 else 'Buenas tardes' if 14 <= hora < 21 else 'Buenas noches'
+    check(texto.startswith(esperado), f'el saludo va según la hora ({hora} h: «{texto}»)')
+    drag_xy(app, '.greeting', 20, 0)
+    app.page.wait_for_timeout(400)
+    check(g.count() == 1, 'movido un poco, el saludo se queda')
+    drag_xy(app, '.greeting', 0, -90)
+    app.page.wait_for_timeout(500)
+    check(g.count() == 0, 'deslizado hacia arriba, el saludo se quita')
+
+    app.page.reload()
+    g.wait_for(state='visible', timeout=12000)
+    drag_xy(app, '.greeting', -160, 10)
+    app.page.wait_for_timeout(500)
+    check(g.count() == 0, 'deslizado hacia un lado, el saludo se quita')
+
+    app.page.reload()
+    g.wait_for(state='visible', timeout=12000)
+    app.page.wait_for_timeout(500)
+    g.click()
+    app.page.wait_for_timeout(500)
+    check(g.count() == 0, 'tocándolo, el saludo se quita')
+    check(not app.errors, 'sin errores en consola: ' + '; '.join(app.errors)[:300])
+    app.close()
+
+
 SCENARIOS = {
+    'saludo': scenario_saludo,
     'acabado': scenario_acabado,
     'tema': scenario_tema,
     'formatos': scenario_formats,
