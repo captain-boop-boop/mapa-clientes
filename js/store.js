@@ -22,6 +22,7 @@ function defaults() {
     hoja: null, // definición de la tabla (columnas); viaja con los clientes. Ver sheet.js
     settings: {
       font: 'normal',
+      tema: 'oscuro', // 'oscuro' | 'claro' (solo en este aparato; ver js/tema.js)
       saludo: 'Fernandito', // cómo le saluda la app al abrirla
       mapStyle: 'claro',
       casa: null, // {lat, lng, label}

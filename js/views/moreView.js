@@ -1,5 +1,5 @@
 // Ajustes (los tres puntos del buscador): cómo va la sincronización, el mapa sin internet, historial,
-// papelera, letra y ayuda.
+// papelera, letra, tema (claro u oscuro) y ayuda.
 import { h, icon, clear } from '../ui.js';
 import * as store from '../store.js';
 import { state, activeClients, deletedClients } from '../store.js';
@@ -65,7 +65,11 @@ export default function moreView(ctx) {
             item('trash-2', 'Papelera', nDeleted ? `${nDeleted} ${nDeleted === 1 ? 'cliente borrado' : 'clientes borrados'}` : 'Vacía', () => navigate('#/papelera'))),
           h('div.field', { style: { marginTop: '1rem' } },
             h('label', 'Tamaño de la letra'),
-            seg('font', [['normal', 'Normal'], ['grande', 'Grande'], ['muy-grande', 'Muy grande']]))),
+            seg('font', [['normal', 'Normal'], ['grande', 'Grande'], ['muy-grande', 'Muy grande']])),
+          // Claro u oscuro: solo en este aparato y al momento (main.js lo pone en <html>)
+          h('div.field',
+            h('label', 'Tema'),
+            seg('tema', [['oscuro', 'Oscuro'], ['claro', 'Claro']]))),
         h('section',
           h('ul.menu',
             item('circle-help', 'Cómo se usa', 'Explicación rápida de cada pantalla.', () => navigate('#/ayuda')))),
