@@ -2203,11 +2203,11 @@ def scenario_table_phone(pw):
 
     # Al ensanchar la ventana, la tabla del ordenador (se escribe); al estrecharla, otra vez de mirar
     page.set_viewport_size({'width': 1366, 'height': 820})
-    page.wait_for_timeout(700)
+    wait_js(page, "() => document.querySelectorAll('.th-more').length > 0 && !document.querySelector('.tbl-add')")
     check(page.locator('.th-more').count() > 0 and page.locator('#panel .view-header .btn', has_text='Descargar Excel').count() == 1
           and page.locator('.tbl-add').count() == 0, 'ancha: la tabla del ordenador')
     page.set_viewport_size({'width': 412, 'height': 880})
-    page.wait_for_timeout(700)
+    wait_js(page, "() => !document.querySelector('.th-more') && document.querySelector('.tbl-add .fab-add')")
     check(page.locator('.th-more').count() == 0 and page.locator('.tbl-add .fab-add').is_visible(), 'estrecha otra vez: solo para mirar')
 
     # Móvil pequeño con la letra muy grande: todo cabe a lo ancho
@@ -2368,6 +2368,15 @@ def add_named_clients(app, names, bad=0):
       s.save('clients');
     }""", {'names': names, 'bad': bad})
     app.page.wait_for_timeout(400)
+
+
+def wait_js(page, js, timeout=4000):
+    """Espera a que se cumpla algo en la página (con todas las pruebas a la vez, un cambio de tamaño tarda más)."""
+    try:
+        page.wait_for_function(js, timeout=timeout)
+    except Exception:
+        pass
+    page.wait_for_timeout(150)
 
 
 def no_greeting(app):
