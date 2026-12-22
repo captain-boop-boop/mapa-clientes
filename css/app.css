@@ -1011,7 +1011,9 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   position: fixed; z-index: 3000; left: 50%; top: calc(var(--safe-t) + 4.9rem); transform: translateX(-50%);
   display: flex; align-items: center; gap: 0.7rem; padding: 0.4rem 1.25rem 0.4rem 0.45rem; border-radius: 2rem;
   background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
-  color: var(--ink); font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap; pointer-events: none;
+  color: var(--ink); font-size: 1.15rem; font-weight: 800; letter-spacing: -0.01em; white-space: nowrap;
+  /* Se quita tocándolo o deslizándolo hacia arriba o a los lados (greeting.js) */
+  cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none;
   box-shadow: var(--shadow-2); border: 1px solid var(--line-strong);
   animation: greet 4.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }

@@ -25,6 +25,7 @@ import historyView from './views/historyView.js';
 import { initMapControls, setMapControlsEditing } from './views/mapControls.js';
 import * as sync from './sync.js';
 import { faceClientId, markFace, unmarkFace } from './faceTransition.js';
+import { showGreeting } from './greeting.js';
 
 const ROUTES = [
   [/^$/, mapView],
@@ -410,18 +411,5 @@ function whenSplashGone(fn) {
 }
 
 function greetWhenReady() {
-  const started = Date.now();
-  const wait = () => {
-    if (document.getElementById('splash') && Date.now() - started < 9000) { setTimeout(wait, 150); return; }
-    const name = String(state.settings.saludo ?? '').trim();
-    const hour = new Date().getHours();
-    const hello = hour >= 6 && hour < 14 ? 'Buenos días' : hour >= 14 && hour < 21 ? 'Buenas tardes' : 'Buenas noches';
-    const el = h('div.greeting', { role: 'status' },
-      h('img', { src: 'img/papa.webp', alt: '', width: 40, height: 47 }),
-      h('span', name ? `${hello}, ${name}` : hello));
-    el.addEventListener('click', () => el.remove());
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 4600);
-  };
-  wait();
+  whenSplashGone(() => showGreeting(String(state.settings.saludo ?? '').trim()));
 }
