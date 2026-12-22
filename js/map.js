@@ -355,7 +355,7 @@ export function getMyPosition(timeoutMs = 15000) {
     const t = setTimeout(() => { off(); resolve(null); }, timeoutMs);
     const off = onMe((m) => {
       if (m.pos) { clearTimeout(t); off(); resolve(m.pos); }
-      else if (m.error === 'denied' || m.error === 'unavailable' || m.error === 'unsupported') { clearTimeout(t); off(); resolve(null); }
+      else if (m.error === 'denied' || m.error === 'unsupported') { clearTimeout(t); off(); resolve(null); }
     });
   });
 }

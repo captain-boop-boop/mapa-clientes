@@ -39,19 +39,18 @@ export function showLocationHelp({ reason = 'denied', retry }) {
   const oneTap = reason === 'denied' && typeof window !== 'undefined' && 'HTMLGeolocationElement' in window;
   openModal((close) => {
     const again = () => { close(); retry(); };
+    // Con el botón del navegador, los pasos quedan debajo por si no funciona (no siempre avisa)
     const steps = h('div.location-steps',
+      oneTap ? h('p.hint', 'Si no funciona, hazlo a mano:') : null,
       h('ol.steps', ...locationSteps(reason).map((t) => h('li', t))),
-      h('button.btn.btn-block.btn-primary', { type: 'button', onclick: again }, isIOS() ? 'Ya está, volver a cargar' : 'Ya está, probar otra vez'));
+      h('button.btn.btn-block' + (oneTap ? '' : '.btn-primary'), { type: 'button', onclick: again }, isIOS() ? 'Ya está, volver a cargar' : 'Ya está, probar otra vez'));
     let geo = null;
     if (oneTap) {
       // El botón del propio navegador: si se había dicho que no, ofrece volver a permitirlo
       geo = document.createElement('geolocation');
       geo.className = 'geo-permission';
-      geo.addEventListener('location', () => {
-        if (geo.position) again();
-        else steps.hidden = false;  // si aun así no puede, quedan los pasos
-      });
-      steps.hidden = true;
+      geo.setAttribute('lang', 'es');
+      geo.addEventListener('location', () => { if (geo.position) again(); });
     }
     return h('div.location-help',
       h('h2', 'Ver dónde estás'),

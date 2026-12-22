@@ -3453,6 +3453,11 @@ def scenario_ubicacion(pw):
     uno = app.page.evaluate("() => 'HTMLGeolocationElement' in window")
     if uno:
         check(app.page.locator('#modal-root geolocation').count() == 1, 'con el botón de ubicación del navegador, basta un toque')
+        app.page.wait_for_timeout(1200)
+        info = app.page.evaluate("() => { const g = document.querySelector('#modal-root geolocation'); return [g.isValid, g.invalidReason, g.position === undefined ? 'sinpos' : 'pos']; }")
+        valido = info[0] is not False
+        check(valido, 'y el navegador no lo desactiva (nada lo emborrona por detrás)')
+        check(app.page.locator('#modal-root .steps li').count() == 3, 'debajo, los pasos a mano por si no funciona')
     else:
         check(app.page.locator('#modal-root .steps li').count() == 3, 'tres pasos para activarla')
         check(app.page.locator('#modal-root button', has_text='probar otra vez').count() == 1, 'y «Ya está, probar otra vez»')
