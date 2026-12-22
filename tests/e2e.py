@@ -2838,7 +2838,12 @@ def scenario_formats(pw):
           'al estrecharla: barra de abajo y «Añadir» de la lista, sin los botones del mapa del ordenador')
     check(dots_ok(app, '.list-tools .search-row > button[aria-label="Ajustes"]'), 'y los tres puntos en su sitio')
     app.page.set_viewport_size({'width': 1366, 'height': 820})
-    app.page.wait_for_timeout(700)
+    # Con el ordenador cargado (todas las pruebas a la vez) el cambio puede tardar algo más
+    try:
+        app.page.wait_for_function("() => { const t = document.getElementById('tabs'); const a = document.querySelector('#map-controls .fab-add');"
+                                   " return t && !t.getClientRects().length && a && a.getClientRects().length && !document.querySelector('.list-add'); }", timeout=4000)
+    except Exception:
+        pass
     check(not app.page.locator('#tabs').is_visible() and app.page.locator('#map-controls .fab-add').is_visible() and app.page.locator('.list-add').count() == 0,
           'al ensancharla: sin pestañas y «Añadir» otra vez sobre el mapa')
     app.shot('103-pc-tras-estrechar')
