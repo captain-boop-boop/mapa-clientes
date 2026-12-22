@@ -11,6 +11,7 @@ import { norm, addressLine, hasLocation, formatDistance, formatDriveTime, lastVi
 import { googleNavigateUrl } from '../routing.js';
 import { distanceTo, emptyClients, isApprox, dotClass, settingsButton, addButton, routeChip, eyeButton, phoneActions } from './common.js';
 import { fitPlaceholder } from './fitPlaceholder.js';
+import { dragToClose } from './sheetDrag.js';
 
 let fittedOnce = false;
 
@@ -67,7 +68,7 @@ export default function mapView(ctx) {
     for (const c of found) {
       results.appendChild(h('button', { type: 'button', onclick: () => { input.value = ''; showResults(); input.blur(); select(c.id); } },
         h('div', h('b', c.nombre)),
-        h('div.sub', [c.poblacion, Number.isFinite(distanceTo(c)) ? 'a ' + formatDistance(distanceTo(c)) : ''].filter(Boolean).join(', '))));
+        h('div.sub', ...[c.poblacion, Number.isFinite(distanceTo(c)) ? h('span.nw', 'a ' + formatDistance(distanceTo(c))) : ''].filter(Boolean).flatMap((x, i) => (i ? [', ', x] : [x])))));
     }
     results.hidden = false;
   }
@@ -118,7 +119,7 @@ export default function mapView(ctx) {
 
   // ----- Tarjeta del cliente -----
   const sheetHolder = h('div');
-  function renderSheet() {
+  function renderSheet({ atRest = false } = {}) {
     clear(sheetHolder);
     const c = selectedId && getClient(selectedId);
     if (!c || c.borrado) { selectedId = null; mapMod.setHighlight(null); fabs.hidden = false; return; }
@@ -129,7 +130,7 @@ export default function mapView(ctx) {
     const phone = phoneActions(c);
     // Con cinco botones (con «WhatsApp») van tres arriba y dos abajo (app.css)
     const five = phone.length + (hasLocation(c) ? 1 : 0) + 2 === 5;
-    const sheet = h('div.sheet', { role: 'dialog', 'aria-label': c.nombre },
+    const sheet = h('div.sheet' + (atRest ? '.at-rest' : ''), { role: 'dialog', 'aria-label': c.nombre },
       h('div.sheet-grip'),
       h('div.sheet-head',
         avatarEl(c, 52, dotClass(c) || ''),
@@ -151,18 +152,24 @@ export default function mapView(ctx) {
         }, icon(routed ? 'check' : 'route'), routed ? 'En la ruta' : 'A la ruta'),
         h('button.action', { type: 'button', onclick: () => { history.replaceState(history.state, '', '#/mapa?' + (tableIds ? 'tabla=1&' : '') + 'sel=' + c.id); navigate('#/cliente/' + c.id); } }, icon('user'), 'Ficha')));
     sheetHolder.appendChild(sheet);
+    if (!isWide()) dragToClose(sheet, () => select(null));
     mapMod.setHighlight(c);
   }
 
-  function select(id) {
-    selectedId = id;
-    renderSheet();
-    const c = id && getClient(id);
+  // Centra el mapa en el elegido, por encima de su tarjeta
+  function focusSelected() {
+    const c = selectedId && getClient(selectedId);
     if (c && hasLocation(c)) {
       const sh = sheetHolder.firstChild;
       const hgt = sh ? sh.getBoundingClientRect().height : 0;
       mapMod.focusPoint(c.lat, c.lng, null, hgt);
     }
+  }
+
+  function select(id) {
+    selectedId = id;
+    renderSheet();
+    focusSelected();
   }
 
   function renderAll() {
@@ -198,8 +205,13 @@ export default function mapView(ctx) {
   });
   renderAll();
 
-  // Recupera la selección al volver de la ficha
-  if (ctx.params.sel) setTimeout(() => select(ctx.params.sel), 50);
+  // Recupera la selección al volver de la ficha: la tarjeta ya está en su sitio (sin subir), para
+  // que la cara pueda volver a ella; el mapa se centra un momento después, ya con su tamaño
+  if (ctx.params.sel) {
+    selectedId = ctx.params.sel;
+    renderSheet({ atRest: true });
+    setTimeout(focusSelected, 50);
+  }
 
   return {
     layout: tableIds ? 'mapa-tabla' : 'map',

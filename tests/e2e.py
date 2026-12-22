@@ -3234,7 +3234,135 @@ def scenario_tema(pw):
     app.close()
 
 
+
+CARA_SPY = """() => {
+  window.__caras = 0;
+  if (window.__spy) return;
+  window.__spy = true;
+  const orig = document.startViewTransition.bind(document);
+  document.startViewTransition = (cb) => {
+    const t = orig(cb);
+    t.ready.then(() => {
+      window.__caras += document.getAnimations().filter((a) => ((a.effect && a.effect.pseudoElement) || '').includes('(cara)')).length;
+    }).catch(() => {});
+    return t;
+  };
+}"""
+
+
+def caras(app):
+    return app.page.evaluate('() => window.__caras')
+
+
+def marcadas(app):
+    return app.page.evaluate("() => [...document.querySelectorAll('.av[data-cid]')].filter((e) => e.style.viewTransitionName).length")
+
+
+def drag(app, sel, dy, steps=8, hold=0):
+    b = app.page.locator(sel).first.bounding_box()
+    x, y = b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
+    app.page.mouse.move(x, y)
+    app.page.mouse.down()
+    for i in range(1, steps + 1):
+        app.page.mouse.move(x, y + dy * i / steps)
+        app.page.wait_for_timeout(30 if not hold else 5)
+    if hold:
+        app.page.wait_for_timeout(hold)
+    app.page.mouse.up()
+
+
+def scenario_acabado(pw):
+    print('Escenario: acabado (la cara viaja, la tarjeta se arrastra, tipografía y tacto)')
+    app = App(pw)
+    app.open()
+    load_demo(app)
+    no_greeting(app)
+
+    # La cara viaja de la fila a la ficha y vuelve
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(700)
+    app.page.evaluate(CARA_SPY)
+    fila = app.page.locator('.client-row').first
+    check(fila.locator('.av[data-cid]').count() == 1, 'las caras de la lista llevan el cliente (para viajar)')
+    fila.click()
+    app.page.wait_for_timeout(110)
+    app.shot('140-cara-en-vuelo')
+    app.page.wait_for_timeout(700)
+    check(caras(app) > 0, 'al abrir la ficha desde la lista, la cara viaja')
+    check(marcadas(app) == 0, 'después del viaje ninguna cara queda marcada')
+    antes = caras(app)
+    app.page.go_back()
+    app.page.wait_for_timeout(800)
+    check(caras(app) > antes, 'al volver a la lista, la cara vuelve a su fila')
+    check(marcadas(app) == 0, 'tras volver ninguna cara queda marcada')
+
+    # Tipografía y tacto
+    nw = app.page.evaluate("() => { const e = document.querySelector('.client-row .sub .nw'); return e ? getComputedStyle(e).whiteSpace : null; }")
+    check(nw == 'nowrap', 'la distancia de la fila no se parte por dentro')
+    check(app.page.evaluate("() => getComputedStyle(document.querySelector('.client-row')).userSelect") == 'none', 'mantener pulsada una fila no selecciona su texto')
+    check(app.page.evaluate("() => getComputedStyle(document.querySelector('.client-row')).touchAction") == 'manipulation', 'el doble toque sobre una fila no hace zoom')
+    check(app.page.evaluate("() => getComputedStyle(document.querySelector('input')).userSelect") != 'none', 'lo escrito en los campos se sigue pudiendo seleccionar')
+
+    # Desde la tarjeta del mapa también viaja
+    app.page.goto(BASE + '#/mapa')
+    app.page.wait_for_timeout(700)
+    app.page.fill('.map-search input', 'ruiz')
+    app.page.wait_for_timeout(300)
+    app.page.locator('.search-results button').first.click()
+    app.page.wait_for_timeout(800)
+    app.page.evaluate(CARA_SPY)
+    app.page.locator('.sheet .action', has_text='Ficha').click()
+    app.page.wait_for_timeout(800)
+    check(caras(app) > 0, 'al abrir la ficha desde la tarjeta del mapa, la cara viaja')
+    antes = caras(app)
+    app.page.go_back()
+    app.page.wait_for_timeout(900)
+    check(caras(app) > antes, 'al volver al mapa, la cara vuelve a su tarjeta')
+    check(app.page.locator('.sheet.at-rest').count() == 1, 'al volver, la tarjeta ya está en su sitio (no vuelve a subir)')
+
+    # La tarjeta se arrastra: poco, vuelve; mucho, se cierra
+    if app.page.locator('.sheet').count() == 0:
+        app.page.fill('.map-search input', 'ruiz')
+        app.page.wait_for_timeout(300)
+        app.page.locator('.search-results button').first.click()
+        app.page.wait_for_timeout(800)
+    check(app.page.locator('.sheet .drag-zone').count() == 2, 'la tarjeta se puede arrastrar desde el asa y la cabecera')
+    drag(app, '.sheet-head h2', 40)
+    app.page.wait_for_timeout(450)
+    check(app.page.locator('.sheet').count() == 1, 'arrastrada un poco, la tarjeta no se cierra')
+    check(app.page.evaluate("() => document.querySelector('.sheet').style.transform") == '', 'y vuelve a su sitio')
+    drag(app, '.sheet-head h2', 40, steps=3, hold=600)
+    app.page.wait_for_timeout(450)
+    check(app.page.locator('.sheet').count() == 1, 'un tirón corto que se para antes de soltar no la cierra')
+    drag(app, '.sheet-grip', 220)
+    app.page.wait_for_timeout(500)
+    check(app.page.locator('.sheet').count() == 0, 'arrastrada hacia abajo, la tarjeta se cierra')
+    check(app.page.locator('.fab-add:visible').count() >= 1, 'al cerrarla vuelve el botón de añadir')
+    app.shot('141-tarjeta-cerrada-arrastrando')
+    # Si mientras baja se abre otro cliente, la tarjeta del nuevo no se cierra
+    app.page.fill('.map-search input', 'ruiz')
+    app.page.wait_for_timeout(300)
+    app.page.locator('.search-results button').first.click()
+    app.page.wait_for_timeout(700)
+    drag(app, '.sheet-grip', 220)
+    app.page.fill('.map-search input', 'gil')
+    app.page.locator('.search-results button').first.click()
+    app.page.wait_for_timeout(600)
+    check(app.page.locator('.sheet h2').count() == 1 and 'Gil' in app.page.locator('.sheet h2').inner_text(), 'abrir otro cliente mientras baja la tarjeta no cierra la del nuevo')
+
+    # Con movimiento reducido, nada vuela
+    app.page.emulate_media(reduced_motion='reduce')
+    app.page.goto(BASE + '#/clientes')
+    app.page.wait_for_timeout(600)
+    app.page.evaluate(CARA_SPY)
+    app.page.locator('.client-row').first.click()
+    app.page.wait_for_timeout(600)
+    check(caras(app) == 0, 'con movimiento reducido la cara no vuela')
+    app.close()
+
+
 SCENARIOS = {
+    'acabado': scenario_acabado,
     'tema': scenario_tema,
     'formatos': scenario_formats,
     'mapa-botones': scenario_map_buttons,
