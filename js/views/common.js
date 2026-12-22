@@ -16,7 +16,7 @@ export function header(title, { back = true, backTo = '#/mapa', actions = [] } =
     ...actions);
 }
 
-// Ajustes: los tres puntos, siempre a la derecha de la fila del buscador
+// Ajustes: los tres puntos, siempre al final de la fila del buscador y fuera de la barra
 // (en el mapa del móvil y en Clientes, en los dos formatos)
 export function settingsButton() {
   return h('button.menu-btn', { type: 'button', 'aria-label': 'Ajustes', title: 'Ajustes', onclick: () => navigate('#/mas') }, icon('ellipsis'));

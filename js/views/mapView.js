@@ -12,6 +12,7 @@ import { googleNavigateUrl } from '../routing.js';
 import { distanceTo, emptyClients, isApprox, dotClass, settingsButton, addButton, routeChip, eyeButton, phoneActions } from './common.js';
 import { fitPlaceholder } from './fitPlaceholder.js';
 import { dragToClose } from './sheetDrag.js';
+import { showLocationHelp, isIOS } from './locationHelp.js';
 
 let fittedOnce = false;
 
@@ -73,8 +74,10 @@ export default function mapView(ctx) {
     results.hidden = false;
   }
   input.addEventListener('input', showResults);
+  // Fila del buscador: la barra y, fuera de ella, el ojo (en el móvil) y los tres puntos de Ajustes
+  const eyeBtn = eyeButton(ctx.subscribe);
   const search = h('div.map-search',
-    h('div.search', icon('search'), input, clearBtn, settingsButton()),
+    h('div.search-row', h('div.search', icon('search'), input, clearBtn), isDesktop() ? null : eyeBtn, settingsButton()),
     results);
 
   // ----- Botones sobre el mapa: la ruta -----
@@ -102,17 +105,38 @@ export default function mapView(ctx) {
   const locateBtn = h('button.fab.round', { type: 'button', 'aria-label': 'Dónde estoy', title: 'Dónde estoy', onclick: centerOnMe }, icon('locate-fixed'));
   const fabs = h('div.fab-col', locateBtn, addButton());
 
+  let looking = false;
   async function centerOnMe() {
     if (me.pos) { mapMod.focusPoint(me.pos[0], me.pos[1], 15); return; }
-    toast('Buscando tu posición…');
-    const p = await mapMod.getMyPosition(15000);
-    if (p) mapMod.focusPoint(p[0], p[1], 15);
-    else if (me.error === 'denied') toast('El móvil no deja ver tu posición. Actívala en los permisos del navegador.');
-    else toast('No se ha podido saber dónde estás. Prueba otra vez en un momento.');
+    if (looking) return;  // ya se está buscando: un segundo toque no abre otra tarjeta
+    looking = true;
+    try {
+      // Si el móvil ya ha dicho que no, se explica cómo activarla sin hacer esperar
+      if (await mapMod.locationDenied()) { askLocation('denied'); return; }
+      if (me.error === 'denied') mapMod.restartLocating();  // un «no» de antes puede haber cambiado
+      toast('Buscando tu posición…');
+      const p = await mapMod.getMyPosition(15000);
+      if (!locateBtn.isConnected) return;  // ya se ha ido del mapa
+      if (p) mapMod.focusPoint(p[0], p[1], 15);
+      else if (me.error === 'denied' || me.error === 'unavailable') askLocation(me.error);
+      else toast('No se ha podido saber dónde estás. Prueba otra vez en un momento.');
+    } finally { looking = false; }
+  }
+
+  // La tarjeta «Ver dónde estás», con lo que hay que hacer en este móvil
+  function askLocation(reason) {
+    if (document.querySelector('#modal-root .location-help')) return;
+    showLocationHelp({
+      reason,
+      retry: () => {
+        if (isIOS()) { location.reload(); return; }
+        mapMod.restartLocating();
+        centerOnMe();
+      },
+    });
   }
 
   // ----- Ocultar visitados (solo icono, arriba a la derecha; se recuerda en este aparato) -----
-  const eyeBtn = eyeButton(ctx.subscribe);
 
   // ----- Vacío -----
   // El aviso de que no hay clientes se cierra y no vuelve a salir en este aparato
@@ -193,7 +217,7 @@ export default function mapView(ctx) {
   if (tableIds) overlay.append(...[fromTableBar(tableIds), isWide() ? null : fabs, sheetHolder].filter(Boolean));
   else if (isDesktop()) overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
   // En el móvil el aviso va encima de «Dónde estoy» y «Añadir cliente», lejos del saludo de arriba
-  else { fabs.prepend(empty); overlay.append(search, chips, eyeBtn, banner, fabs, sheetHolder); }
+  else { fabs.prepend(empty); overlay.append(search, chips, banner, fabs, sheetHolder); }
   function fitAll() {
     const pts = activeClients().filter(hasLocation).map((c) => [c.lat, c.lng]);
     if (pts.length) { mapMod.fitPoints(pts, 50); fittedOnce = true; }
