@@ -992,6 +992,10 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   html:not(:has(.map-search:not([hidden]), .list-tools, .view-header, .map-tabla-bar)) #toast-root { top: calc(var(--safe-t) + 0.75rem); }
 }
 
+/* «Novedades»: lista corta de lo que ha cambiado */
+.news-list { margin: 0.25rem 0 1.1rem; padding-left: 1.2rem; display: grid; gap: 0.55rem; line-height: 1.4; }
+.news-list li::marker { color: var(--peach-ink); }
+
 /* «Ver dónde estás»: pasos numerados y el botón de ubicación del propio navegador */
 .location-help p { color: var(--muted); }
 .location-help .steps { margin: 0.25rem 0 1rem; padding-left: 1.4rem; display: grid; gap: 0.55rem; line-height: 1.4; }

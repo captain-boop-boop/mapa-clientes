@@ -8,7 +8,8 @@ export const MAX_AVISOS = 50;
 export const MAX_DETALLES = 50 * 1024; // bytes
 // Informes de rutina (una subida que salió bien pero con algo que contar): más pequeños y como
 // mucho 20, para que no echen de la lista a los de errores ni engorden lo que baja el móvil
-export const RUTINA = ['subida-informe'];
+// Los fallos inesperados de la app (fallos.js) cuentan igual: no echan a los informes de subidas
+export const RUTINA = ['subida-informe', 'fallo'];
 export const MAX_RUTINA = 20;
 export const MAX_DETALLES_RUTINA = 12 * 1024; // bytes
 

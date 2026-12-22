@@ -2,7 +2,7 @@
 import * as store from './store.js';
 import { askPastRoute } from './pastRouteDialog.js';
 import { state, on, activeClients } from './store.js';
-import { h, icon, clear, confirmDialog, toast } from './ui.js';
+import { h, icon, clear, confirmDialog, toast, openModal } from './ui.js';
 import { mergeSync, stableStringify, payloadOf } from './syncCore.js';
 import * as mapMod from './map.js';
 import { navigate, recomputeRoute, routeInfo, routeStops, routeEnds, isWide } from './app.js';
@@ -26,6 +26,8 @@ import { initMapControls, setMapControlsEditing } from './views/mapControls.js';
 import * as sync from './sync.js';
 import { faceClientId, markFace, unmarkFace } from './faceTransition.js';
 import { showGreeting } from './greeting.js';
+import { installFallos } from './fallos.js';
+import { NOVEDADES, pendingNews, readSeen, markSeen } from './novedades.js';
 
 const ROUTES = [
   [/^$/, mapView],
@@ -270,6 +272,8 @@ function applyTema() {
 
 async function start() {
   await store.load();
+  // Lo que falle sin esperarlo queda apuntado para Samuel (fallos.js)
+  installFallos(store.addAviso, () => (isWide() ? 'ordenador' : 'móvil'));
   await sync.init({ device: isWide() ? 'ordenador' : 'móvil' });
   // Instalaciones de antes: la columna de notas con una frase por título pasa a «Observaciones» (una vez)
   store.migrateNotesTitleOnce().catch(() => {});
@@ -374,6 +378,8 @@ async function start() {
   if (pendingCount() && navigator.onLine !== false) runGeocoding();
 
   greetWhenReady();
+  // Novedades de la última actualización, después del saludo (solo en el móvil y una vez)
+  whenSplashGone(() => setTimeout(() => showNews(), 5200));
   // ¿Quedó sin apuntar la ruta de ayer? Se pregunta después del saludo, y al volver a la app otro día
   whenSplashGone(() => setTimeout(askPastRoute, 2600));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !document.getElementById('splash')) setTimeout(askPastRoute, 600); });
@@ -408,6 +414,21 @@ function whenSplashGone(fn) {
     fn();
   };
   wait();
+}
+
+// «Novedades»: una tarjeta corta con lo que ha cambiado (novedades.js). Si hay otra tarjeta
+// abierta (la ruta de ayer, por ejemplo), espera a que se cierre.
+function showNews(tries = 0) {
+  if (isWide()) return;
+  const seen = readSeen();
+  const news = pendingNews(seen, Object.keys(state.clients || {}).length > 0);
+  if (!news.length) { if (!seen) markSeen(); return; }
+  if (document.querySelector('#modal-root .modal-back')) { if (tries < 30) setTimeout(() => showNews(tries + 1), 2000); return; }
+  markSeen(NOVEDADES);
+  openModal((close) => h('div.news',
+    h('h2', 'Novedades'),
+    h('ul.news-list', ...news.flatMap((n) => n.puntos).map((p) => h('li', p))),
+    h('button.btn.btn-block.btn-primary', { type: 'button', onclick: close }, 'Entendido')));
 }
 
 function greetWhenReady() {

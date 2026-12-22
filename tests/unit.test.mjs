@@ -2465,3 +2465,22 @@ test('los pasos para activar la ubicación dependen del móvil', async () => {
   assert.match(locationSteps('unavailable', { ...base, android: true }).join(' '), /Toca «Ubicación»/);
   for (const o of [{ ios: true }, { android: true }, { android: true, app: true }]) assert.equal(locationSteps('denied', { ...base, ...o }).length, 3);
 });
+
+test('novedades: solo las nuevas, y en un móvil recién estrenado ninguna', async () => {
+  const { pendingNews } = await import('../js/novedades.js');
+  const list = [{ id: '2027-02-01', puntos: ['b'] }, { id: '2026-12-23', puntos: ['a'] }];
+  assert.deepEqual(pendingNews('', false, list), []);
+  assert.deepEqual(pendingNews('', true, list).map((n) => n.id), ['2027-02-01']);
+  assert.deepEqual(pendingNews('2026-12-23', true, list).map((n) => n.id), ['2027-02-01']);
+  assert.deepEqual(pendingNews('2027-02-01', true, list), []);
+});
+
+test('los fallos inesperados se apuntan como aviso con la versión', async () => {
+  const { falloInfo } = await import('../js/fallos.js');
+  const av = falloInfo('x is undefined', new TypeError('x is undefined'), 'error', { pantalla: '#/mapa' });
+  assert.equal(av.tipo, 'fallo');
+  assert.equal(av.mensaje, 'x is undefined');
+  assert.ok(av.detalles.version && av.detalles.stack.includes('TypeError'));
+  const { RUTINA } = await import('../js/avisos.js');
+  assert.ok(RUTINA.includes('fallo'));
+});
