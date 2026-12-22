@@ -943,6 +943,8 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 @media (min-width: 900px) { .sheet { animation: sheet-in 0.2s ease-out; } }
 /* La tarjeta se cierra arrastrándola hacia abajo desde el asa o la cabecera (sheetDrag.js).
    El asa se toca en una franja más ancha que la rayita que se ve. */
+/* Al volver de la ficha la tarjeta ya está en su sitio: no vuelve a subir */
+.sheet.at-rest { animation: none; }
 .drag-zone { touch-action: none; }
 .sheet-grip.drag-zone { position: relative; cursor: grab; }
 .sheet-grip.drag-zone::before { content: ''; position: absolute; inset: -0.6rem -4rem -0.5rem; }

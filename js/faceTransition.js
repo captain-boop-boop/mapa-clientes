@@ -13,16 +13,22 @@ export function faceClientId(fromPath, toPath) {
   return m ? m[1] : null;
 }
 
-// La cara de ese cliente que se ve entera en pantalla, sin nada encima (barra de abajo, botón de añadir…)
+// Lo que flota encima de las listas y puede tapar una cara: la barra de abajo y el botón de añadir.
+// Se mira por posición (durante la transición el navegador no dice qué hay encima de cada punto).
+const COVERS = '#tabs, .fab-col, .fab-add';
+const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+// La cara de ese cliente que se ve entera en pantalla, sin nada encima
 function visibleFace(id) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  let covers = null;
   for (const el of document.querySelectorAll('.av[data-cid]')) {
     if (el.dataset.cid !== id) continue;
     const r = el.getBoundingClientRect();
     if (!r.width || r.top < 0 || r.left < 0 || r.bottom > vh || r.right > vw) continue;
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    if (hit && !el.contains(hit) && !hit.contains(el)) continue;
+    if (!covers) covers = [...document.querySelectorAll(COVERS)].filter((c) => !c.contains(el)).map((c) => c.getBoundingClientRect()).filter((c) => c.width && c.height);
+    if (covers.some((c) => overlaps(r, c))) continue;
     return el;
   }
   return null;

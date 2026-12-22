@@ -48,14 +48,22 @@ export function dragToClose(sheet, onClose) {
   const up = (e) => {
     if (e.pointerId !== id) return;
     id = null;
+    if (e.timeStamp - lastT > 100) speed = 0;  // se paró antes de soltar: no cuenta como tirón
     const close = dy > CLOSE_PX || (speed > FLICK && dy > 20);
     if (!close) { back(); return; }
     if (reduced()) { onClose(); return; }
     let done = false;
-    const finish = () => { if (!done) { done = true; onClose(); } };
+    // Solo si esta tarjeta sigue ahí: si mientras baja se abre otro cliente, no se cierra la suya
+    const finish = () => {
+      if (done) return;
+      done = true;
+      sheet.removeEventListener('transitionend', onEnd);
+      if (sheet.isConnected) onClose();
+    };
+    const onEnd = (ev) => { if (ev.target === sheet) finish(); };
     sheet.style.transition = `transform 0.2s ${EASE}`;
     sheet.style.transform = `translateY(${sheet.offsetHeight + 24}px)`;
-    sheet.addEventListener('transitionend', finish, { once: true });
+    sheet.addEventListener('transitionend', onEnd);
     setTimeout(finish, 280);
   };
 

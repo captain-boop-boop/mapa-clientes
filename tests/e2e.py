@@ -3258,14 +3258,16 @@ def marcadas(app):
     return app.page.evaluate("() => [...document.querySelectorAll('.av[data-cid]')].filter((e) => e.style.viewTransitionName).length")
 
 
-def drag(app, sel, dy, steps=8):
+def drag(app, sel, dy, steps=8, hold=0):
     b = app.page.locator(sel).first.bounding_box()
     x, y = b['x'] + b['width'] / 2, b['y'] + b['height'] / 2
     app.page.mouse.move(x, y)
     app.page.mouse.down()
     for i in range(1, steps + 1):
         app.page.mouse.move(x, y + dy * i / steps)
-        app.page.wait_for_timeout(30)
+        app.page.wait_for_timeout(30 if not hold else 5)
+    if hold:
+        app.page.wait_for_timeout(hold)
     app.page.mouse.up()
 
 
@@ -3312,8 +3314,11 @@ def scenario_acabado(pw):
     app.page.locator('.sheet .action', has_text='Ficha').click()
     app.page.wait_for_timeout(800)
     check(caras(app) > 0, 'al abrir la ficha desde la tarjeta del mapa, la cara viaja')
+    antes = caras(app)
     app.page.go_back()
     app.page.wait_for_timeout(900)
+    check(caras(app) > antes, 'al volver al mapa, la cara vuelve a su tarjeta')
+    check(app.page.locator('.sheet.at-rest').count() == 1, 'al volver, la tarjeta ya está en su sitio (no vuelve a subir)')
 
     # La tarjeta se arrastra: poco, vuelve; mucho, se cierra
     if app.page.locator('.sheet').count() == 0:
@@ -3326,11 +3331,24 @@ def scenario_acabado(pw):
     app.page.wait_for_timeout(450)
     check(app.page.locator('.sheet').count() == 1, 'arrastrada un poco, la tarjeta no se cierra')
     check(app.page.evaluate("() => document.querySelector('.sheet').style.transform") == '', 'y vuelve a su sitio')
+    drag(app, '.sheet-head h2', 40, steps=3, hold=600)
+    app.page.wait_for_timeout(450)
+    check(app.page.locator('.sheet').count() == 1, 'un tirón corto que se para antes de soltar no la cierra')
     drag(app, '.sheet-grip', 220)
     app.page.wait_for_timeout(500)
     check(app.page.locator('.sheet').count() == 0, 'arrastrada hacia abajo, la tarjeta se cierra')
     check(app.page.locator('.fab-add:visible').count() >= 1, 'al cerrarla vuelve el botón de añadir')
     app.shot('141-tarjeta-cerrada-arrastrando')
+    # Si mientras baja se abre otro cliente, la tarjeta del nuevo no se cierra
+    app.page.fill('.map-search input', 'ruiz')
+    app.page.wait_for_timeout(300)
+    app.page.locator('.search-results button').first.click()
+    app.page.wait_for_timeout(700)
+    drag(app, '.sheet-grip', 220)
+    app.page.fill('.map-search input', 'gil')
+    app.page.locator('.search-results button').first.click()
+    app.page.wait_for_timeout(600)
+    check(app.page.locator('.sheet h2').count() == 1 and 'Gil' in app.page.locator('.sheet h2').inner_text(), 'abrir otro cliente mientras baja la tarjeta no cierra la del nuevo')
 
     # Con movimiento reducido, nada vuela
     app.page.emulate_media(reduced_motion='reduce')
