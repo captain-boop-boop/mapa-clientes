@@ -130,7 +130,17 @@ export function logo(size = 64) {
   return h('img.logo', { src: 'icons/icon-192.png', width: size, height: size, alt: '' });
 }
 
-export function emptyClients() {
+// En el mapa del móvil, «Todavía no hay clientes» es solo un aviso: se cierra con «Entendido» y
+// no vuelve a salir en este aparato (onDismiss). En la lista se queda como siempre.
+export function emptyClients({ onDismiss = null } = {}) {
+  if (!isDesktop() && onDismiss) {
+    return h('div.empty.notice', { role: 'status' },
+      logo(48),
+      h('div.notice-text',
+        h('h2', 'Todavía no hay clientes'),
+        h('p', 'Cuando este móvil esté enlazado con el ordenador, aquí saldrán los clientes del Excel. Mientras, puedes añadir uno con «Añadir cliente».')),
+      h('button.btn.btn-block.notice-ok', { type: 'button', onclick: onDismiss }, 'Entendido'));
+  }
   if (!isDesktop()) {
     return h('div.empty',
       logo(72),

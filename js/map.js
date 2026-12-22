@@ -9,10 +9,11 @@ const L = window.L;
 
 // Mapa de respaldo (imágenes) por si el móvil no puede dibujar el mapa vectorial
 const RASTER = {
-  url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+  // El de OpenStreetMap (CARTO empezó a pedir una clave y pintaba «API KEY REQUIRED» encima)
+  url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
   options: {
-    subdomains: 'abcd', maxZoom: 20, crossOrigin: true,
-    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>',
+    maxZoom: 19, crossOrigin: true,
+    attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   },
 };
 
@@ -164,7 +165,13 @@ function useVector() {
     errors++;
     if (errors >= 3 && navigator.onLine !== false && tiles === layer) useRaster();
   });
-  setTimeout(() => { if (!loaded && tiles === layer && navigator.onLine !== false) useRaster(); }, 15000);
+  // Con la app en segundo plano el mapa no se dibuja: esos ratos no cuentan
+  const watchdog = () => {
+    if (loaded || tiles !== layer) return;
+    if (document.hidden) { document.addEventListener('visibilitychange', () => setTimeout(watchdog, 15000), { once: true }); return; }
+    if (navigator.onLine !== false) useRaster();
+  };
+  setTimeout(watchdog, 15000);
 }
 
 export function setStyle() {
@@ -210,10 +217,17 @@ export function setHighlight(c) {
 }
 
 // Centra un punto dejando sitio abajo para la tarjeta
-export function focusPoint(lat, lng, zoom = null, bottomPx = 0) {
-  if (!map) return;
-  const z = zoom === null ? Math.max(map.getZoom(), 15) : zoom;
+export function focusPoint(lat, lng, zoom = null, bottomPx = 0, tries = 0) {
+  if (!map || !Number.isFinite(+lat) || !Number.isFinite(+lng)) return;
+  // Sin tamaño (justo al cambiar de pantalla) el vuelo de Leaflet calcula posiciones imposibles:
+  // se espera a que el mapa tenga su sitio
+  map.invalidateSize({ pan: false });
   const size = map.getSize();
+  if (size.x < 40 || size.y < 40) {
+    if (tries < 20) setTimeout(() => focusPoint(lat, lng, zoom, bottomPx, tries + 1), 50);
+    return;
+  }
+  const z = zoom === null ? Math.max(map.getZoom(), 15) : zoom;
   const offsetY = bottomPx && size.y > 300 ? Math.min(bottomPx / 2, size.y / 3) : 0;
   const p = map.project([lat, lng], z).add([0, offsetY]);
   const target = map.unproject(p, z);

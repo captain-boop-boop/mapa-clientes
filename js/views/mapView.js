@@ -2,7 +2,7 @@
 import { avatarEl } from '../avatar.js';
 import { h, icon, clear, toast } from '../ui.js';
 import { state, activeClients, getClient, inRoute, addToRoute, removeFromRoute, setSetting } from '../store.js';
-import { navigate, goBack, isWide } from '../app.js';
+import { navigate, goBack, isWide, isDesktop } from '../app.js';
 import { mapIds } from '../selection.js';
 import * as mapMod from '../map.js';
 import { me } from '../map.js';
@@ -115,7 +115,12 @@ export default function mapView(ctx) {
   const eyeBtn = eyeButton(ctx.subscribe);
 
   // ----- Vacío -----
-  const empty = h('div.map-empty', emptyClients());
+  // El aviso de que no hay clientes se cierra y no vuelve a salir en este aparato
+  const EMPTY_SEEN = 'mis-clientes-aviso-sin-clientes';
+  const emptySeen = () => { try { return localStorage.getItem(EMPTY_SEEN) === '1'; } catch (e) { return false; } };
+  const empty = h('div.map-empty', emptyClients({
+    onDismiss: () => { try { localStorage.setItem(EMPTY_SEEN, '1'); } catch (e) { /* solo se cierra por ahora */ } empty.hidden = true; },
+  }));
 
   // ----- Tarjeta del cliente -----
   const sheetHolder = h('div');
@@ -175,7 +180,7 @@ export default function mapView(ctx) {
   function renderAll() {
     if (tableIds) { if (selectedId) renderSheet(); return; }
     const has = activeClients().length > 0;
-    empty.hidden = has;
+    empty.hidden = has || emptySeen();
     search.hidden = !has;
     chips.hidden = !has;
     eyeBtn.hidden = !has;
@@ -186,7 +191,9 @@ export default function mapView(ctx) {
   // Desde la tabla: la barra para volver arriba y, en el móvil, «Dónde estoy» y «Añadir» como en
   // el mapa de siempre (en el ordenador «Añadir» ya está sobre el mapa, y no se usa la ubicación)
   if (tableIds) overlay.append(...[fromTableBar(tableIds), isWide() ? null : fabs, sheetHolder].filter(Boolean));
-  else overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
+  else if (isDesktop()) overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
+  // En el móvil el aviso va encima de «Dónde estoy» y «Añadir cliente», lejos del saludo de arriba
+  else { fabs.prepend(empty); overlay.append(search, chips, eyeBtn, banner, fabs, sheetHolder); }
   function fitAll() {
     const pts = activeClients().filter(hasLocation).map((c) => [c.lat, c.lng]);
     if (pts.length) { mapMod.fitPoints(pts, 50); fittedOnce = true; }

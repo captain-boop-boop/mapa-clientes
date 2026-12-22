@@ -350,7 +350,19 @@ def scenario_empty(pw):
     check(app.page.get_by_text('Todavía no hay clientes').count() > 0, 'muestra el estado vacío')
     check(app.page.locator('.tab-add').count() == 0 and app.page.locator('.map-ui .fab-add').is_visible(), 'sin el + de la barra: «Añadir» flota sobre el mapa')
     check(app.page.locator('#tabs .tab').count() == 2, 'dos pestañas: Mapa y Clientes')
+    # En el mapa es solo un aviso: se cierra con «Entendido» y no vuelve a salir
+    check(app.page.locator('.map-empty .notice button', has_text='Entendido').is_visible(), 'el aviso de que no hay clientes se puede cerrar')
+    app.page.locator('.map-empty .notice button', has_text='Entendido').click()
+    app.page.wait_for_timeout(200)
+    check(not app.page.locator('.map-empty').is_visible(), 'al pulsar «Entendido» el aviso se quita y deja el mapa libre')
+    app.page.reload()
+    app.page.wait_for_timeout(1500)
+    check(app.page.locator('.map-empty').count() == 1 and not app.page.locator('.map-empty').is_visible(), 'al volver a abrir la app el aviso ya no sale')
+    csp = app.page.evaluate("() => document.querySelector('meta[http-equiv=\"Content-Security-Policy\"]').content")
+    check('tile.openstreetmap.org' in csp and 'cartocdn' not in csp, 'el mapa de respaldo es el de OpenStreetMap (CARTO pide clave)')
     app.click_text('Clientes', exact=True)
+    app.page.wait_for_timeout(300)
+    check(app.page.get_by_text('Todavía no hay clientes').is_visible(), 'en la lista sigue saliendo que no hay clientes')
     app.shot('02-vacia-clientes')
     app.page.goto(BASE + '#/ruta'); app.page.wait_for_timeout(300)
     app.shot('03-vacia-ruta')
@@ -3359,6 +3371,16 @@ def scenario_acabado(pw):
     app.page.wait_for_timeout(600)
     check(caras(app) == 0, 'con movimiento reducido la cara no vuela')
     app.close()
+
+    # Centrar un cliente mientras el mapa no tiene tamaño (al cambiar de pantalla) no da errores
+    pc = App(pw, width=1280, height=800, mobile=False)
+    pc.open()
+    pc.page.wait_for_timeout(1200)
+    pc.page.evaluate("""async () => { const m = await import('./js/map.js'); const el = document.getElementById('map');
+      el.style.display = 'none'; m.focusPoint(43.36, -8.41); await new Promise((r) => setTimeout(r, 200)); el.style.display = ''; }""")
+    pc.page.wait_for_timeout(1500)
+    check(not pc.errors, 'centrar el mapa sin tamaño espera a tenerlo (sin «Invalid LatLng»): ' + '; '.join(pc.errors)[:300])
+    pc.close()
 
 
 SCENARIOS = {

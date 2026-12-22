@@ -1,6 +1,6 @@
 // Service worker: permite abrir la app sin conexión y guarda el mapa ya visto.
 // La lista de archivos y la versión se actualizan con: node tools/build-sw.mjs
-const VERSION = '2026-12-22-4c6e153d';
+const VERSION = '2026-12-22-91dbb1f0';
 const APP_FILES = [
   "./",
   "css/app.css",
@@ -106,7 +106,7 @@ const APP_FILES = [
 
 const APP_CACHE = 'app-' + VERSION;
 const TILE_CACHE = 'tiles-v2';
-const TILE_HOSTS = ['tiles.openfreemap.org', 'basemaps.cartocdn.com'];
+const TILE_HOSTS = ['tiles.openfreemap.org', 'tile.openstreetmap.org'];
 const MAX_TILES = 4000;
 
 self.addEventListener('install', (event) => {
