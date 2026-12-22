@@ -112,7 +112,8 @@ export function visitText(c) {
 export function clientRow(c, { onClick, extraSide = null, checkbox = null } = {}) {
   const d = distanceTo(c);
   const sub = [c.poblacion || c.direccion || ''];
-  if (Number.isFinite(d)) sub.push(`a ${formatDistance(d)} (${formatDriveTime(d)})`);
+  // La distancia va entera en una línea: nunca «a 20 km (35» arriba y «min)» abajo
+  if (Number.isFinite(d)) sub.push(h('span.nw', `a ${formatDistance(d)} (${formatDriveTime(d)})`));
   if (c.geo === 'fallo') sub.push('sin ubicar');
   else if (c.geo === 'pendiente') sub.push('buscando en el mapa');
   return h('li', h('button.client-row', { onclick: onClick, type: 'button' },
@@ -120,7 +121,7 @@ export function clientRow(c, { onClick, extraSide = null, checkbox = null } = {}
     checkbox ? null : avatarEl(c, 46, dotClass(c) || ''),
     h('span.main',
       h('div.name', c.nombre || 'Sin nombre'),
-      h('div.sub', sub.filter(Boolean).join(', ')),
+      h('div.sub', ...sub.filter(Boolean).flatMap((x, i) => (i ? [', ', x] : [x]))),
       extraSide !== null ? h('div.sub.visit', extraSide) : (store.anyVisits() ? h('div.sub.visit', visitText(c)) : null)),
     checkbox ? null : icon('chevron-right', 'chev')));
 }

@@ -24,6 +24,7 @@ import tableView from './views/tableView.js';
 import historyView from './views/historyView.js';
 import { initMapControls, setMapControlsEditing } from './views/mapControls.js';
 import * as sync from './sync.js';
+import { faceClientId, markFace, unmarkFace } from './faceTransition.js';
 
 const ROUTES = [
   [/^$/, mapView],
@@ -151,18 +152,28 @@ function route(force = false) {
   const depth = (history.state && history.state.depth) || 0;
   const dir = !current ? null : depth > lastDepth ? 'forward' : depth < lastDepth ? 'back' : 'fade';
   lastDepth = depth;
+  const prevPath = renderedPath;
   renderedPath = path;
   const swap = () => mountView(view, path, params, match);
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (dir && document.startViewTransition && !reduced && !document.querySelector('#modal-root .modal-back')) {
     document.documentElement.dataset.nav = dir;
+    // La cara del cliente viaja entre su fila (o su tarjeta del mapa) y su ficha
+    const faceId = faceClientId(prevPath, path);
+    const oldFace = markFace(faceId);
+    let newFace = null;
     try {
-      const t = document.startViewTransition(swap);
+      const t = document.startViewTransition(() => {
+        unmarkFace(oldFace);
+        swap();
+        if (oldFace) newFace = markFace(faceId);
+      });
       // Si se pulsa rápido, una transición corta a la anterior: no es un error (la pantalla se monta igual)
       const quiet = () => {};
-      t.ready.catch(quiet); t.finished.catch(quiet); t.updateCallbackDone.catch((e) => console.error(e));
+      t.ready.catch(quiet); t.updateCallbackDone.catch((e) => console.error(e));
+      t.finished.catch(quiet).then(() => unmarkFace(newFace));
       return;
-    } catch (e) { /* sin transición */ }
+    } catch (e) { unmarkFace(oldFace); /* sin transición */ }
   }
   swap();
 }

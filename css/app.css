@@ -110,6 +110,21 @@
 :root[data-font='muy-grande'] { font-size: 23px; }
 
 * { box-sizing: border-box; }
+
+/* Tacto de app y no de página web: mantener pulsado un botón, una fila o una pestaña no
+   selecciona su texto, el doble toque sobre un control no hace zoom (con dos dedos sí) y las
+   caras no se arrastran como imágenes. Campos, notas y datos de la ficha se pueden seleccionar. */
+button, label, summary, [role='button'], .tab, .client-row, .action, .map-chip, .chip, .menu-item {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+button, a, label, summary, [role='button'], input, select, textarea { touch-action: manipulation; }
+img, svg, .av { -webkit-user-drag: none; }
+
+/* Tipografía: los párrafos no dejan una palabra sola en la última línea y los títulos reparten
+   sus líneas; lo que no debe partirse (como «a 20 km (35 min)») va en .nw */
+p, .sub, .hint, .meta, .note { text-wrap: pretty; }
+h1, h2, h3 { text-wrap: balance; }
+.nw { white-space: nowrap; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body {
@@ -911,6 +926,10 @@ html[data-font='muy-grande'] .menu-item .tag { font-size: 0.72rem; }
 html[data-nav='forward']::view-transition-new(panel) { animation: vt-in-right 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s both; }
 html[data-nav='back']::view-transition-new(panel) { animation: vt-in-left 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s both; }
 html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s ease-out 0.03s both; }
+/* La cara del cliente vuela entre su fila (o su tarjeta del mapa) y su ficha (faceTransition.js).
+   Si solo está en la pantalla de antes, se va con ella. */
+::view-transition-group(cara) { animation-duration: 0.34s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+::view-transition-old(cara):only-child { animation: vt-fade-out 0.09s linear both; }
 @keyframes vt-in-right { from { transform: translateX(36px); opacity: 0; } }
 @keyframes vt-in-left { from { transform: translateX(-36px); opacity: 0; } }
 @keyframes vt-out-left { to { transform: translateX(-18px); opacity: 0; } }
@@ -922,6 +941,11 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
 .sheet { animation: sheet-up 0.26s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes sheet-up { from { transform: translateY(100%); } }
 @media (min-width: 900px) { .sheet { animation: sheet-in 0.2s ease-out; } }
+/* La tarjeta se cierra arrastrándola hacia abajo desde el asa o la cabecera (sheetDrag.js).
+   El asa se toca en una franja más ancha que la rayita que se ve. */
+.drag-zone { touch-action: none; }
+.sheet-grip.drag-zone { position: relative; cursor: grab; }
+.sheet-grip.drag-zone::before { content: ''; position: absolute; inset: -0.6rem -4rem -0.5rem; }
 
 /* Avisos de «¿seguro?»: el fondo se oscurece y el aviso sube (o aparece, en el ordenador) */
 .modal-back { animation: fade-in 0.16s ease-out; }

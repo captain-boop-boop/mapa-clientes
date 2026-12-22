@@ -240,6 +240,7 @@ export function pinWithFace(c, { color = '#e2546a', badge = null } = {}) {
 export function avatarEl(c, size = 44, extraClass = '') {
   const span = document.createElement('span');
   span.className = 'av' + (extraClass ? ' ' + extraClass : '');
+  if (c && c.id) span.dataset.cid = c.id;  // para que la cara viaje a la ficha (faceTransition.js)
   span.style.width = size + 'px';
   span.style.height = size + 'px';
   span.innerHTML = avatarSvgFor(c, size);

@@ -11,6 +11,7 @@ import { norm, addressLine, hasLocation, formatDistance, formatDriveTime, lastVi
 import { googleNavigateUrl } from '../routing.js';
 import { distanceTo, emptyClients, isApprox, dotClass, settingsButton, addButton, routeChip, eyeButton, phoneActions } from './common.js';
 import { fitPlaceholder } from './fitPlaceholder.js';
+import { dragToClose } from './sheetDrag.js';
 
 let fittedOnce = false;
 
@@ -67,7 +68,7 @@ export default function mapView(ctx) {
     for (const c of found) {
       results.appendChild(h('button', { type: 'button', onclick: () => { input.value = ''; showResults(); input.blur(); select(c.id); } },
         h('div', h('b', c.nombre)),
-        h('div.sub', [c.poblacion, Number.isFinite(distanceTo(c)) ? 'a ' + formatDistance(distanceTo(c)) : ''].filter(Boolean).join(', '))));
+        h('div.sub', ...[c.poblacion, Number.isFinite(distanceTo(c)) ? h('span.nw', 'a ' + formatDistance(distanceTo(c))) : ''].filter(Boolean).flatMap((x, i) => (i ? [', ', x] : [x])))));
     }
     results.hidden = false;
   }
@@ -151,6 +152,7 @@ export default function mapView(ctx) {
         }, icon(routed ? 'check' : 'route'), routed ? 'En la ruta' : 'A la ruta'),
         h('button.action', { type: 'button', onclick: () => { history.replaceState(history.state, '', '#/mapa?' + (tableIds ? 'tabla=1&' : '') + 'sel=' + c.id); navigate('#/cliente/' + c.id); } }, icon('user'), 'Ficha')));
     sheetHolder.appendChild(sheet);
+    if (!isWide()) dragToClose(sheet, () => select(null));
     mapMod.setHighlight(c);
   }
 
