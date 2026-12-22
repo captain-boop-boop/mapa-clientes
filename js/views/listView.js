@@ -133,7 +133,7 @@ export default function listView(ctx) {
   const tableBtn = onlyBad ? null : h('button.chip.table-chip', { type: 'button', onclick: () => navigate('#/tabla'), title: 'Ver todos en una tabla, como el Excel' }, icon('table'), 'Tabla');
   tools = h('div.list-tools' + (top ? '' : '.at-top'),
     onlyBad ? h('p.hint', { style: { margin: 0 } }, 'Estos clientes están en el centro del pueblo o no se han encontrado. Ábrelos y ubícalos en su sitio.') : null,
-    h('div.search', icon('search'), input, onlyBad ? null : settingsButton()),
+    h('div.search-row', h('div.search', icon('search'), input), onlyBad ? null : settingsButton()),
     onlyBad ? null : chips,
     h('div.list-meta', h('span.hint', count), tableBtn));
 

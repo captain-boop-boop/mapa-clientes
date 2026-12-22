@@ -2556,7 +2556,7 @@ def scenario_list_letters(pw):
     check(app.page.locator('#panel .view-header').count() == 0, 'en el ordenador no se repite el título «Clientes» (ni hay barra arriba)')
     check(app.page.locator('.list-tools .list-meta .table-chip', has_text='Tabla').count() == 1 and app.page.locator('#panel .btn', has_text='Nuevo').count() == 0,
           'sigue «Tabla» (en la línea de cuántos hay) y ya no está «Nuevo» (ahora es «Añadir», sobre el mapa)')
-    mas = app.page.locator('.list-tools .search button[aria-label="Ajustes"]')
+    mas = app.page.locator('.list-tools .search-row > button[aria-label="Ajustes"]')
     check(mas.inner_text().strip() == '' and mas.get_attribute('title') == 'Ajustes', '«Ajustes» va solo con los tres puntos, a la derecha del buscador')
     svg = mas.locator('svg').bounding_box()
     check(svg and svg['width'] > 18, 'y los tres puntos se ven (%s)' % svg)
@@ -2622,7 +2622,7 @@ def scenario_list_letters(pw):
     app.shot('97-sin-ubicar-pc')
     app.page.locator('#panel .view-header button[aria-label="Volver"]').click()
     app.page.wait_for_timeout(500)
-    check(app.page.url.endswith('#/clientes') and app.page.locator('.list-tools .search button[aria-label="Ajustes"]').count() == 1,
+    check(app.page.url.endswith('#/clientes') and app.page.locator('.list-tools .search-row > button[aria-label="Ajustes"]').count() == 1,
           'al volver, otra vez la lista con su buscador')
     app.page.locator('.client-row', has_text='Bar Pepe').click()
     app.page.wait_for_timeout(600)
@@ -2668,7 +2668,7 @@ def scenario_formats(pw):
     check(add['b'] <= attr['t'] + 1, '«Añadir» no tapa los créditos del mapa: %s %s' % (add, attr))
     bg = app.page.eval_on_selector('.map-ui .fab-add', 'e => getComputedStyle(e).backgroundColor')
     check(bg == 'rgb(248, 177, 149)' and add['b'] - add['t'] >= 44, 'melocotón y de al menos 44 px de alto (%s, %.0f px)' % (bg, add['b'] - add['t']))
-    check(dots_ok(app, '.map-search .search button[aria-label="Ajustes"]'), 'en la barra del mapa, los tres puntos de Ajustes (no la rueda)')
+    check(dots_ok(app, '.map-search .search-row > button[aria-label="Ajustes"]'), 'junto a la barra del mapa, los tres puntos de Ajustes (no la rueda)')
     app.shot('100-movil-mapa-anadir')
     app.page.locator('.map-search button[aria-label="Ajustes"]').click()
     app.page.wait_for_timeout(500)
@@ -2692,7 +2692,9 @@ def scenario_formats(pw):
     app.page.wait_for_selector('.letter-head')
     app.page.wait_for_timeout(500)
     check(app.page.locator('#panel .view-header').count() == 0, 'en Clientes, sin el título «Clientes» arriba')
-    check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'en Clientes, los tres puntos a la derecha del buscador')
+    check(dots_ok(app, '.list-tools .search-row > button[aria-label="Ajustes"]'), 'en Clientes, los tres puntos a la derecha del buscador')
+    lbar, ldots = rect(app, '.list-tools .search'), rect(app, '.list-tools .search-row > button[aria-label="Ajustes"]')
+    check(ldots['l'] >= lbar['r'] and ldots['b'] - ldots['t'] >= 44, 'y fuera de la barra, como en el mapa: %s %s' % (lbar, ldots))
     top = rect(app, '.list-tools .search')
     check(top['t'] < 30, 'el buscador va arriba del todo (%s)' % top)
     add2 = rect(app, '.list-add .fab-add')
@@ -2752,7 +2754,7 @@ def scenario_formats(pw):
     check(a['b'] <= attr['t'] + 1, 'sin tapar los créditos del mapa')
     bg = app.page.eval_on_selector('#map-controls .fab-add', 'e => getComputedStyle(e).backgroundColor')
     check(bg == 'rgb(248, 177, 149)' and app.page.inner_text('#map-controls .fab-add').strip() == 'Añadir cliente', 'el mismo botón melocotón «Añadir cliente»')
-    check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'los tres puntos a la derecha del buscador del panel')
+    check(dots_ok(app, '.list-tools .search-row > button[aria-label="Ajustes"]'), 'los tres puntos a la derecha del buscador del panel')
     app.shot('102-pc-anadir')
     # Con el teclado: se llega y se ve el foco
     app.page.focus('#map-controls .fab-add')
@@ -2834,7 +2836,7 @@ def scenario_formats(pw):
     app.page.wait_for_timeout(700)
     check(app.page.locator('#tabs').is_visible() and app.page.locator('.list-add .fab-add').is_visible() and not app.page.locator('#map-controls').is_visible(),
           'al estrecharla: barra de abajo y «Añadir» de la lista, sin los botones del mapa del ordenador')
-    check(dots_ok(app, '.list-tools .search button[aria-label="Ajustes"]'), 'y los tres puntos en su sitio')
+    check(dots_ok(app, '.list-tools .search-row > button[aria-label="Ajustes"]'), 'y los tres puntos en su sitio')
     app.page.set_viewport_size({'width': 1366, 'height': 820})
     app.page.wait_for_timeout(700)
     check(not app.page.locator('#tabs').is_visible() and app.page.locator('#map-controls .fab-add').is_visible() and app.page.locator('.list-add').count() == 0,
@@ -2894,10 +2896,12 @@ def scenario_map_buttons(pw):
     check(alto <= 58, 'el buscador del mapa es más fino (%.0f px; antes 65)' % alto)
     check(min(dots['b'] - dots['t'], dots['r'] - dots['l'], clr['b'] - clr['t'], clr['r'] - clr['l']) >= 44 and fs >= 16,
           'sus botones miden 44 px o más y la letra %s px' % fs)
-    check(dots['t'] >= bar['t'] and dots['b'] <= bar['b'] and clr['t'] >= bar['t'] and clr['b'] <= bar['b'], 'y caben dentro de la barra')
+    check(clr['t'] >= bar['t'] and clr['b'] <= bar['b'] and clr['r'] <= bar['r'], 'la X de borrar cabe dentro de la barra')
+    check(dots['l'] >= bar['r'] and abs(dots['t'] - bar['t']) < 1.5 and abs(dots['b'] - bar['b']) < 1.5, 'los tres puntos van fuera de la barra, a su derecha e igual de altos')
     app.page.fill('.map-search input', '')
     eye = rect(app, '.map-ui .map-eye')
     check(abs(eye['t'] - bar['t']) < 1.5 and abs(eye['b'] - bar['b']) < 1.5, 'el ojo, igual de alto que el buscador: %s %s' % (eye, bar))
+    check(bar['r'] <= eye['l'] and eye['r'] <= dots['l'], 'en la fila: buscador, ojo y, al final, los tres puntos')
     app.shot('110-movil-mapa-fino')
     # Los avisos pasajeros se quedan: colocando clientes y sin conexión
     app.page.evaluate("""async () => { const g = (await import('./js/geoqueue.js')).geo; g.running = true; g.total = 10; g.done = 4; window.__app.store.emit('geo-progress'); }""")

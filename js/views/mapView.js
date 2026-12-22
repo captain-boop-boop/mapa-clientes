@@ -73,8 +73,10 @@ export default function mapView(ctx) {
     results.hidden = false;
   }
   input.addEventListener('input', showResults);
+  // Fila del buscador: la barra y, fuera de ella, el ojo (en el móvil) y los tres puntos de Ajustes
+  const eyeBtn = eyeButton(ctx.subscribe);
   const search = h('div.map-search',
-    h('div.search', icon('search'), input, clearBtn, settingsButton()),
+    h('div.search-row', h('div.search', icon('search'), input, clearBtn), isDesktop() ? null : eyeBtn, settingsButton()),
     results);
 
   // ----- Botones sobre el mapa: la ruta -----
@@ -112,7 +114,6 @@ export default function mapView(ctx) {
   }
 
   // ----- Ocultar visitados (solo icono, arriba a la derecha; se recuerda en este aparato) -----
-  const eyeBtn = eyeButton(ctx.subscribe);
 
   // ----- Vacío -----
   // El aviso de que no hay clientes se cierra y no vuelve a salir en este aparato
@@ -193,7 +194,7 @@ export default function mapView(ctx) {
   if (tableIds) overlay.append(...[fromTableBar(tableIds), isWide() ? null : fabs, sheetHolder].filter(Boolean));
   else if (isDesktop()) overlay.append(search, chips, eyeBtn, banner, empty, fabs, sheetHolder);
   // En el móvil el aviso va encima de «Dónde estoy» y «Añadir cliente», lejos del saludo de arriba
-  else { fabs.prepend(empty); overlay.append(search, chips, eyeBtn, banner, fabs, sheetHolder); }
+  else { fabs.prepend(empty); overlay.append(search, chips, banner, fabs, sheetHolder); }
   function fitAll() {
     const pts = activeClients().filter(hasLocation).map((c) => [c.lat, c.lng]);
     if (pts.length) { mapMod.fitPoints(pts, 50); fittedOnce = true; }
