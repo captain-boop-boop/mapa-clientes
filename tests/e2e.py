@@ -3474,6 +3474,57 @@ def scenario_pro(pw):
     app.close()
 
 
+def scenario_repaso(pw):
+    print('Escenario: repaso general (sin cobertura, nombres largos, novedades sin molestar)')
+    app = App(pw, width=360, height=740, news=True)
+    app.open()
+    load_demo(app)
+    p = app.page
+    # Se instala y, con el servidor caído, se abre con lo guardado y sin esperar
+    p.evaluate("""async () => { await navigator.serviceWorker.register('sw.js'); const r = await navigator.serviceWorker.ready;
+      while (!r.active || r.active.state !== 'activated') await new Promise((f) => setTimeout(f, 100)); }""")
+    ver = p.evaluate("async () => { const k = (await caches.keys()).filter((x) => x.startsWith('app-')); const t = await (await (await caches.open(k[0])).match('js/version.js')).text(); return [k, t]; }")
+    check(len(ver[0]) == 1 and ver[0][0][4:] in ver[1], 'la copia guardada es entera y de una sola versión')
+    app.ctx.set_offline(True)
+    t0 = time.time()
+    p.reload()
+    p.wait_for_selector('#tabs .tab', timeout=30000)
+    check(time.time() - t0 < 4, 'sin conexión la app se abre sin esperar (%.1f s)' % (time.time() - t0))
+    app.ctx.set_offline(False)
+    p.evaluate("async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); }")
+
+    # Novedades: no interrumpe a quien está escribiendo; sale al volver al mapa
+    p.evaluate("() => localStorage.removeItem('mis-clientes-novedades')")
+    p.goto(BASE + '#/nuevo')
+    p.reload()
+    p.wait_for_timeout(11500)
+    check(p.locator('#modal-root .news').count() == 0, '«Novedades» no sale encima de un formulario')
+    p.goto(BASE + '#/mapa')
+    p.locator('#modal-root .news').wait_for(state='visible', timeout=8000)
+    check(True, 'y sale al volver al mapa')
+    p.locator('#modal-root .news button', has_text='Entendido').click()
+    p.wait_for_timeout(500)
+
+    # El nombre largo se lee entero en la ficha; el formulario no se sale de la pantalla
+    largo = 'ADAPTALIA ESPECIALIDADES DE EXTERNALIZACION SL'
+    cid = p.evaluate("(n) => { const s = window.__app.store; const c = s.activeClients()[0]; s.updateClient(c.id, { nombre: n }); return c.id; }", largo)
+    p.goto(BASE + '#/cliente/' + cid)
+    p.wait_for_timeout(900)
+    h1 = p.evaluate("() => { const e = document.querySelector('.view-header h1'); return [e.innerText, e.scrollHeight <= e.clientHeight + 1, e.scrollWidth <= e.clientWidth + 1]; }")
+    check(h1 == [largo, True, True], 'el nombre largo se lee entero en la ficha: %s' % h1)
+    app.shot('170-nombre-largo')
+    for letra in ('normal', 'muy-grande'):
+        p.evaluate("(f) => window.__app.store.setSetting('font', f)", letra)
+        p.goto(BASE + '#/cliente/' + cid + '/editar')
+        p.wait_for_timeout(900)
+        ancho = p.evaluate("() => Math.max(...[...document.querySelectorAll('.cara-row, .cara-row *')].filter((e) => !e.closest('svg')).map((e) => e.getBoundingClientRect().right))")
+        check(ancho <= 361, f'la elección de cara cabe en el móvil estrecho con letra {letra} ({ancho:.0f})')
+        p.goto(BASE + '#/cliente/' + cid)
+        p.wait_for_timeout(500)
+    p.evaluate("() => window.__app.store.setSetting('font', 'normal')")
+    app.close()
+
+
 def scenario_ubicacion(pw):
     print('Escenario: sin permiso de ubicación (la tarjeta «Ver dónde estás»)')
     app = App(pw, geo=None)
@@ -3551,6 +3602,7 @@ def scenario_saludo(pw):
 
 
 SCENARIOS = {
+    'repaso': scenario_repaso,
     'pro': scenario_pro,
     'ubicacion': scenario_ubicacion,
     'fijo': scenario_fijo,

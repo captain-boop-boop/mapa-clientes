@@ -30,7 +30,7 @@ Tiene que poder:
 |---|---|---|
 | Google My Maps (sin programar) | Cero código, importa Excel | La app de Android está descatalogada, notas incómodas en el móvil, sin rutas ni reimportación inteligente |
 | App nativa Android (APK) | Integración total | Más trabajo, hay que instalar APK a mano y recompilar para cada cambio, sin versión de PC |
-| **App web instalable (PWA)** ✔ | Se instala desde un enlace, se actualiza sola, la misma app sirve en el PC, funciona sin conexión | Los datos viven en el navegador: hace falta copia de seguridad fácil |
+| **App web instalable (PWA)** ✔ | Se instala desde un enlace, se actualiza sola (la versión nueva se baja por detrás y vale desde la siguiente vez que se abre), la misma app sirve en el PC, funciona sin conexión | Los datos viven en el navegador: hace falta copia de seguridad fácil |
 
 Elegida: **PWA** alojada en GitHub Pages.
 
@@ -60,7 +60,7 @@ Elegida: **PWA** alojada en GitHub Pages.
 
 - Móvil: abajo solo Mapa y Clientes. Ordenador: sin pestañas, la lista a la izquierda y el mapa a la derecha; la ficha, la ruta, los ajustes y lo demás se abren en ese panel con la flecha de volver.
 - En los dos formatos, «Ajustes» son los tres puntos a la derecha del buscador, y «Añadir cliente» es un botón flotante melocotón abajo a la derecha (en el ordenador, sobre el mapa; en el móvil, en el mapa y en Clientes, con «Dónde estoy» encima). La barra de abajo del móvil y «Añadir cliente» se quitan al crear o editar un cliente y en la ruta guiada, para no salir sin querer.
-- Sobre el mapa, los mismos botones en los dos formatos: «Ruta» (con el número de paradas; en el ordenador abre la ruta en el panel) y el ojo de los visitados. El móvil tiene además el buscador, «Distancias» y «Dónde estoy»; en el ordenador no salen, porque no se usa la ubicación y el buscador es el del panel. En el mapa solo hay avisos pasajeros (mientras se ubican clientes y sin conexión); los que no se han podido ubicar están en Clientes, «Sin ubicar».
+- Sobre el mapa, los mismos botones en los dos formatos: «Ruta» (con el número de paradas; en el ordenador abre la ruta en el panel) y el ojo de los visitados. El móvil tiene además el buscador y «Dónde estoy»; en el ordenador no salen, porque no se usa la ubicación y el buscador es el del panel. En el mapa solo hay avisos pasajeros (mientras se ubican clientes y sin conexión); los que no se han podido ubicar están en Clientes, «Sin ubicar».
 - Al salir de «Editar contacto» con cambios sin guardar, se pregunta (y cerrar el aviso cuenta como guardar).
 - Los grupos de clientes juntos dicen «3 clientes» para no confundirlos con las paradas de la ruta.
 - Botones grandes (mínimo 56 px), letra grande y ajustable (Normal, Grande, Muy grande).

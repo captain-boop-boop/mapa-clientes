@@ -116,7 +116,7 @@ export default function editView(ctx) {
   }
   const caraField = h('div.field',
     h('label', 'Cara en el mapa'),
-    h('div', { style: { display: 'flex', gap: '0.8rem', alignItems: 'center' } }, caraPreview, h('div', { style: { flex: 1 } }, caraButtons)),
+    h('div.cara-row', caraPreview, caraButtons),
     h('div.sample', 'Automática: se elige por el nombre de la persona de contacto.'));
   inputs.nombre.addEventListener('input', paintCara);
   inputs.contacto.addEventListener('input', paintCara);
