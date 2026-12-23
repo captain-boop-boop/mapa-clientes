@@ -1002,6 +1002,21 @@ html[data-nav='fade']::view-transition-new(panel) { animation: vt-fade-in 0.2s e
   html:not(:has(.map-search:not([hidden]), .list-tools, .view-header, .map-tabla-bar)) #toast-root { top: calc(var(--safe-t) + 0.75rem); }
 }
 
+/* «Cara en el mapa»: si los tres botones no caben al lado de la cara, bajan a su propia fila */
+.cara-row { display: flex; flex-wrap: wrap; gap: 0.8rem; align-items: center; }
+.cara-row .segmented { flex: 1 1 17rem; min-width: 0; grid-auto-columns: auto; }
+.cara-row .segmented button { padding-left: 0.35rem; padding-right: 0.35rem; font-size: min(1rem, 4.6vw); }
+
+/* El nombre del cliente, entero en su ficha: hasta tres líneas (los de su Excel son largos) */
+.view-header h1 { white-space: normal; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+
+/* Móvil: los filtros de la lista sin icono y más juntos, para que quepan más clientes debajo */
+@media (max-width: 899px) {
+  .list-tools .chips { gap: 0.4rem; }
+  .list-tools .chips .chip { padding: 0 0.7rem; font-size: 0.86rem; }
+  .list-tools .chips .chip .ico { display: none; }
+}
+
 /* «Novedades»: lista corta de lo que ha cambiado */
 .news-list { margin: 0.25rem 0 1.1rem; padding-left: 1.2rem; display: grid; gap: 0.55rem; line-height: 1.4; }
 .news-list li::marker { color: var(--peach-ink); }
@@ -1263,7 +1278,6 @@ body.layout-mapa-tabla #map-controls .mc-top-left, body.layout-mapa-tabla #map-c
 .sync-line .s { color: var(--muted); font-size: 0.88rem; }
 .sync-line .sync-details { flex: none; }
 /* Ajustes: «Guardar el mapa sin internet» y debajo cómo va */
-.map-save .sync-line { margin-top: 0.5rem; }
 .menu-item:disabled { opacity: 0.6; cursor: default; }
 
 /* «Añadir cliente»: en el móvil más estrecho con la letra «Muy grande» solo se lee «Añadir»

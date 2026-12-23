@@ -9,7 +9,16 @@ const TILE_HOSTS = ['tiles.openfreemap.org', 'tile.openstreetmap.org'];
 const MAX_TILES = 4000;
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(APP_CACHE).then((c) => c.addAll(APP_FILES)).then(() => self.skipWaiting()));
+  event.waitUntil((async () => {
+    const cache = await caches.open(APP_CACHE);
+    // 'reload': de la web de verdad, no de lo que el navegador tuviera guardado de antes
+    await cache.addAll(APP_FILES.map((f) => new Request(f, { cache: 'reload' })));
+    // Recién publicada, la web puede dar todavía archivos de la versión anterior: entonces no se
+    // instala (se queda la que hay, entera) y el navegador lo vuelve a intentar más tarde
+    const v = await cache.match('js/version.js');
+    if (!v || !(await v.text()).includes(VERSION)) { await caches.delete(APP_CACHE); throw new Error('versión a medio publicar'); }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
@@ -21,17 +30,16 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
-function timeout(ms) { return new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms)); }
-
-async function networkFirst(request) {
+// La app se abre siempre con lo guardado en el aparato, sin esperar a internet: con mala cobertura
+// se abre igual de rápido y nunca se mezclan archivos de dos versiones. Las versiones nuevas se
+// bajan enteras por detrás (install) y valen desde la siguiente vez que se abre.
+async function appFirst(request) {
   const cache = await caches.open(APP_CACHE);
+  const hit = await cache.match(request, { ignoreSearch: true });
+  if (hit) return hit;
   try {
-    const res = await Promise.race([fetch(request), timeout(4000)]);
-    if (res && res.ok) cache.put(request, res.clone());
-    return res;
+    return await fetch(request);
   } catch (e) {
-    const hit = await cache.match(request, { ignoreSearch: true });
-    if (hit) return hit;
     if (request.mode === 'navigate') return (await cache.match('index.html')) || Response.error();
     return Response.error();
   }
@@ -54,7 +62,7 @@ async function tileCacheFirst(request) {
   // Solo respuestas normales: las opacas ocupan muchísimo en la caché del navegador
   if (res && res.ok && res.type !== 'opaque') {
     cache.put(key, res.clone());
-    if (++tileCount % 200 === 0) trimTiles(cache);
+    if (tileCount++ % 200 === 0) trimTiles(cache); // también al empezar: el navegador lo para a menudo y la cuenta vuelve a cero
   }
   return res;
 }
@@ -68,7 +76,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === self.location.origin) {
-    event.respondWith(networkFirst(req));
+    event.respondWith(appFirst(req));
   } else if (url.hostname === 'tiles.openfreemap.org' && url.pathname === '/planet') {
     // El índice de teselas cambia cada semana: primero internet, si no, lo guardado
     event.respondWith(fetch(req).then((res) => {

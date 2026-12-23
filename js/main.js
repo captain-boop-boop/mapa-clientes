@@ -27,6 +27,7 @@ import * as sync from './sync.js';
 import { faceClientId, markFace, unmarkFace } from './faceTransition.js';
 import { showGreeting } from './greeting.js';
 import { installFallos } from './fallos.js';
+import { watchUpdates } from './update.js';
 import { NOVEDADES, pendingNews, readSeen, markSeen } from './novedades.js';
 
 const ROUTES = [
@@ -396,7 +397,7 @@ async function start() {
   }).catch(() => {});
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    watchUpdates();
   }
 }
 
@@ -417,13 +418,17 @@ function whenSplashGone(fn) {
 }
 
 // «Novedades»: una tarjeta corta con lo que ha cambiado (novedades.js). Si hay otra tarjeta
-// abierta (la ruta de ayer, por ejemplo), espera a que se cierre.
+// abierta (la ruta de ayer, por ejemplo) o está haciendo algo, espera.
 function showNews(tries = 0) {
   if (isWide()) return;
   const seen = readSeen();
   const news = pendingNews(seen, Object.keys(state.clients || {}).length > 0);
   if (!news.length) { if (!seen) markSeen(); return; }
-  if (document.querySelector('#modal-root .modal-back')) { if (tries < 30) setTimeout(() => showNews(tries + 1), 2000); return; }
+  // Nunca en medio de algo: solo en el mapa o en la lista, sin escribir y sin la tarjeta de un cliente
+  const { path } = parseHash();
+  const busy = !['', 'mapa', 'clientes'].includes(path) || document.visibilityState !== 'visible'
+    || document.querySelector('#modal-root .modal-back, .sheet') || (document.activeElement && document.activeElement.matches('input, textarea'));
+  if (busy) { if (tries < 60) setTimeout(() => showNews(tries + 1), 2000); return; }
   markSeen(NOVEDADES);
   openModal((close) => h('div.news',
     h('h2', 'Novedades'),

@@ -6,6 +6,10 @@
 
 export const NOVEDADES = [
   {
+    id: '2026-12-23-3',
+    puntos: ['La app se abre enseguida aunque haya poca cobertura.', 'En la ficha se lee entero el nombre del cliente, aunque sea largo.'],
+  },
+  {
     id: '2026-12-23-2',
     puntos: ['En la ficha de un cliente, «Llévame» está ahora arriba, a todo lo ancho, y dice cuánto se tarda en coche.'],
   },

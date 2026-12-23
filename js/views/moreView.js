@@ -6,6 +6,8 @@ import { state, activeClients, deletedClients } from '../store.js';
 import { navigate, isDesktop } from '../app.js';
 import { header, logo } from './common.js';
 import * as sync from '../sync.js';
+import { VERSION } from '../version.js';
+import { updateReady, onUpdate } from '../update.js';
 import { loadMapStatus, mapStatusKnown, mapStatusLine, mapRowLine, isSavingMap, saveMapTap, onMapStatus } from '../mapSave.js';
 
 function item(ic, title, sub, onclick, tag = null) {
@@ -46,6 +48,7 @@ export default function moreView(ctx) {
           h('div',
             h('div.brand-name', 'Mis Clientes'),
             h('div.hint', `${activeClients().length} clientes, ${linked ? 'sincronizados y cifrados' : 'guardados solo en este aparato'}`))),
+        updateReady() ? h('section', h('ul.menu', item('refresh-cw', 'Hay una versión nueva', 'Toca para ponerla ahora. Si no, se pone sola la próxima vez que abras la app.', () => store.flush().finally(() => location.reload())))) : null,
         h('section',
           h('h2.section-title', isDesktop() ? 'Móvil' : 'Ordenador'),
           syncRow,
@@ -54,10 +57,7 @@ export default function moreView(ctx) {
         mapStatusKnown() ? h('section.map-save',
           h('ul.menu', h('li', h('button.menu-item', { type: 'button', disabled: isSavingMap(), onclick: () => saveMapTap() },
             icon('download'),
-            h('span.main', h('div.t', mapRowLine()))))),
-          h('div.sync-line',
-            icon('map'),
-            h('span.main', h('div.t', mapStatusLine())))) : null,
+            h('span.main', h('div.t', mapRowLine()), h('div.s', mapStatusLine())))))) : null,
         h('section',
           h('h2.section-title', 'Ajustes'),
           h('ul.menu',
@@ -77,13 +77,15 @@ export default function moreView(ctx) {
           h('details',
             h('summary', { style: { cursor: 'pointer', fontWeight: 700, minHeight: '3rem', display: 'flex', alignItems: 'center' } }, 'Acerca de'),
             h('div.stack', { style: { marginTop: '0.5rem' } },
-              h('p.hint', 'Mis Clientes. Mapa: OpenFreeMap, OpenMapTiles y OpenStreetMap. Direcciones: CartoCiudad (IGN) y OpenStreetMap. Rutas: OSRM.'))))));
+              h('p.hint', 'Mis Clientes. Mapa: OpenFreeMap, OpenMapTiles y OpenStreetMap. Direcciones: CartoCiudad (IGN) y OpenStreetMap. Rutas: OSRM.'),
+              h('p.hint', `Versión ${VERSION}`))))));
   }
 
   ctx.subscribe((reason) => { if (['clients', 'meta', 'settings'].includes(reason)) render(); });
   const offSync = sync.onStatus(() => render());
   const offMap = onMapStatus(() => render());
+  const offUpdate = onUpdate(() => render());
   loadMapStatus();
   render();
-  return { el, layout: 'panel', cleanup: () => { offSync(); offMap(); } };
+  return { el, layout: 'panel', cleanup: () => { offSync(); offMap(); offUpdate(); } };
 }
