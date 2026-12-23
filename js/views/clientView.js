@@ -85,10 +85,14 @@ export default function clientView(ctx) {
     body.append(h('section.who-line', avatarEl(c, 64, dotClass(c) || ''),
       h('div', c.contacto ? h('div.who-name', c.contacto) : null, h('div.who-sub', [c.poblacion, c.direccion && !c.poblacion ? c.direccion : null].filter(Boolean).join(', ')))));
 
-    // Acciones (en el ordenador no se llama ni se manda WhatsApp)
-    body.append(h('section', h('div.actions',
+    // Acciones en rejilla «bento»: «Llévame», lo más usado, a todo lo ancho y con lo que se tarda;
+    // debajo, el resto a partes iguales (en el ordenador no se llama ni se manda WhatsApp)
+    const go = hasLocation(c) ? h((pc ? 'a.action' : 'a.action.primary') + '.wide', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' },
+      icon('navigation'),
+      h('span.wide-text', h('span', 'Llévame'),
+        Number.isFinite(d) ? h('span.wide-sub', `A ${formatDistance(d)}, unos ${formatDriveTime(d)} en coche`) : null)) : null;
+    const rest = [
       ...phoneActions(c),
-      hasLocation(c) ? h(pc ? 'a.action' : 'a.action.primary', { href: googleNavigateUrl([c.lat, c.lng]), target: '_blank', rel: 'noopener' }, icon('navigation'), 'Llévame') : null,
       h('button.action' + (routed ? '.on' : ''), {
         type: 'button',
         onclick: () => {
@@ -110,7 +114,11 @@ export default function clientView(ctx) {
           const v = store.addVisit(c.id, texto);
           toast('Visita apuntada', { action: 'Deshacer', onAction: () => store.deleteVisit(c.id, v.id) });
         },
-      }, icon(visitedToday ? 'circle-check' : 'flag'), visitedToday ? 'Visitado hoy' : 'Apuntar visita'))));
+      }, icon(visitedToday ? 'circle-check' : 'flag'), visitedToday ? 'Visitado hoy' : 'Apuntar visita'),
+    ].filter(Boolean);
+    // Cada fila suma 6 columnas: 1, 2 o 3 botones se reparten el ancho
+    rest.forEach((b) => { b.style.gridColumn = `span ${6 / Math.min(rest.length, 3)}`; });
+    body.append(h('section', h('div.actions.bento', go, ...rest)));
 
     // Un solo botón para cambiar los datos, igual en los dos formatos
     body.append(h('section', h('button.btn.btn-block.btn-edit', { style: { minHeight: '3.8rem' }, onclick: () => navigate(`#/cliente/${c.id}/editar`) }, icon('pencil'), 'Editar contacto')));
@@ -129,7 +137,8 @@ export default function clientView(ctx) {
       locSec.append(h('div', { style: { marginTop: geoInfo ? '0.75rem' : 0 } },
         h('button.btn.btn-block', { onclick: startPicking }, icon('move'), hasLocation(c) ? 'Mover en el mapa' : 'Ubicar en el mapa')));
     }
-    if (Number.isFinite(d)) locSec.append(h('p.hint', { style: { marginTop: '0.6rem' } }, `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche.`));
+    // La distancia va en «Llévame»; aquí solo si no hay botón (cliente sin ubicar bien)
+    if (Number.isFinite(d) && !go) locSec.append(h('p.hint', { style: { marginTop: '0.6rem' } }, `A ${formatDistance(d)} de ti, unos ${formatDriveTime(d)} en coche.`));
     body.append(locSec);
 
     // Notas (en el móvil solo se ven; se escriben en Editar contacto)

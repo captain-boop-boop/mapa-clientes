@@ -257,6 +257,16 @@ body.layout-split .view-header { padding-top: 0.4rem; }
 .action.on { background: var(--amber); color: var(--ink); }
 .action.done { background: var(--green-soft); color: var(--green); }
 .action:disabled { opacity: 0.45; }
+/* Ficha: rejilla «bento». «Llévame» ocupa toda la fila, con el icono a la izquierda y lo que se
+   tarda debajo del nombre; el resto se reparte la fila de abajo (clientView.js pone sus columnas) */
+.actions.bento { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.actions.bento > .wide {
+  grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; gap: 0.9rem;
+  min-height: 4.6rem; padding: 0.6rem 1.15rem; text-align: left; font-size: 1.1rem;
+}
+.actions.bento > .wide .ico { width: 2rem; height: 2rem; flex: none; }
+.wide-text { display: flex; flex-direction: column; gap: 0.15rem; }
+.wide-sub { font-size: 0.86rem; font-weight: 600; }
 
 /* ---------- Formularios ---------- */
 
