@@ -1,9 +1,14 @@
 // «Novedades»: después de una actualización con cambios que su padre va a notar, una tarjeta
 // corta la primera vez que abre la app en el móvil, en palabras llanas. Cada una sale una sola vez
 // por aparato. Se escriben aquí a mano, la más nueva arriba; si no hay nada que contar, no sale nada.
-// En un móvil recién estrenado (sin clientes) no se enseñan las de antes.
+// En un móvil recién estrenado (sin clientes) no se enseñan las de antes. Dejar aquí solo las
+// de las últimas semanas: quien no las haya visto, las ve todas juntas.
 
 export const NOVEDADES = [
+  {
+    id: '2026-12-23-2',
+    puntos: ['En la ficha de un cliente, «Llévame» está ahora arriba, a todo lo ancho, y dice cuánto se tarda en coche.'],
+  },
   {
     id: '2026-12-23',
     puntos: [
@@ -20,7 +25,7 @@ const KEY = 'mis-clientes-novedades';
 // Lo que toca enseñar: las novedades más nuevas que la última vista (o nada)
 export function pendingNews(lastSeen, hasClients, list = NOVEDADES) {
   if (!list.length) return [];
-  if (!lastSeen) return hasClients ? [list[0]] : [];
+  if (!lastSeen) return hasClients ? list : [];
   return list.filter((n) => n.id > lastSeen);
 }
 

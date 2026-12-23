@@ -2470,7 +2470,7 @@ test('novedades: solo las nuevas, y en un móvil recién estrenado ninguna', asy
   const { pendingNews } = await import('../js/novedades.js');
   const list = [{ id: '2027-02-01', puntos: ['b'] }, { id: '2026-12-23', puntos: ['a'] }];
   assert.deepEqual(pendingNews('', false, list), []);
-  assert.deepEqual(pendingNews('', true, list).map((n) => n.id), ['2027-02-01']);
+  assert.deepEqual(pendingNews('', true, list).map((n) => n.id), ['2027-02-01', '2026-12-23']);
   assert.deepEqual(pendingNews('2026-12-23', true, list).map((n) => n.id), ['2027-02-01']);
   assert.deepEqual(pendingNews('2027-02-01', true, list), []);
 });
